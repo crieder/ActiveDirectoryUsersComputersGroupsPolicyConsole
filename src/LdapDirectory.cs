@@ -1,0 +1,307 @@
+// ADUCGPMC - Zugriff auf Active Directory über LDAP/ADSI (nur lesend, ohne RSAT).
+// Angemeldet wird mit dem aktuellen Windows-Konto; ADUCGPMC fragt und speichert keine Kennwörter.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.DirectoryServices;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Aducgpmc
+{
+    public class LdapDirectory : DirectoryBase
+    {
+        static readonly Guid ApplyGpGuid = new Guid("edacfd8f-ffb3-11d1-b41d-00a0c968f939");
+        static readonly Guid GpLinkGuid = new Guid("f30e3bbe-9ff0-11d1-b603-0000f80367c1");
+        static readonly Guid GpOptionsGuid = new Guid("f30e3bbf-9ff0-11d1-b603-0000f80367c1");
+
+        static readonly string[] ListProps =
+        {
+            "name", "objectClass", "description", "showInAdvancedViewOnly", "groupType", "userAccountControl",
+            "gPLink", "gPOptions", "displayName", "cn", "flags", "versionNumber", "gPCWQLFilter", "gPCFileSysPath",
+            "whenCreated", "whenChanged", "msWMI-ID", "msWMI-Name", "msWMI-Parm1", "msWMI-Parm2",
+            "nCName", "dnsRoot", "nETBIOSName", "systemFlags", "sAMAccountName"
+        };
+
+        static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "lastLogonTimestamp", "lastLogon", "lastLogoff", "pwdLastSet", "accountExpires", "badPasswordTime", "lockoutTime"
+        };
+
+        readonly string server, configNc, rootNc, label;
+
+        public override string SourceLabel { get { return label; } }
+        public override string ConfigNc { get { return configNc; } }
+        public override string RootDomainNc { get { return rootNc; } }
+
+        public LdapDirectory(string server)
+        {
+            this.server = string.IsNullOrWhiteSpace(server) ? null : server.Trim();
+            using (DirectoryEntry root = Entry("RootDSE"))
+            {
+                configNc = (string)root.Properties["configurationNamingContext"].Value;
+                rootNc = (string)root.Properties["rootDomainNamingContext"].Value;
+                string host = (string)root.Properties["dnsHostName"].Value;
+                label = "Verbunden mit " + (host ?? this.server ?? "Active Directory");
+            }
+        }
+
+        DirectoryEntry Entry(string dn)
+        {
+            return new DirectoryEntry("LDAP://" + (server == null ? "" : server + "/") + dn.Replace("/", "\\/"));
+        }
+
+        DirectorySearcher Searcher(string baseDn, string filter, SearchScope scope, string[] props)
+        {
+            var s = new DirectorySearcher(Entry(baseDn), filter, props, scope) { PageSize = 500 };
+            s.SecurityMasks = SecurityMasks.None;
+            return s;
+        }
+
+        static AdObject Convert(SearchResult r)
+        {
+            var o = new AdObject();
+            foreach (string prop in r.Properties.PropertyNames)
+            {
+                if (prop == "adspath") continue;
+                var vals = new List<string>();
+                foreach (object v in r.Properties[prop]) vals.Add(Format(prop, v));
+                o.Attrs[prop] = vals;
+            }
+            o.Dn = o.Attr("distinguishedName") ?? Regex.Replace(r.Path, "^LDAP://([^/]+/)?", "");
+            o.Complete();
+            return o;
+        }
+
+        static string Format(string prop, object v)
+        {
+            if (v == null) return "";
+            var bytes = v as byte[];
+            if (bytes != null)
+            {
+                if (bytes.Length == 16 && prop.EndsWith("guid", StringComparison.OrdinalIgnoreCase)) return new Guid(bytes).ToString("B").ToUpperInvariant();
+                if (prop.IndexOf("sid", StringComparison.OrdinalIgnoreCase) >= 0)
+                    try { return new SecurityIdentifier(bytes, 0).Value; } catch (ArgumentException) { }
+                string hex = BitConverter.ToString(bytes, 0, Math.Min(bytes.Length, 64)).Replace("-", " ");
+                return bytes.Length > 64 ? hex + " … (" + bytes.Length + " Byte)" : hex;
+            }
+            if (v is DateTime) return ((DateTime)v).ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            if (v is long && FileTimeAttrs.Contains(prop))
+            {
+                long ft = (long)v;
+                if (ft <= 0 || ft == long.MaxValue) return "Nie";
+                try { return DateTime.FromFileTime(ft).ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture); }
+                catch (ArgumentOutOfRangeException) { return ft.ToString(CultureInfo.InvariantCulture); }
+            }
+            return System.Convert.ToString(v, CultureInfo.InvariantCulture);
+        }
+
+        public override List<AdObject> Children(string dn)
+        {
+            var list = new List<AdObject>();
+            using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.OneLevel, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
+            using (SearchResultCollection rs = s.FindAll())
+                foreach (SearchResult r in rs) list.Add(Convert(r));
+            return list;
+        }
+
+        public override AdObject Get(string dn)
+        {
+            try
+            {
+                using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.Base, new string[0]))
+                {
+                    SearchResult r = s.FindOne();
+                    return r == null ? null : Convert(r);
+                }
+            }
+            catch (DirectoryServicesCOMException) { return null; }
+        }
+
+        public override AclInfo Acl(string dn)
+        {
+            var acl = new AclInfo();
+            using (DirectoryEntry e = Entry(dn))
+            {
+                e.Options.SecurityMasks = SecurityMasks.Dacl | SecurityMasks.Owner;
+                ActiveDirectorySecurity sec = e.ObjectSecurity;
+                acl.Owner = Name(sec.GetOwner(typeof(SecurityIdentifier)));
+                foreach (ActiveDirectoryAccessRule r in sec.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                {
+                    acl.Aces.Add(new AceInfo
+                    {
+                        Trustee = Name(r.IdentityReference),
+                        Type = r.AccessControlType == AccessControlType.Allow ? "Zulassen" : "Verweigern",
+                        Rights = RightsText(r),
+                        Inherited = Ad.YesNo(r.IsInherited),
+                        AppliesTo = AppliesText(r.InheritanceType)
+                    });
+                }
+            }
+            return acl;
+        }
+
+        static readonly Dictionary<string, string> nameCache = new Dictionary<string, string>();
+
+        static string Name(IdentityReference id)
+        {
+            if (id == null) return "";
+            string sid = id.Value, n;
+            lock (nameCache) if (nameCache.TryGetValue(sid, out n)) return n;
+            try { n = id.Translate(typeof(NTAccount)).Value; }
+            catch (IdentityNotMappedException) { n = sid; }
+            catch (SystemException) { n = sid; }
+            lock (nameCache) nameCache[sid] = n;
+            return n;
+        }
+
+        static string AppliesText(ActiveDirectorySecurityInheritance t)
+        {
+            switch (t)
+            {
+                case ActiveDirectorySecurityInheritance.None: return "Nur dieses Objekt";
+                case ActiveDirectorySecurityInheritance.All: return "Dieses Objekt und alle untergeordneten Objekte";
+                case ActiveDirectorySecurityInheritance.Descendents: return "Alle untergeordneten Objekte";
+                case ActiveDirectorySecurityInheritance.Children: return "Direkt untergeordnete Objekte";
+                default: return "Dieses und direkt untergeordnete Objekte";
+            }
+        }
+
+        static string RightsText(ActiveDirectoryAccessRule r)
+        {
+            ActiveDirectoryRights rt = r.ActiveDirectoryRights;
+            if ((rt & ActiveDirectoryRights.GenericAll) == ActiveDirectoryRights.GenericAll) return "Vollzugriff";
+            var parts = new List<string>();
+            Action<ActiveDirectoryRights, string> add = (flag, text) => { if ((rt & flag) == flag) { parts.Add(text); rt &= ~flag; } };
+            if ((rt & ActiveDirectoryRights.ExtendedRight) != 0)
+            {
+                parts.Add(r.ObjectType == ApplyGpGuid ? ApplyGroupPolicy
+                        : r.ObjectType == Guid.Empty ? "Alle erweiterten Rechte" : "Erweitertes Recht " + r.ObjectType.ToString("B"));
+                rt &= ~ActiveDirectoryRights.ExtendedRight;
+            }
+            if ((rt & ActiveDirectoryRights.WriteProperty) != 0 && r.ObjectType != Guid.Empty)
+            {
+                parts.Add(r.ObjectType == GpLinkGuid ? "gPLink schreiben" : r.ObjectType == GpOptionsGuid ? "gPOptions schreiben"
+                        : "Eigenschaft schreiben " + r.ObjectType.ToString("B"));
+                rt &= ~ActiveDirectoryRights.WriteProperty;
+            }
+            add(ActiveDirectoryRights.GenericRead, "Lesen");
+            add(ActiveDirectoryRights.GenericWrite, "Schreiben");
+            add(ActiveDirectoryRights.ReadProperty, "Eigenschaften lesen");
+            add(ActiveDirectoryRights.WriteProperty, "Eigenschaften schreiben");
+            add(ActiveDirectoryRights.CreateChild, "Unterobjekte erstellen");
+            add(ActiveDirectoryRights.DeleteChild, "Unterobjekte löschen");
+            add(ActiveDirectoryRights.DeleteTree, "Teilstruktur löschen");
+            add(ActiveDirectoryRights.Delete, "Löschen");
+            add(ActiveDirectoryRights.ListChildren, "Inhalt auflisten");
+            add(ActiveDirectoryRights.ListObject, "Objekt auflisten");
+            add(ActiveDirectoryRights.Self, "Eigene Gruppenmitgliedschaft");
+            add(ActiveDirectoryRights.ReadControl, "Berechtigungen lesen");
+            add(ActiveDirectoryRights.WriteDacl, "Berechtigungen ändern");
+            add(ActiveDirectoryRights.WriteOwner, "Besitzer ändern");
+            if (rt != 0) parts.Add(rt.ToString());
+            return string.Join(", ", parts);
+        }
+
+        static string Escape(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (c == '*' || c == '(' || c == ')' || c == '\\' || c == '\0') sb.Append('\\').Append(((int)c).ToString("x2"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public override List<AdObject> FindGpLinks(string guid)
+        {
+            var list = new List<AdObject>();
+            string filter = "(gPLink=*" + Escape(guid) + "*)";
+            var bases = Domains().Select(d => d.Nc).ToList();
+            bases.Add("CN=Sites," + configNc);
+            foreach (string b in bases)
+            {
+                try
+                {
+                    using (DirectorySearcher s = Searcher(b, filter, SearchScope.Subtree, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
+                    using (SearchResultCollection rs = s.FindAll())
+                        foreach (SearchResult r in rs) list.Add(Convert(r));
+                }
+                catch (DirectoryServicesCOMException) { }
+            }
+            return list;
+        }
+
+        public override List<AdObject> Search(string baseDn, string text)
+        {
+            string t = Escape(text);
+            string filter = "(|(name=*" + t + "*)(displayName=*" + t + "*)(sAMAccountName=*" + t + "*))";
+            var list = new List<AdObject>();
+            using (DirectorySearcher s = Searcher(baseDn, filter, SearchScope.Subtree, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
+            {
+                s.SizeLimit = 2000;
+                using (SearchResultCollection rs = s.FindAll())
+                    foreach (SearchResult r in rs) if (!Ad.SameDn(r.Properties["distinguishedName"][0] as string, baseDn)) list.Add(Convert(r));
+            }
+            return list;
+        }
+
+        public override string SysvolVersion(GpoInfo g)
+        {
+            if (string.IsNullOrEmpty(g.FileSysPath)) return null;
+            try
+            {
+                foreach (string line in File.ReadAllLines(Path.Combine(g.FileSysPath, "GPT.INI")))
+                    if (line.StartsWith("Version=", StringComparison.OrdinalIgnoreCase)) return line.Substring(8).Trim();
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return null;
+        }
+
+        // Einstellungsbericht über die GPMC-COM-Schnittstelle (nur vorhanden, wenn die GPMC installiert ist).
+        public override string GpoReportHtml(GpoInfo g, out string hint)
+        {
+            Type t = Type.GetTypeFromProgID("GPMgmt.GPM");
+            if (t == null) return base.GpoReportHtml(g, out hint);
+            hint = null;
+            string html = null, error = null;
+            var th = new Thread(() =>
+            {
+                try
+                {
+                    object gpm = Activator.CreateInstance(t);
+                    object constants = Call(gpm, "GetConstants");
+                    object dom = Call(gpm, "GetDomain", g.DomainDns, server ?? "", Prop(constants, "UseAnyDC"));
+                    object gpo = Call(dom, "GetGPO", g.Guid);
+                    object res = Call(gpo, "GenerateReport", Prop(constants, "ReportHTML"), Missing.Value, Missing.Value);
+                    html = (string)Prop(res, "Result");
+                }
+                catch (Exception ex) { error = (ex.InnerException ?? ex).Message; }
+            });
+            th.SetApartmentState(ApartmentState.STA);
+            th.Start();
+            th.Join();
+            if (html == null) hint = "Der Einstellungsbericht konnte nicht erstellt werden: " + error;
+            return html;
+        }
+
+        static object Call(object o, string name, params object[] args)
+        {
+            return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
+        }
+
+        static object Prop(object o, string name)
+        {
+            return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null);
+        }
+    }
+}

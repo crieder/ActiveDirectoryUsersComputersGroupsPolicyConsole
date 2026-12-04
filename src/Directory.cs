@@ -1,0 +1,536 @@
+// ADUCGPMC - Datenmodell und gemeinsame Logik für LDAP und Testdomäne.
+// C# 5 (eingebauter csc von .NET Framework 4.8).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Aducgpmc
+{
+    public class AdObject
+    {
+        public string Dn;
+        public string Name;
+        public string Class;
+        public Dictionary<string, List<string>> Attrs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        public string Attr(string name)
+        {
+            List<string> v;
+            return Attrs.TryGetValue(name, out v) && v.Count > 0 ? v[0] : null;
+        }
+
+        public List<string> AttrList(string name)
+        {
+            List<string> v;
+            return Attrs.TryGetValue(name, out v) ? v : new List<string>();
+        }
+
+        public string Description { get { return Attr("description"); } }
+        public bool AdvancedOnly { get { return string.Equals(Attr("showInAdvancedViewOnly"), "TRUE", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsContainer { get { return Ad.IsContainerClass(Class); } }
+
+        // Fertigstellen nach dem Einlesen: Name und Klasse aus den Attributen ableiten.
+        public void Complete()
+        {
+            List<string> cls = AttrList("objectClass");
+            if (cls.Count > 0) Class = cls[cls.Count - 1];
+            Name = Attr("name") ?? Ad.RdnValue(Dn);
+        }
+    }
+
+    public class DomainInfo
+    {
+        public string Dns;
+        public string Nc;
+        public string NetBios;
+    }
+
+    public class LinkInfo
+    {
+        public string GpoDn;
+        public string Guid;
+        public bool Enabled;
+        public bool Enforced;
+        public int Order;
+        public string ScopeDn;
+    }
+
+    public class GpoInfo
+    {
+        public string Dn;
+        public string Guid;
+        public string Name;
+        public int Flags;
+        public int Version;
+        public string WmiRef;
+        public string Created;
+        public string Changed;
+        public string FileSysPath;
+        public string DomainDns;
+        public bool Missing;
+
+        public int UserVersion { get { return (Version >> 16) & 0xFFFF; } }
+        public int ComputerVersion { get { return Version & 0xFFFF; } }
+        public string Status { get { return Ad.GpoStatus(Flags); } }
+    }
+
+    public class WmiFilterInfo
+    {
+        public string Dn;
+        public string Id;
+        public string Name;
+        public string Description;
+        public List<string[]> Queries = new List<string[]>(); // [Namespace, Abfrage]
+    }
+
+    public class AceInfo
+    {
+        public string Trustee { get; set; }
+        public string Type { get; set; }
+        public string Rights { get; set; }
+        public string Inherited { get; set; }
+        public string AppliesTo { get; set; }
+    }
+
+    public class AclInfo
+    {
+        public string Owner;
+        public List<AceInfo> Aces = new List<AceInfo>();
+    }
+
+    public class InheritEntry
+    {
+        public int Precedence;
+        public LinkInfo Link;
+        public GpoInfo Gpo;
+        public AdObject Location;
+    }
+
+    public abstract class DirectoryBase
+    {
+        public const string ApplyGroupPolicy = "Gruppenrichtlinie übernehmen";
+
+        public abstract string SourceLabel { get; }
+        public abstract string ConfigNc { get; }
+        public abstract string RootDomainNc { get; }
+
+        // Eine Ebene unterhalb von dn, alle Objekte (auch Systemobjekte der erweiterten Ansicht).
+        public abstract List<AdObject> Children(string dn);
+        // Ein Objekt mit allen gesetzten Attributen, null wenn nicht vorhanden.
+        public abstract AdObject Get(string dn);
+        public abstract AclInfo Acl(string dn);
+        // Alle Domänen, OUs und Standorte, deren gPLink die GPO-GUID enthält.
+        public abstract List<AdObject> FindGpLinks(string guid);
+        public abstract List<AdObject> Search(string baseDn, string text);
+
+        public virtual string GpoReportHtml(GpoInfo g, out string hint)
+        {
+            hint = "Die Einstellungen zeigt ADUCGPMC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
+            return null;
+        }
+
+        public virtual string SysvolVersion(GpoInfo g) { return null; }
+
+        readonly Dictionary<string, GpoInfo> gpoCache = new Dictionary<string, GpoInfo>(StringComparer.OrdinalIgnoreCase);
+        List<DomainInfo> domains;
+        readonly Dictionary<string, List<WmiFilterInfo>> wmiCache = new Dictionary<string, List<WmiFilterInfo>>(StringComparer.OrdinalIgnoreCase);
+
+        public virtual void ClearCache()
+        {
+            lock (gpoCache) gpoCache.Clear();
+            lock (wmiCache) wmiCache.Clear();
+            domains = null;
+        }
+
+        public List<DomainInfo> Domains()
+        {
+            if (domains != null) return domains;
+            var list = new List<DomainInfo>();
+            foreach (AdObject o in Children("CN=Partitions," + ConfigNc))
+            {
+                int flags;
+                if (!string.Equals(o.Class, "crossRef", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!int.TryParse(o.Attr("systemFlags"), out flags) || (flags & 2) == 0) continue;
+                list.Add(new DomainInfo { Dns = o.Attr("dnsRoot"), Nc = o.Attr("nCName"), NetBios = o.Attr("nETBIOSName") });
+            }
+            list.Sort((a, b) => string.Compare(a.Dns, b.Dns, StringComparison.OrdinalIgnoreCase));
+            domains = list;
+            return list;
+        }
+
+        public string ForestName
+        {
+            get
+            {
+                foreach (DomainInfo d in Domains())
+                    if (Ad.SameDn(d.Nc, RootDomainNc)) return d.Dns;
+                return Ad.DnsFromDn(RootDomainNc);
+            }
+        }
+
+        public DomainInfo DomainOf(string dn)
+        {
+            DomainInfo best = null;
+            foreach (DomainInfo d in Domains())
+                if (Ad.IsUnder(dn, d.Nc) && (best == null || d.Nc.Length > best.Nc.Length)) best = d;
+            return best;
+        }
+
+        public static List<LinkInfo> Links(AdObject o)
+        {
+            var list = new List<LinkInfo>();
+            string raw = o == null ? null : o.Attr("gPLink");
+            if (string.IsNullOrEmpty(raw)) return list;
+            MatchCollection ms = Regex.Matches(raw, @"\[LDAP://([^;\]]+);(\d+)\]", RegexOptions.IgnoreCase);
+            // Die letzte Verknüpfung im String hat die Verknüpfungsreihenfolge 1.
+            for (int i = 0; i < ms.Count; i++)
+            {
+                string dn = ms[i].Groups[1].Value;
+                int opt = int.Parse(ms[i].Groups[2].Value, CultureInfo.InvariantCulture);
+                Match g = Regex.Match(dn, @"\{[0-9A-Fa-f\-]{36}\}");
+                list.Add(new LinkInfo
+                {
+                    GpoDn = dn,
+                    Guid = g.Success ? g.Value.ToUpperInvariant() : dn,
+                    Enabled = (opt & 1) == 0,
+                    Enforced = (opt & 2) != 0,
+                    Order = ms.Count - i,
+                    ScopeDn = o.Dn
+                });
+            }
+            list.Sort((a, b) => a.Order.CompareTo(b.Order));
+            return list;
+        }
+
+        public static bool BlocksInheritance(AdObject o)
+        {
+            return o != null && o.Attr("gPOptions") == "1";
+        }
+
+        public GpoInfo GetGpo(string dn)
+        {
+            GpoInfo g;
+            lock (gpoCache) if (gpoCache.TryGetValue(dn, out g)) return g;
+            AdObject o = Get(dn);
+            g = o != null ? ToGpo(o) : new GpoInfo
+            {
+                Dn = dn,
+                Guid = Regex.Match(dn, @"\{[0-9A-Fa-f\-]{36}\}").Value.ToUpperInvariant(),
+                Missing = true,
+                DomainDns = Ad.DnsFromDn(dn)
+            };
+            if (g.Missing) g.Name = "(nicht gefunden) " + g.Guid;
+            lock (gpoCache) gpoCache[dn] = g;
+            return g;
+        }
+
+        GpoInfo ToGpo(AdObject o)
+        {
+            int flags, ver;
+            int.TryParse(o.Attr("flags"), out flags);
+            int.TryParse(o.Attr("versionNumber"), out ver);
+            return new GpoInfo
+            {
+                Dn = o.Dn,
+                Guid = (o.Attr("cn") ?? o.Name ?? "").ToUpperInvariant(),
+                Name = o.Attr("displayName") ?? o.Name,
+                Flags = flags,
+                Version = ver,
+                WmiRef = o.Attr("gPCWQLFilter"),
+                Created = o.Attr("whenCreated"),
+                Changed = o.Attr("whenChanged"),
+                FileSysPath = o.Attr("gPCFileSysPath"),
+                DomainDns = Ad.DnsFromDn(o.Dn)
+            };
+        }
+
+        public List<GpoInfo> Gpos(DomainInfo d)
+        {
+            var list = new List<GpoInfo>();
+            foreach (AdObject o in Children("CN=Policies,CN=System," + d.Nc))
+            {
+                if (!string.Equals(o.Class, "groupPolicyContainer", StringComparison.OrdinalIgnoreCase)) continue;
+                GpoInfo g = ToGpo(o);
+                lock (gpoCache) gpoCache[o.Dn] = g;
+                list.Add(g);
+            }
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            return list;
+        }
+
+        public List<WmiFilterInfo> WmiFilters(DomainInfo d)
+        {
+            List<WmiFilterInfo> list;
+            lock (wmiCache) if (wmiCache.TryGetValue(d.Nc, out list)) return list;
+            list = new List<WmiFilterInfo>();
+            foreach (AdObject o in Children("CN=SOM,CN=WMIPolicy,CN=System," + d.Nc))
+            {
+                var f = new WmiFilterInfo
+                {
+                    Dn = o.Dn,
+                    Id = (o.Attr("msWMI-ID") ?? o.Name ?? "").ToUpperInvariant(),
+                    Name = o.Attr("msWMI-Name") ?? o.Name,
+                    Description = o.Attr("msWMI-Parm1")
+                };
+                f.Queries = Ad.ParseWmiQueries(o.Attr("msWMI-Parm2"));
+                list.Add(f);
+            }
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            lock (wmiCache) wmiCache[d.Nc] = list;
+            return list;
+        }
+
+        public WmiFilterInfo WmiForGpo(GpoInfo g)
+        {
+            if (g == null || string.IsNullOrEmpty(g.WmiRef)) return null;
+            Match m = Regex.Match(g.WmiRef, @"\[([^;]+);(\{[^}]+\});");
+            if (!m.Success) return null;
+            string id = m.Groups[2].Value.ToUpperInvariant();
+            foreach (DomainInfo d in Domains())
+            {
+                if (!string.Equals(d.Dns, m.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (WmiFilterInfo f in WmiFilters(d)) if (f.Id == id) return f;
+            }
+            return new WmiFilterInfo { Id = id, Name = "(nicht gefunden) " + id };
+        }
+
+        public string WmiName(GpoInfo g)
+        {
+            WmiFilterInfo f = WmiForGpo(g);
+            return f == null ? "Keine" : f.Name;
+        }
+
+        public List<AdObject> Sites()
+        {
+            return Children("CN=Sites," + ConfigNc)
+                .Where(o => string.Equals(o.Class, "site", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        // Gruppenrichtlinienvererbung wie in der GPMC: erzwungene Verknüpfungen von oben nach unten,
+        // danach nicht erzwungene vom Ziel nach oben bis zur ersten Ebene, die die Vererbung blockiert.
+        // Standorte zeigt die GPMC hier nicht, wir auch nicht.
+        public List<InheritEntry> Inheritance(string dn)
+        {
+            DomainInfo d = DomainOf(dn);
+            var chain = new List<AdObject>();
+            string cur = dn;
+            while (cur != null)
+            {
+                AdObject o = Get(cur);
+                if (o != null) chain.Add(o);
+                if (d == null || Ad.SameDn(cur, d.Nc)) break;
+                cur = Ad.Parent(cur);
+            }
+            var result = new List<InheritEntry>();
+            for (int i = chain.Count - 1; i >= 0; i--)
+                foreach (LinkInfo l in Links(chain[i]))
+                    if (l.Enabled && l.Enforced) result.Add(new InheritEntry { Link = l, Location = chain[i] });
+            for (int i = 0; i < chain.Count; i++)
+            {
+                foreach (LinkInfo l in Links(chain[i]))
+                    if (l.Enabled && !l.Enforced) result.Add(new InheritEntry { Link = l, Location = chain[i] });
+                if (BlocksInheritance(chain[i])) break;
+            }
+            for (int i = 0; i < result.Count; i++)
+            {
+                result[i].Precedence = i + 1;
+                result[i].Gpo = GetGpo(result[i].Link.GpoDn);
+            }
+            return result;
+        }
+
+        // Sicherheitsfilterung: Vertrauensnehmer mit dem Recht „Gruppenrichtlinie übernehmen“.
+        public List<string> SecurityFilter(GpoInfo g)
+        {
+            var list = new List<string>();
+            AclInfo acl = Acl(g.Dn);
+            if (acl == null) return list;
+            foreach (AceInfo a in acl.Aces)
+                if (a.Type == "Zulassen" && a.Rights != null && a.Rights.Contains(ApplyGroupPolicy) && !list.Contains(a.Trustee))
+                    list.Add(a.Trustee);
+            list.Sort(StringComparer.CurrentCultureIgnoreCase);
+            return list;
+        }
+    }
+
+    public static class Ad
+    {
+        static readonly HashSet<string> LeafClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "user", "inetOrgPerson", "computer", "group", "contact", "printQueue", "volume",
+            "foreignSecurityPrincipal", "msDS-ManagedServiceAccount", "msDS-GroupManagedServiceAccount",
+            "groupPolicyContainer", "msWMI-Som", "crossRef", "site"
+        };
+
+        public static bool IsContainerClass(string cls)
+        {
+            return cls != null && !LeafClasses.Contains(cls);
+        }
+
+        public static bool IsOu(AdObject o)
+        {
+            return o != null && string.Equals(o.Class, "organizationalUnit", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Komponenten eines DN, ohne an maskierten Kommas zu trennen.
+        public static List<string> Split(string dn)
+        {
+            var parts = new List<string>();
+            if (string.IsNullOrEmpty(dn)) return parts;
+            var sb = new StringBuilder();
+            for (int i = 0; i < dn.Length; i++)
+            {
+                char c = dn[i];
+                if (c == '\\' && i + 1 < dn.Length) { sb.Append(c).Append(dn[++i]); continue; }
+                if (c == ',') { parts.Add(sb.ToString().Trim()); sb.Clear(); continue; }
+                sb.Append(c);
+            }
+            parts.Add(sb.ToString().Trim());
+            return parts;
+        }
+
+        public static string Parent(string dn)
+        {
+            List<string> p = Split(dn);
+            return p.Count < 2 ? null : string.Join(",", p.Skip(1));
+        }
+
+        public static string RdnValue(string dn)
+        {
+            List<string> p = Split(dn);
+            if (p.Count == 0) return dn;
+            int eq = p[0].IndexOf('=');
+            return Unescape(eq < 0 ? p[0] : p[0].Substring(eq + 1));
+        }
+
+        public static string Unescape(string s)
+        {
+            return Regex.Replace(s, @"\\(.)", "$1");
+        }
+
+        public static string DnsFromDn(string dn)
+        {
+            return string.Join(".", Split(dn).Where(x => x.StartsWith("DC=", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(3)));
+        }
+
+        public static bool SameDn(string a, string b)
+        {
+            return string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsUnder(string dn, string baseDn)
+        {
+            string a = Norm(dn), b = Norm(baseDn);
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) || a.EndsWith("," + b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string Norm(string dn)
+        {
+            return dn == null ? "" : string.Join(",", Split(dn));
+        }
+
+        // Kanonischer Name wie in ADUC: corp.test/Firma/Vertrieb
+        public static string Canonical(string dn)
+        {
+            List<string> p = Split(dn);
+            var names = new List<string>();
+            foreach (string x in p)
+                if (!x.StartsWith("DC=", StringComparison.OrdinalIgnoreCase)) names.Add(RdnValue(x));
+            names.Reverse();
+            string dns = DnsFromDn(dn);
+            return names.Count == 0 ? dns : dns + "/" + string.Join("/", names);
+        }
+
+        public static string GpoStatus(int flags)
+        {
+            switch (flags & 3)
+            {
+                case 1: return "Benutzerkonfigurationseinstellungen deaktiviert";
+                case 2: return "Computerkonfigurationseinstellungen deaktiviert";
+                case 3: return "Alle Einstellungen deaktiviert";
+                default: return "Aktiviert";
+            }
+        }
+
+        public static string YesNo(bool b) { return b ? "Ja" : "Nein"; }
+
+        // msWMI-Parm2: "<Anzahl>;" und je Abfrage "<LängeSprache>;<LängeNamespace>;<LängeAbfrage>;WQL;root\CIMv2;SELECT ...;"
+        // Die Längen werden genutzt, damit ein Semikolon in der Abfrage nicht stört.
+        public static List<string[]> ParseWmiQueries(string parm2)
+        {
+            var list = new List<string[]>();
+            if (string.IsNullOrEmpty(parm2)) return list;
+            int pos = 0;
+            Func<int> num = () =>
+            {
+                int semi = parm2.IndexOf(';', pos);
+                int v;
+                if (semi < 0 || !int.TryParse(parm2.Substring(pos, semi - pos), out v)) return -1;
+                pos = semi + 1;
+                return v;
+            };
+            Func<int, string> take = len =>
+            {
+                if (len < 0 || pos + len > parm2.Length) return null;
+                string v = parm2.Substring(pos, len);
+                pos += len + 1;
+                return v;
+            };
+            int count = num();
+            for (int q = 0; q < count; q++)
+            {
+                int l1 = num(), l2 = num(), l3 = num();
+                string lang = take(l1), ns = take(l2), query = take(l3);
+                if (lang == null || ns == null || query == null) break;
+                list.Add(new[] { ns, query, lang });
+            }
+            return list;
+        }
+
+        public static string TypeName(AdObject o)
+        {
+            string c = o.Class ?? "";
+            switch (c.ToLowerInvariant())
+            {
+                case "user": return "Benutzer";
+                case "inetorgperson": return "InetOrgPerson";
+                case "computer": return "Computer";
+                case "contact": return "Kontakt";
+                case "organizationalunit": return "Organisationseinheit";
+                case "container": return "Container";
+                case "builtindomain": return "builtinDomain";
+                case "domaindns": return "Domäne";
+                case "group": return GroupTypeName(o.Attr("groupType"));
+                case "foreignsecurityprincipal": return "Sicherheitsprinzipal (fremd)";
+                case "msds-managedserviceaccount": return "Dienstkonto (verwaltet)";
+                case "msds-groupmanagedserviceaccount": return "Dienstkonto (gruppenverwaltet)";
+                case "printqueue": return "Drucker";
+                case "volume": return "Freigegebener Ordner";
+                case "grouppolicycontainer": return "Gruppenrichtlinienobjekt";
+                default: return c;
+            }
+        }
+
+        public static string GroupTypeName(string groupType)
+        {
+            long t;
+            if (!long.TryParse(groupType, out t)) return "Gruppe";
+            string kind = (t & 0x80000000L) != 0 ? "Sicherheitsgruppe" : "Verteilergruppe";
+            if ((t & 1) != 0) return kind + " - Lokal (integriert)";
+            if ((t & 2) != 0) return kind + " - Global";
+            if ((t & 4) != 0) return kind + " - Lokal (in Domäne)";
+            if ((t & 8) != 0) return kind + " - Universal";
+            return kind;
+        }
+
+        public static bool IsDisabled(AdObject o)
+        {
+            long uac;
+            return long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 2) != 0;
+        }
+    }
+}

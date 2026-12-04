@@ -1,0 +1,121 @@
+// ADUCGPMC - Einstieg, Startparameter, Verbindungsdialog.
+//   ADUCGPMC.exe                     aktuelle Domäne des angemeldeten Benutzers
+//   ADUCGPMC.exe /server dc01.firma.local
+//   ADUCGPMC.exe /demo               eingebaute Testdomäne corp.test
+//   ADUCGPMC.exe /mock datei.json    Testdomäne aus Datei
+//   Prüfhilfe: /snapshot bild.png [/select "A>B>C"] [/tab "Name"] [/newwindow]
+using System;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+[assembly: AssemblyTitle("ADUCGPMC")]
+[assembly: AssemblyProduct("ADUCGPMC")]
+[assembly: AssemblyCompany("Software.Solutions.ForYou.at")]
+[assembly: AssemblyCopyright("Copyright © 2026 Software.Solutions.ForYou.at")]
+[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyInformationalVersion("0.1.0")]
+
+namespace Aducgpmc
+{
+    public static class App
+    {
+        public const string Version = "0.1.0";
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            string server = null, mock = null, snapshot = null, select = null, tab = null;
+            bool demo = false, newWindow = false;
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i].TrimStart('-', '/').ToLowerInvariant();
+                Func<string> next = () => i + 1 < args.Length ? args[++i] : null;
+                switch (a)
+                {
+                    case "server": server = next(); break;
+                    case "mock": mock = next(); break;
+                    case "demo": demo = true; break;
+                    case "snapshot": snapshot = next(); break;
+                    case "select": select = next(); break;
+                    case "tab": tab = next(); break;
+                    case "newwindow": newWindow = true; break;
+                }
+            }
+
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => LogError(e.ExceptionObject as Exception);
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.DispatcherUnhandledException += (s, e) =>
+            {
+                string file = LogError(e.Exception);
+                if (snapshot != null) { app.Shutdown(4); e.Handled = true; return; }
+                MessageBox.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Error);
+                e.Handled = true;
+            };
+            DirectoryBase dir;
+            try
+            {
+                dir = demo ? MockDirectory.FromResource() : mock != null ? MockDirectory.FromFile(mock) : (DirectoryBase)new LdapDirectory(server);
+            }
+            catch (Exception ex)
+            {
+                if (snapshot != null) { Console.Error.WriteLine(ex.Message); return 2; }
+                dir = ConnectDialog(ex.Message, server);
+                if (dir == null) return 1;
+            }
+
+            var w = new MainWindow(dir, null, null);
+            app.MainWindow = w;
+            app.ShutdownMode = ShutdownMode.OnLastWindowClose;
+            if (snapshot != null) w.Snapshot(select, tab, snapshot, newWindow);
+            w.Show();
+            return app.Run();
+        }
+
+        static string LogError(Exception ex)
+        {
+            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ADUCGPMC-Fehler.log");
+            try { System.IO.File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + ex + Environment.NewLine + Environment.NewLine); }
+            catch (System.IO.IOException) { }
+            return file;
+        }
+
+        // Kein Active Directory erreichbar (z. B. PC ohne Domäne): Domänencontroller angeben oder Demo öffnen.
+        static DirectoryBase ConnectDialog(string error, string server)
+        {
+            while (true)
+            {
+                var w = new Window
+                {
+                    Title = "ADUCGPMC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
+                };
+                var box = new TextBox { Width = 340, Margin = new Thickness(0, 4, 0, 12), Text = server ?? "" };
+                string choice = null;
+                var connect = new Button { Content = "Verbinden", Width = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+                var demoBtn = new Button { Content = "Testdomäne öffnen", Width = 130, Margin = new Thickness(0, 0, 8, 0) };
+                var cancel = new Button { Content = "Abbrechen", Width = 90, IsCancel = true };
+                connect.Click += (s, e) => { choice = "connect"; w.Close(); };
+                demoBtn.Click += (s, e) => { choice = "demo"; w.Close(); };
+                var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                buttons.Children.Add(connect); buttons.Children.Add(demoBtn); buttons.Children.Add(cancel);
+                var p = new StackPanel { Margin = new Thickness(16), MaxWidth = 480 };
+                p.Children.Add(new TextBlock { Text = "Es ist kein Active Directory erreichbar.", FontWeight = FontWeights.SemiBold });
+                p.Children.Add(new TextBlock { Text = error, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 12) });
+                p.Children.Add(new TextBlock { Text = "Domäne oder Domänencontroller (es gilt die aktuelle Windows-Anmeldung):" });
+                p.Children.Add(box);
+                p.Children.Add(buttons);
+                w.Content = p;
+                w.Loaded += (s, e) => box.Focus();
+                w.ShowDialog();
+                if (choice == "demo") return MockDirectory.FromResource();
+                if (choice != "connect") return null;
+                server = box.Text.Trim();
+                try { return new LdapDirectory(server); }
+                catch (Exception ex) { error = ex.Message; }
+            }
+        }
+    }
+}

@@ -1,0 +1,846 @@
+﻿// ADUCGPMC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+// Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Aducgpmc
+{
+    public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site }
+
+    public class Node
+    {
+        public NodeKind Kind;
+        public string Title, Dn, Glyph, Suffix;
+        public Brush Brush;
+        public DomainInfo Domain;
+        public LinkInfo Link;
+
+        public bool IsAd { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Container; } }
+        public bool IsGpo { get { return Kind == NodeKind.Gpo || Kind == NodeKind.GpoLink; } }
+        public bool HasLinks { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Site; } }
+
+        public bool Same(Node o)
+        {
+            return o != null && o.Kind == Kind && o.Title == Title && string.Equals(o.Dn ?? "", Dn ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static class ViewSettings
+    {
+        public static bool Advanced = true;      // erweiterte Ansicht wie in ADUC
+        public static bool ContainersInTree;     // GPMC zeigt im Baum nur OUs
+        public static int Pending;               // laufende Ladevorgänge (für Schnappschüsse)
+    }
+
+    public class MainWindow : Window
+    {
+        readonly DirectoryBase dir;
+        readonly Node rootNode;
+        readonly TreeView tree = new TreeView { BorderThickness = new Thickness(0) };
+        readonly TabControl tabs = new TabControl { Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock header = new TextBlock { FontSize = 18, Margin = new Thickness(8, 6, 8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock status = new TextBlock(), count = new TextBlock();
+        string focusDn;
+        Node current;
+
+        public MainWindow(DirectoryBase dir, Node root, string focusDn)
+        {
+            this.dir = dir;
+            this.focusDn = focusDn;
+            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "Gruppenrichtlinienverwaltung", Glyph = Glyphs.Root, Brush = Glyphs.Blue };
+            Title = root == null ? "ADUCGPMC" : "ADUCGPMC – " + rootNode.Title;
+            Width = 1180; Height = 740;
+            FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (Application.Current.MainWindow != null && Application.Current.MainWindow != this && Application.Current.MainWindow.IsLoaded)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = Application.Current.MainWindow.Left + 40; Top = Application.Current.MainWindow.Top + 40;
+            }
+            Content = BuildLayout();
+            BuildBindings();
+
+            TreeViewItem top = MakeItem(rootNode);
+            tree.Items.Add(top);
+            top.IsExpanded = true;
+            top.IsSelected = true;
+            if (root == null)  // Startfenster: bis zur ersten Domäne aufklappen wie die GPMC
+                Dispatcher.BeginInvoke(new Action(() => ExpandPath(new[] { 0, 0, 0, 0 })), DispatcherPriority.Loaded);
+        }
+
+        FrameworkElement BuildLayout()
+        {
+            var menu = new Menu { Padding = new Thickness(2) };
+            var file = new MenuItem { Header = "_Datei" };
+            file.Items.Add(Mi("Neues Fenster von hier", "Strg+N", (s, e) => NewWindowFromFocus()));
+            file.Items.Add(Mi("Suchen …", "Strg+F", (s, e) => SearchDialog()));
+            file.Items.Add(Mi("Liste exportieren (CSV) …", null, (s, e) => ExportCurrent()));
+            file.Items.Add(new Separator());
+            file.Items.Add(Mi("Fenster schließen", "Alt+F4", (s, e) => Close()));
+            var view = new MenuItem { Header = "_Ansicht" };
+            view.Items.Add(Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
+            view.Items.Add(new Separator());
+            var adv = new MenuItem { Header = "Erweiterte Ansicht", IsCheckable = true, IsChecked = ViewSettings.Advanced };
+            adv.Click += (s, e) => { ViewSettings.Advanced = adv.IsChecked; RefreshAllWindows(); };
+            var cont = new MenuItem { Header = "Container im Baum anzeigen", IsCheckable = true, IsChecked = ViewSettings.ContainersInTree };
+            cont.Click += (s, e) => { ViewSettings.ContainersInTree = cont.IsChecked; RefreshAllWindows(); };
+            view.Items.Add(adv); view.Items.Add(cont);
+            view.SubmenuOpened += (s, e) => { adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree; };
+            var help = new MenuItem { Header = "_Hilfe" };
+            help.Items.Add(Mi("Info über ADUCGPMC", null, (s, e) => About()));
+            menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 160 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
+            var treeBorder = new Border { BorderBrush = SystemColors.ControlDarkBrush, BorderThickness = new Thickness(0, 0, 1, 0), Child = tree };
+            grid.Children.Add(treeBorder);
+            var split = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = SystemColors.ControlBrush };
+            Grid.SetColumn(split, 1);
+            grid.Children.Add(split);
+            var right = new DockPanel();
+            DockPanel.SetDock(header, Dock.Top);
+            right.Children.Add(header);
+            right.Children.Add(tabs);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(right);
+
+            var bar = new StatusBar();
+            bar.Items.Add(new StatusBarItem { Content = status });
+            bar.Items.Add(new Separator());
+            bar.Items.Add(new StatusBarItem { Content = count });
+            status.Text = dir.SourceLabel + " · nur lesen";
+
+            var dock = new DockPanel();
+            DockPanel.SetDock(menu, Dock.Top);
+            DockPanel.SetDock(bar, Dock.Bottom);
+            dock.Children.Add(menu);
+            dock.Children.Add(bar);
+            dock.Children.Add(grid);
+
+            tree.SelectedItemChanged += (s, e) =>
+            {
+                var item = tree.SelectedItem as TreeViewItem;
+                if (item != null && item.Tag is Node) ShowNode((Node)item.Tag);
+            };
+            tree.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
+                var item = Lists.Ancestor<TreeViewItem>(e.OriginalSource as DependencyObject);
+                if (item == null || !(item.Tag is Node)) return;
+                e.Handled = true;
+                OpenWindow((Node)item.Tag, null);
+            };
+            tree.PreviewMouseRightButtonDown += (s, e) =>
+            {
+                var item = Lists.Ancestor<TreeViewItem>(e.OriginalSource as DependencyObject);
+                if (item != null) { item.IsSelected = true; item.Focus(); }
+            };
+            tree.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.Enter && e.Key != Key.Return) return;
+                var item = tree.SelectedItem as TreeViewItem;
+                if (item == null || !(item.Tag is Node)) return;
+                e.Handled = true;
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) OpenWindow((Node)item.Tag, null);
+                else item.IsExpanded = !item.IsExpanded;
+            };
+            tabs.SelectionChanged += (s, e) =>
+            {
+                if (e.OriginalSource != tabs) return;
+                var t = tabs.SelectedItem as TabItem;
+                var build = t == null ? null : t.Tag as Func<FrameworkElement>;
+                if (build != null && t.Content == null) t.Content = build();
+                var cv = t == null ? null : t.Content as ContentView;
+                count.Text = cv != null ? cv.CountText : "";
+            };
+            return dock;
+        }
+
+        static MenuItem Mi(string text, string gesture, RoutedEventHandler click)
+        {
+            var m = new MenuItem { Header = text, InputGestureText = gesture };
+            m.Click += click;
+            return m;
+        }
+
+        void BuildBindings()
+        {
+            Action<Key, ModifierKeys, Action> bind = (k, m, a) =>
+            {
+                var cmd = new RoutedCommand();
+                CommandBindings.Add(new CommandBinding(cmd, (s, e) => a()));
+                InputBindings.Add(new KeyBinding(cmd, k, m));
+            };
+            bind(Key.N, ModifierKeys.Control, NewWindowFromFocus);
+            bind(Key.F, ModifierKeys.Control, SearchDialog);
+            bind(Key.F5, ModifierKeys.None, RefreshCurrent);
+        }
+
+        // ---------- Baum ----------
+
+        TreeViewItem MakeItem(Node n)
+        {
+            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            head.Children.Add(Glyphs.Icon(n.Glyph, n.Brush));
+            head.Children.Add(new TextBlock { Text = n.Title, VerticalAlignment = VerticalAlignment.Center });
+            if (n.Suffix != null)
+            {
+                FrameworkElement s = Glyphs.Icon(n.Suffix, n.Suffix == Glyphs.Lock ? Glyphs.Dark : Glyphs.Blue);
+                ((TextBlock)s).FontSize = 11;
+                s.Margin = new Thickness(5, 0, 0, 0);
+                head.Children.Add(s);
+            }
+            var item = new TreeViewItem { Header = head, Tag = n, Padding = new Thickness(1, 1, 3, 1) };
+            System.Windows.Automation.AutomationProperties.SetName(item, n.Title);
+            if (HasChildren(n)) item.Items.Add("…");
+            item.Expanded += (s, e) =>
+            {
+                if (e.OriginalSource != item) return;
+                if (item.Items.Count == 1 && item.Items[0] is string) LoadChildren(item);
+            };
+            item.ContextMenu = NodeMenu(n);
+            return item;
+        }
+
+        ContextMenu NodeMenu(Node n)
+        {
+            var cm = new ContextMenu();
+            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => OpenWindow(n, null)));
+            if (n.IsAd) cm.Items.Add(Mi("Eigenschaften", null, (s, e) => ShowProperties(n.Dn)));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
+            if (n.Dn != null) cm.Items.Add(Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
+            return cm;
+        }
+
+        static bool HasChildren(Node n)
+        {
+            return !(n.Kind == NodeKind.GpoLink || n.Kind == NodeKind.Gpo || n.Kind == NodeKind.WmiFilter);
+        }
+
+        void LoadChildren(TreeViewItem item)
+        {
+            item.Items.Clear();
+            try
+            {
+                foreach (Node c in ChildrenOf((Node)item.Tag)) item.Items.Add(MakeItem(c));
+            }
+            catch (Exception ex)
+            {
+                item.Items.Add(new TreeViewItem { Header = "Fehler: " + ex.Message, Foreground = Glyphs.Red });
+            }
+        }
+
+        public List<Node> ChildrenOf(Node n)
+        {
+            var list = new List<Node>();
+            switch (n.Kind)
+            {
+                case NodeKind.Root:
+                    list.Add(new Node { Kind = NodeKind.Forest, Title = "Gesamtstruktur: " + dir.ForestName, Glyph = Glyphs.Forest, Brush = Glyphs.Blue });
+                    break;
+                case NodeKind.Forest:
+                    list.Add(new Node { Kind = NodeKind.DomainsFolder, Title = "Domänen", Glyph = Glyphs.Folder, Brush = Glyphs.Gold });
+                    list.Add(new Node { Kind = NodeKind.SitesFolder, Title = "Standorte", Glyph = Glyphs.Folder, Brush = Glyphs.Gold, Dn = "CN=Sites," + dir.ConfigNc });
+                    break;
+                case NodeKind.DomainsFolder:
+                    foreach (DomainInfo d in dir.Domains())
+                        list.Add(new Node { Kind = NodeKind.Domain, Title = d.Dns, Dn = d.Nc, Domain = d, Glyph = Glyphs.Domain, Brush = Glyphs.Blue });
+                    break;
+                case NodeKind.Domain:
+                case NodeKind.Ou:
+                case NodeKind.Container:
+                    if (n.Kind != NodeKind.Container) list.AddRange(LinkNodes(dir.Get(n.Dn), n.Domain));
+                    foreach (AdObject c in dir.Children(n.Dn).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+                    {
+                        if (!ViewSettings.Advanced && c.AdvancedOnly) continue;
+                        if (Ad.IsOu(c) || (ViewSettings.ContainersInTree && c.IsContainer)) list.Add(NodeFor(c, n.Domain));
+                    }
+                    if (n.Kind == NodeKind.Domain)
+                    {
+                        list.Add(new Node { Kind = NodeKind.GposFolder, Title = "Gruppenrichtlinienobjekte", Glyph = Glyphs.Folder, Brush = Glyphs.Gold, Dn = "CN=Policies,CN=System," + n.Domain.Nc, Domain = n.Domain });
+                        list.Add(new Node { Kind = NodeKind.WmiFolder, Title = "WMI-Filter", Glyph = Glyphs.Folder, Brush = Glyphs.Gold, Dn = "CN=SOM,CN=WMIPolicy,CN=System," + n.Domain.Nc, Domain = n.Domain });
+                    }
+                    break;
+                case NodeKind.GposFolder:
+                    foreach (GpoInfo g in dir.Gpos(n.Domain))
+                        list.Add(new Node { Kind = NodeKind.Gpo, Title = g.Name, Dn = g.Dn, Domain = n.Domain, Glyph = Glyphs.Gpo, Brush = Glyphs.Green });
+                    break;
+                case NodeKind.WmiFolder:
+                    foreach (WmiFilterInfo f in dir.WmiFilters(n.Domain))
+                        list.Add(new Node { Kind = NodeKind.WmiFilter, Title = f.Name, Dn = f.Dn, Domain = n.Domain, Glyph = Glyphs.Wmi, Brush = Glyphs.Violet });
+                    break;
+                case NodeKind.SitesFolder:
+                    foreach (AdObject s in dir.Sites())
+                        list.Add(new Node { Kind = NodeKind.Site, Title = s.Name, Dn = s.Dn, Glyph = Glyphs.Site, Brush = Glyphs.Red });
+                    break;
+                case NodeKind.Site:
+                    list.AddRange(LinkNodes(dir.Get(n.Dn), null));
+                    break;
+            }
+            return list;
+        }
+
+        IEnumerable<Node> LinkNodes(AdObject o, DomainInfo d)
+        {
+            foreach (LinkInfo l in DirectoryBase.Links(o))
+            {
+                GpoInfo g = dir.GetGpo(l.GpoDn);
+                yield return new Node
+                {
+                    Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Link = l, Domain = d ?? dir.DomainOf(l.GpoDn),
+                    Glyph = Glyphs.Link, Brush = l.Enabled ? Glyphs.Blue : Glyphs.Grey, Suffix = l.Enforced ? Glyphs.Lock : null
+                };
+            }
+        }
+
+        public Node NodeFor(AdObject o, DomainInfo d)
+        {
+            Brush b;
+            string g = Glyphs.For(o, out b);
+            NodeKind k = Ad.IsOu(o) ? NodeKind.Ou : string.Equals(o.Class, "domainDNS", StringComparison.OrdinalIgnoreCase) ? NodeKind.Domain : NodeKind.Container;
+            return new Node
+            {
+                Kind = k, Title = k == NodeKind.Domain && d != null ? d.Dns : o.Name, Dn = o.Dn, Domain = d ?? dir.DomainOf(o.Dn),
+                Glyph = g, Brush = b, Suffix = DirectoryBase.BlocksInheritance(o) ? Glyphs.Info : null
+            };
+        }
+
+        void ExpandPath(int[] indexes)
+        {
+            ItemsControl parent = tree;
+            TreeViewItem item = null;
+            foreach (int i in indexes)
+            {
+                if (parent.Items.Count <= i) break;
+                item = parent.Items[i] as TreeViewItem;
+                if (item == null) break;
+                item.IsExpanded = true;
+                parent = item;
+            }
+            if (item != null) { item.IsSelected = true; item.BringIntoView(); }
+        }
+
+        // Pfad aus Knotentiteln, getrennt mit „>“ (für Schnappschüsse und Tests).
+        public bool SelectByTitles(string path)
+        {
+            ItemsControl parent = tree;
+            TreeViewItem found = null;
+            foreach (string part in path.Split('>').Select(p => p.Trim()))
+            {
+                found = parent.Items.OfType<TreeViewItem>().FirstOrDefault(t => ((Node)t.Tag).Title == part);
+                if (found == null) return false;
+                found.IsExpanded = true;
+                parent = found;
+            }
+            if (found != null) found.IsSelected = true;
+            return found != null;
+        }
+
+        bool SelectChild(Func<Node, bool> match)
+        {
+            var item = tree.SelectedItem as TreeViewItem;
+            if (item == null) return false;
+            item.IsExpanded = true;
+            if (item.Items.Count == 1 && item.Items[0] is string) LoadChildren(item);
+            TreeViewItem child = item.Items.OfType<TreeViewItem>().FirstOrDefault(t => t.Tag is Node && match((Node)t.Tag));
+            if (child == null) return false;
+            child.IsSelected = true;
+            child.BringIntoView();
+            return true;
+        }
+
+        // ---------- rechte Seite ----------
+
+        void ShowNode(Node n)
+        {
+            current = n;
+            header.Text = n.Title;
+            count.Text = "";
+            tabs.Items.Clear();
+            foreach (TabItem t in TabsFor(n)) tabs.Items.Add(t);
+            if (tabs.Items.Count > 0)
+            {
+                tabs.SelectedIndex = -1;
+                tabs.SelectedIndex = 0;
+            }
+        }
+
+        static TabItem Tab(string title, Func<FrameworkElement> build)
+        {
+            return new TabItem { Header = title, Tag = build, Padding = new Thickness(10, 3, 10, 3) };
+        }
+
+        IEnumerable<TabItem> TabsFor(Node n)
+        {
+            switch (n.Kind)
+            {
+                case NodeKind.Domain:
+                case NodeKind.Ou:
+                    yield return Tab("Inhalt", () => new ContentView(this, dir, n, TakeFocus()));
+                    yield return Tab("Verknüpfte Gruppenrichtlinienobjekte", () => LinkedTab(n));
+                    yield return Tab("Gruppenrichtlinienvererbung", () => InheritanceTab(n));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                case NodeKind.Container:
+                    yield return Tab("Inhalt", () => new ContentView(this, dir, n, TakeFocus()));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                case NodeKind.Site:
+                    yield return Tab("Verknüpfte Gruppenrichtlinienobjekte", () => LinkedTab(n));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                case NodeKind.Gpo:
+                case NodeKind.GpoLink:
+                    yield return Tab("Bereich", () => ScopeTab(n));
+                    yield return Tab("Details", () => DetailsTab(n));
+                    yield return Tab("Einstellungen", () => SettingsTab(n));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                case NodeKind.WmiFilter:
+                    yield return Tab("Allgemein", () => WmiTab(n));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                case NodeKind.GposFolder:
+                    yield return Tab("Inhalt", () => NodeListTab(n));
+                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    break;
+                default:
+                    yield return Tab("Inhalt", () => NodeListTab(n));
+                    break;
+            }
+        }
+
+        public static FrameworkElement Async<T>(Func<T> fetch, Func<T, FrameworkElement> build)
+        {
+            var host = new ContentControl { Content = Lists.Note("Wird geladen …") };
+            Run(fetch, t =>
+            {
+                if (t.IsFaulted) host.Content = Lists.Note("Fehler beim Lesen: " + t.Exception.GetBaseException().Message);
+                else host.Content = build(t.Result);
+            });
+            return host;
+        }
+
+        // Liest im Hintergrund und meldet das Ergebnis im Oberflächen-Thread zurück.
+        public static void Run<T>(Func<T> fetch, Action<Task<T>> done)
+        {
+            Dispatcher ui = Dispatcher.CurrentDispatcher;
+            ViewSettings.Pending++;
+            Task.Factory.StartNew(fetch).ContinueWith(t => ui.BeginInvoke(new Action(() =>
+            {
+                ViewSettings.Pending--;
+                done(t);
+            })));
+        }
+
+        FrameworkElement NodeListTab(Node n)
+        {
+            return Async(() => ChildrenOf(n), nodes =>
+            {
+                ListView lv;
+                if (n.Kind == NodeKind.GposFolder)
+                {
+                    var rows = nodes.Select(c =>
+                    {
+                        GpoInfo g = dir.GetGpo(c.Dn);
+                        Row r = Row.ForNode(c, "Gruppenrichtlinienobjekt");
+                        r.Status = g.Status; r.Wmi = dir.WmiName(g); r.Changed = g.Changed; r.Created = g.Created;
+                        return r;
+                    }).ToList();
+                    lv = Lists.Make(rows, new Col("Name", "Name", 260, true), new Col("GPO-Status", "Status", 260), new Col("WMI-Filter", "Wmi", 140),
+                        new Col("Geändert", "Changed", 130), new Col("Erstellt", "Created", 130));
+                }
+                else
+                {
+                    var rows = nodes.Select(c =>
+                    {
+                        Row r = Row.ForNode(c, KindName(c.Kind));
+                        if (c.Kind == NodeKind.WmiFilter) { WmiFilterInfo f = dir.WmiFilters(c.Domain).FirstOrDefault(x => x.Dn == c.Dn); r.Description = f == null ? null : f.Description; }
+                        if (c.Kind == NodeKind.Site) { AdObject s = dir.Get(c.Dn); r.Description = s == null ? null : s.Description; }
+                        return r;
+                    }).ToList();
+                    lv = Lists.Make(rows, new Col("Name", "Name", 300, true), new Col("Typ", "Type", 200), new Col("Beschreibung", "Description", 360));
+                }
+                WireNodeList(lv);
+                return lv;
+            });
+        }
+
+        static string KindName(NodeKind k)
+        {
+            switch (k)
+            {
+                case NodeKind.Forest: return "Gesamtstruktur";
+                case NodeKind.Domain: return "Domäne";
+                case NodeKind.Site: return "Standort";
+                case NodeKind.WmiFilter: return "WMI-Filter";
+                case NodeKind.Gpo: return "Gruppenrichtlinienobjekt";
+                case NodeKind.GpoLink: return "GPO-Verknüpfung";
+                case NodeKind.Ou: return "Organisationseinheit";
+                default: return "Ordner";
+            }
+        }
+
+        void WireNodeList(ListView lv)
+        {
+            Action<bool> open = shift =>
+            {
+                var r = lv.SelectedItem as Row;
+                if (r == null || r.Node == null) return;
+                if (shift) OpenWindow(r.Node, null);
+                else SelectChild(x => x.Same(r.Node));
+            };
+            lv.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) open(false); };
+            lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); } };
+            lv.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
+                var it = Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
+                if (it == null) return;
+                e.Handled = true;
+                it.IsSelected = true;
+                open(true);
+            };
+            var cm = new ContextMenu();
+            cm.Items.Add(Mi("Öffnen", "Eingabe", (s, e) => open(false)));
+            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => open(true)));
+            lv.ContextMenu = cm;
+        }
+
+        FrameworkElement LinkedTab(Node n)
+        {
+            return Async(() =>
+            {
+                AdObject o = dir.Get(n.Dn);
+                return DirectoryBase.Links(o).Select(l =>
+                {
+                    GpoInfo g = dir.GetGpo(l.GpoDn);
+                    return new Row
+                    {
+                        Order = l.Order, Name = g.Name, Glyph = Glyphs.Link, GlyphBrush = l.Enabled ? Glyphs.Blue : Glyphs.Grey,
+                        Enforced = Ad.YesNo(l.Enforced), Enabled = Ad.YesNo(l.Enabled), Status = g.Status, Wmi = dir.WmiName(g),
+                        Changed = g.Changed, Domain = g.DomainDns,
+                        Node = new Node { Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Link = l, Glyph = Glyphs.Link, Brush = Glyphs.Blue, Suffix = l.Enforced ? Glyphs.Lock : null }
+                    };
+                }).ToList();
+            }, rows =>
+            {
+                if (rows.Count == 0) return Lists.Note("Mit diesem Container sind keine Gruppenrichtlinienobjekte verknüpft.");
+                ListView lv = Lists.Make(rows, new Col("Verknüpfungsreihenfolge", "Order", 150), new Col("GPO", "Name", 220, true), new Col("Erzwungen", "Enforced", 80),
+                    new Col("Verknüpfung aktiviert", "Enabled", 130), new Col("GPO-Status", "Status", 240), new Col("WMI-Filter", "Wmi", 120),
+                    new Col("Geändert", "Changed", 130), new Col("Domäne", "Domain", 120));
+                WireNodeList(lv);
+                return lv;
+            });
+        }
+
+        FrameworkElement InheritanceTab(Node n)
+        {
+            return Async(() =>
+            {
+                AdObject o = dir.Get(n.Dn);
+                bool blocks = DirectoryBase.BlocksInheritance(o);
+                List<Row> rows = dir.Inheritance(n.Dn).Select(i => new Row
+                {
+                    Order = i.Precedence, Name = i.Gpo.Name, Glyph = Glyphs.Gpo, GlyphBrush = Glyphs.Green,
+                    Location = i.Location.Dn == n.Dn ? n.Title : (Ad.IsOu(i.Location) ? i.Location.Name : Ad.DnsFromDn(i.Location.Dn)),
+                    Status = i.Gpo.Status, Wmi = dir.WmiName(i.Gpo), Enforced = Ad.YesNo(i.Link.Enforced)
+                }).ToList();
+                return Tuple.Create(blocks, rows);
+            }, res =>
+            {
+                var dock = new DockPanel();
+                string text = "Die Liste zeigt die Gruppenrichtlinienobjekte, die für diesen Container gelten, nach Rangfolge. Standortverknüpfungen sind nicht enthalten.";
+                if (res.Item1) text = "Die Vererbung ist für diesen Container deaktiviert. Nur erzwungene Verknüpfungen von oben gelten weiter.\n" + text;
+                FrameworkElement note = Lists.Note(text);
+                DockPanel.SetDock(note, Dock.Top);
+                dock.Children.Add(note);
+                dock.Children.Add(Lists.Make(res.Item2, new Col("Rangfolge", "Order", 80), new Col("GPO", "Name", 240, true), new Col("Speicherort", "Location", 180),
+                    new Col("Erzwungen", "Enforced", 80), new Col("GPO-Status", "Status", 240), new Col("WMI-Filter", "Wmi", 140)));
+                return dock;
+            });
+        }
+
+        FrameworkElement DelegationTab(string dn)
+        {
+            return Async(() => dir.Acl(dn), acl =>
+            {
+                var dock = new DockPanel();
+                FrameworkElement note = Lists.Note("Besitzer: " + (acl.Owner ?? "unbekannt"));
+                DockPanel.SetDock(note, Dock.Top);
+                dock.Children.Add(note);
+                dock.Children.Add(Lists.Make(acl.Aces, new Col("Gruppen und Benutzer", "Trustee", 260), new Col("Typ", "Type", 80),
+                    new Col("Berechtigungen", "Rights", 320), new Col("Geerbt", "Inherited", 60), new Col("Gilt für", "AppliesTo", 260)));
+                return dock;
+            });
+        }
+
+        FrameworkElement ScopeTab(Node n)
+        {
+            return Async(() =>
+            {
+                GpoInfo g = dir.GetGpo(n.Dn);
+                var links = new List<Row>();
+                foreach (AdObject o in dir.FindGpLinks(g.Guid))
+                    foreach (LinkInfo l in DirectoryBase.Links(o).Where(x => x.Guid == g.Guid))
+                        links.Add(new Row
+                        {
+                            Name = string.Equals(o.Class, "domainDNS", StringComparison.OrdinalIgnoreCase) ? Ad.DnsFromDn(o.Dn) : o.Name,
+                            Enforced = Ad.YesNo(l.Enforced), Enabled = Ad.YesNo(l.Enabled), Path = Ad.Canonical(o.Dn)
+                        });
+                links.Sort((a, b) => string.Compare(a.Path, b.Path, StringComparison.CurrentCultureIgnoreCase));
+                List<Row> filter = dir.SecurityFilter(g).Select(t => new Row { Name = t }).ToList();
+                return Tuple.Create(links, filter, dir.WmiName(g));
+            }, res =>
+            {
+                var g = new Grid { Margin = new Thickness(6) };
+                for (int i = 0; i < 6; i++)
+                    g.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(3, GridUnitType.Star) : i == 3 ? new GridLength(2, GridUnitType.Star) : GridLength.Auto });
+                Action<UIElement, int> put = (el, r) => { Grid.SetRow(el, r); g.Children.Add(el); };
+                put(Heading("Verknüpfungen"), 0);
+                put(Lists.Make(res.Item1, new Col("Speicherort", "Name", 200), new Col("Erzwungen", "Enforced", 80), new Col("Verknüpfung aktiviert", "Enabled", 130), new Col("Pfad", "Path", 320)), 1);
+                put(Heading("Sicherheitsfilterung – die Einstellungen gelten nur für diese Gruppen, Benutzer und Computer:"), 2);
+                put(Lists.Make(res.Item2, new Col("Name", "Name", 400)), 3);
+                put(Heading("WMI-Filterung – dieses GPO ist mit folgendem WMI-Filter verknüpft:"), 4);
+                put(new TextBox { Text = res.Item3, IsReadOnly = true, Margin = new Thickness(0, 2, 0, 4), Width = 300, HorizontalAlignment = HorizontalAlignment.Left }, 5);
+                return g;
+            });
+        }
+
+        static TextBlock Heading(string text)
+        {
+            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 4) };
+        }
+
+        FrameworkElement DetailsTab(Node n)
+        {
+            return Async(() =>
+            {
+                GpoInfo g = dir.GetGpo(n.Dn);
+                AclInfo acl = dir.Acl(n.Dn);
+                string sys = dir.SysvolVersion(g);
+                int sv;
+                string su = "?", sc = "?";
+                if (int.TryParse(sys, out sv)) { su = ((sv >> 16) & 0xFFFF).ToString(); sc = (sv & 0xFFFF).ToString(); }
+                AdObject o = dir.Get(n.Dn);
+                return new List<KeyValuePair<string, string>>
+                {
+                    Lists.F("Domäne", g.DomainDns),
+                    Lists.F("Besitzer", acl == null ? null : acl.Owner),
+                    Lists.F("Erstellt", g.Created),
+                    Lists.F("Geändert", g.Changed),
+                    Lists.F("Benutzerversion", g.UserVersion + " (AD), " + su + " (SYSVOL)"),
+                    Lists.F("Computerversion", g.ComputerVersion + " (AD), " + sc + " (SYSVOL)"),
+                    Lists.F("Eindeutige ID", g.Guid),
+                    Lists.F("GPO-Status", g.Status),
+                    Lists.F("Kommentar", o == null ? null : o.Description),
+                    Lists.F("Pfad in SYSVOL", g.FileSysPath)
+                };
+            }, Lists.Fields);
+        }
+
+        FrameworkElement SettingsTab(Node n)
+        {
+            return Async(() =>
+            {
+                string hint;
+                string html = dir.GpoReportHtml(dir.GetGpo(n.Dn), out hint);
+                return Tuple.Create(html, hint);
+            }, res =>
+            {
+                if (res.Item1 == null) return Lists.Note(res.Item2);
+                var wb = new WebBrowser();
+                wb.NavigateToString(res.Item1);
+                return wb;
+            });
+        }
+
+        FrameworkElement WmiTab(Node n)
+        {
+            return Async(() =>
+            {
+                WmiFilterInfo f = dir.WmiFilters(n.Domain).FirstOrDefault(x => x.Dn == n.Dn) ?? new WmiFilterInfo { Name = n.Title };
+                List<Row> users = dir.Gpos(n.Domain).Where(g => { WmiFilterInfo w = dir.WmiForGpo(g); return w != null && w.Id == f.Id; })
+                    .Select(g => new Row { Name = g.Name, Glyph = Glyphs.Gpo, GlyphBrush = Glyphs.Green, Status = g.Status }).ToList();
+                return Tuple.Create(f, users);
+            }, res =>
+            {
+                var g = new Grid { Margin = new Thickness(6) };
+                for (int i = 0; i < 5; i++)
+                    g.RowDefinitions.Add(new RowDefinition { Height = i == 2 || i == 4 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                Action<UIElement, int> put = (el, r) => { Grid.SetRow(el, r); g.Children.Add(el); };
+                put(Lists.Fields(new[] { Lists.F("Name", res.Item1.Name), Lists.F("Beschreibung", res.Item1.Description), Lists.F("ID", res.Item1.Id) }), 0);
+                put(Heading("Abfragen"), 1);
+                put(Lists.Make(res.Item1.Queries.Select(q => new Row { Location = q[0], Value = q[1] }).ToList(),
+                    new Col("Namespace", "Location", 120), new Col("Abfrage", "Value", 520)), 2);
+                put(Heading("GPOs, die diesen WMI-Filter verwenden"), 3);
+                put(Lists.Make(res.Item2, new Col("GPO", "Name", 260, true), new Col("GPO-Status", "Status", 260)), 4);
+                return g;
+            });
+        }
+
+        // ---------- Aktionen ----------
+
+        public void SetCount(string text) { count.Text = text; }
+
+        string TakeFocus() { string f = focusDn; focusDn = null; return f; }
+
+        public void OpenWindow(Node n, string focus)
+        {
+            var w = new MainWindow(dir, new Node
+            {
+                Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix,
+                Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null), Link = n.Link
+            }, focus);
+            w.Show();
+        }
+
+        // Neues Fenster für ein Objekt aus der Inhaltsliste: Container werden zur Wurzel,
+        // bei Blattobjekten wird der übergeordnete Container Wurzel und das Objekt markiert.
+        public void OpenWindowForObject(AdObject o)
+        {
+            if (o.IsContainer) { OpenWindow(NodeFor(o, null), null); return; }
+            string parentDn = Ad.Parent(o.Dn);
+            AdObject p = parentDn == null ? null : dir.Get(parentDn);
+            if (p != null) OpenWindow(NodeFor(p, null), o.Dn);
+        }
+
+        public bool TrySelectTreeChild(string dn)
+        {
+            return SelectChild(x => x.Dn != null && Ad.SameDn(x.Dn, dn) && x.Kind != NodeKind.GpoLink);
+        }
+
+        public void ShowProperties(string dn)
+        {
+            try
+            {
+                AdObject o = dir.Get(dn);
+                if (o == null) { MessageBox.Show(this, "Das Objekt wurde nicht gefunden.", "ADUCGPMC"); return; }
+                new PropertiesWindow(dir, o, this).Show();
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }
+
+        void NewWindowFromFocus()
+        {
+            var cv = Lists.Ancestor<ContentView>(Keyboard.FocusedElement as DependencyObject);
+            if (cv != null && cv.SelectedObject != null) { OpenWindowForObject(cv.SelectedObject); return; }
+            var item = tree.SelectedItem as TreeViewItem;
+            if (item != null && item.Tag is Node) OpenWindow((Node)item.Tag, null);
+        }
+
+        void RefreshCurrent()
+        {
+            dir.ClearCache();
+            var item = tree.SelectedItem as TreeViewItem;
+            if (item == null) return;
+            if (item.IsExpanded) LoadChildren(item);
+            else if (HasChildren((Node)item.Tag)) { item.Items.Clear(); item.Items.Add("…"); }
+            ShowNode((Node)item.Tag);
+        }
+
+        static void RefreshAllWindows()
+        {
+            foreach (MainWindow w in Application.Current.Windows.OfType<MainWindow>()) w.RefreshCurrent();
+        }
+
+        void ExportCurrent()
+        {
+            var t = tabs.SelectedItem as TabItem;
+            ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
+            if (lv == null) { MessageBox.Show(this, "Dieser Tab enthält keine Liste.", "ADUCGPMC"); return; }
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + t.Header + ".csv" };
+            if (dlg.ShowDialog(this) != true) return;
+            try { Lists.ExportCsv(lv, dlg.FileName); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }
+
+        void SearchDialog()
+        {
+            string baseDn = current != null && current.IsAd ? current.Dn : (dir.Domains().Count > 0 ? dir.Domains()[0].Nc : null);
+            if (baseDn == null) return;
+            string text = InputBox.Ask(this, "Suchen", "Name, Anzeigename oder Anmeldename enthält:\n(Suche in " + Ad.Canonical(baseDn) + ")");
+            if (string.IsNullOrWhiteSpace(text)) return;
+            new SearchWindow(dir, this, baseDn, text.Trim()).Show();
+        }
+
+        public static void CopyText(string s)
+        {
+            try { Clipboard.SetText(s); } catch (System.Runtime.InteropServices.COMException) { }
+        }
+
+        void About()
+        {
+            MessageBox.Show(this,
+                "ADUCGPMC " + App.Version + "\n\nActive Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster.\n" +
+                "Diese Version liest nur und ändert nichts im Active Directory.\n\n" +
+                "Tastatur: Umschalt+Klick oder Umschalt+Eingabe öffnet ein neues Fenster ab der gewählten Stelle.\n\n" +
+                "Software.Solutions.ForYou.at\n\n" + dir.SourceLabel,
+                "Info über ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // ---------- Schnappschuss (für Prüfungen ohne Bildschirmbedienung) ----------
+
+        public void Snapshot(string selectPath, string tab, string png, bool newWindow)
+        {
+            Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                MainWindow target = this;
+                if (selectPath != null && !SelectByTitles(selectPath)) { Console.Error.WriteLine("Pfad nicht gefunden: " + selectPath); Application.Current.Shutdown(3); return; }
+                if (newWindow)
+                {
+                    var item = (TreeViewItem)tree.SelectedItem;
+                    target = new MainWindow(dir, (Node)item.Tag, null);
+                    target.Show();
+                }
+                target.SelectTab(tab);
+                int quiet = 0;
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+                timer.Tick += (s2, e2) =>
+                {
+                    quiet = ViewSettings.Pending == 0 ? quiet + 1 : 0;
+                    if (quiet < 4) return;
+                    timer.Stop();
+                    target.Render(png);
+                    Application.Current.Shutdown(0);
+                };
+                timer.Start();
+            }), DispatcherPriority.ApplicationIdle);
+        }
+
+        void SelectTab(string tab)
+        {
+            if (tab == null) return;
+            foreach (TabItem t in tabs.Items) if ((string)t.Header == tab) { t.IsSelected = true; return; }
+        }
+
+        void Render(string png)
+        {
+            var root = (FrameworkElement)Content;
+            root.UpdateLayout();
+            var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            var dv = new DrawingVisual();
+            using (DrawingContext dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(SystemColors.WindowBrush, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+            }
+            bmp.Render(dv);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using (var fs = System.IO.File.Create(png)) enc.Save(fs);
+        }
+    }
+}
