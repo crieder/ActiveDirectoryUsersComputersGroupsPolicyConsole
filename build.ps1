@@ -1,6 +1,6 @@
-﻿# ADUCGPMC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
-#   .\build.ps1          -> out\ADUCGPMC.exe
-#   .\build.ps1 -Test    -> zusätzlich out\ADUCGPMC.Tests.exe übersetzen und ausführen
+﻿# ADUGPC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
+#   .\build.ps1          -> out\ADUGPC.exe
+#   .\build.ps1 -Test    -> zusätzlich out\ADUGPC.Tests.exe übersetzen und ausführen
 param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -15,17 +15,17 @@ $refs = @(
     "$fw\System.DirectoryServices.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Core.dll"
 ) | ForEach-Object { "/r:$_" }
 $src  = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
-$demo = "/resource:$root\src\Demo-Domain.json,Aducgpmc.Demo.json", "/resource:$root\assets\AppIcon.ico,Aducgpmc.AppIcon.ico"
+$demo = "/resource:$root\src\Demo-Domain.json,Adugpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Adugpc.AppIcon.ico"
 $icon = "/win32icon:$root\assets\AppIcon.ico"
 $common = @('/nologo', '/codepage:65001', '/optimize+', '/platform:anycpu', '/warn:4') + $refs + $demo
 
-& $csc @common /target:winexe $icon "/out:$out\ADUCGPMC.exe" $src
+& $csc @common /target:winexe $icon "/out:$out\ADUGPC.exe" $src
 if ($LASTEXITCODE) { throw "Übersetzen fehlgeschlagen ($LASTEXITCODE)" }
-Write-Host "OK: $out\ADUCGPMC.exe"
+Write-Host "OK: $out\ADUGPC.exe"
 
 if ($Test) {
-    & $csc @common /target:exe /main:Aducgpmc.Tests "/out:$out\ADUCGPMC.Tests.exe" $src "$root\tests\Tests.cs"
+    & $csc @common /target:exe /main:Adugpc.Tests "/out:$out\ADUGPC.Tests.exe" $src "$root\tests\Tests.cs"
     if ($LASTEXITCODE) { throw "Tests übersetzen fehlgeschlagen ($LASTEXITCODE)" }
-    & "$out\ADUCGPMC.Tests.exe"
+    & "$out\ADUGPC.Tests.exe"
     if ($LASTEXITCODE) { throw "Tests fehlgeschlagen ($LASTEXITCODE)" }
 }

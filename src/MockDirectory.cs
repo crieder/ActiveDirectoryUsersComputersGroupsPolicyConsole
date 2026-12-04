@@ -1,4 +1,4 @@
-// ADUCGPMC - Testdomäne aus einer JSON-Datei (für Demo und Tests, ohne Active Directory).
+// ADUGPC - Testdomäne aus einer JSON-Datei (für Demo und Tests, ohne Active Directory).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public class MockDirectory : DirectoryBase
     {
@@ -38,7 +38,7 @@ namespace Aducgpmc
 
         public static MockDirectory FromResource()
         {
-            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpmc.Demo.json"))
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Adugpc.Demo.json"))
             using (var r = new StreamReader(s, Encoding.UTF8))
                 return FromJson(r.ReadToEnd(), "Testdomäne (Demo)");
         }

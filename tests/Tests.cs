@@ -1,9 +1,9 @@
-// ADUCGPMC - Logiktests gegen die eingebaute Testdomäne corp.test.
+// ADUGPC - Logiktests gegen die eingebaute Testdomäne corp.test.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public static class Tests
     {

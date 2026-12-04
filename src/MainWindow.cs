@@ -1,4 +1,4 @@
-﻿// ADUCGPMC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+﻿// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
 // Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
 using System;
 using System.Collections.Generic;
@@ -12,7 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site }
 
@@ -20,7 +20,7 @@ namespace Aducgpmc
     {
         public NodeKind Kind;
         public string Title, Dn, Glyph, Suffix;
-        public bool Logo;   // Stammknoten „ADUCGPMC“ zeigt das Logo statt eines Symbols
+        public bool Logo;   // Stammknoten „ADUGPC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
         public LinkInfo Link;
@@ -58,8 +58,8 @@ namespace Aducgpmc
         {
             this.dir = dir;
             this.focusDn = focusDn;
-            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUCGPMC", Logo = true };
-            Title = rootNode.Logo ? "ADUCGPMC" : "ADUCGPMC – " + rootNode.Title;
+            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUGPC", Logo = true };
+            Title = rootNode.Logo ? "ADUGPC" : "ADUGPC – " + rootNode.Title;
             Width = 1180; Height = 740;
             Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
@@ -99,7 +99,7 @@ namespace Aducgpmc
             view.Items.Add(adv); view.Items.Add(cont);
             view.SubmenuOpened += (s, e) => { adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree; };
             var help = new MenuItem { Header = "_Hilfe" };
-            help.Items.Add(Mi("Info über ADUCGPMC", null, (s, e) => About()));
+            help.Items.Add(Mi("Info über ADUGPC", null, (s, e) => About()));
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
 
             var grid = new Grid();
@@ -734,10 +734,10 @@ namespace Aducgpmc
             try
             {
                 AdObject o = dir.Get(dn);
-                if (o == null) { MessageBox.Show(this, "Das Objekt wurde nicht gefunden.", "ADUCGPMC"); return; }
+                if (o == null) { MessageBox.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
                 new PropertiesWindow(dir, o, this).Show();
             }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void NewWindowFromFocus()
@@ -767,11 +767,11 @@ namespace Aducgpmc
         {
             var t = tabs.SelectedItem as TabItem;
             ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
-            if (lv == null) { MessageBox.Show(this, "Dieser Tab enthält keine Liste.", "ADUCGPMC"); return; }
+            if (lv == null) { MessageBox.Show(this, "Dieser Tab enthält keine Liste.", "ADUGPC"); return; }
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + t.Header + ".csv" };
             if (dlg.ShowDialog(this) != true) return;
             try { Lists.ExportCsv(lv, dlg.FileName); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void SearchDialog()
@@ -792,14 +792,14 @@ namespace Aducgpmc
         {
             var w = new Window
             {
-                Title = "Info über ADUCGPMC", Owner = this, Icon = Glyphs.AppIcon, SizeToContent = SizeToContent.WidthAndHeight,
+                Title = "Info über ADUGPC", Owner = this, Icon = Glyphs.AppIcon, SizeToContent = SizeToContent.WidthAndHeight,
                 ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
                 FontFamily = FontFamily, FontSize = 12
             };
             var name = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             name.Children.Add(Glyphs.Logo(48, new Thickness(0, 0, 12, 0)));
             var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            title.Children.Add(new TextBlock { Text = "ADUCGPMC", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            title.Children.Add(new TextBlock { Text = "ADUGPC", FontSize = 22, FontWeight = FontWeights.SemiBold });
             title.Children.Add(new TextBlock { Text = "Version " + App.Version, Foreground = Glyphs.Dark });
             name.Children.Add(title);
             var ok = new Button { Content = "OK", Width = 80, IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

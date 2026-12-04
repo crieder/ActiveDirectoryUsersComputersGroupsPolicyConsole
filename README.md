@@ -1,4 +1,4 @@
-# ADUCGPMC
+# ADUGPC
 
 Windows-Werkzeug, das „Active Directory-Benutzer und -Computer“ und die Gruppenrichtlinienverwaltung in einem Fenster vereint.
 Aufbau und Kernfunktionen folgen der Gruppenrichtlinienverwaltung. Bei jeder Domäne, OU und jedem Container zeigt der erste Tab
@@ -10,7 +10,7 @@ Hersteller: **Software.Solutions.ForYou.at**
 
 ## Funktionen (v0.1)
 
-- Baum wie in der Gruppenrichtlinienverwaltung, Stammknoten „ADUCGPMC“ mit Logo: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
+- Baum wie in der Gruppenrichtlinienverwaltung, Stammknoten „ADUGPC“ mit Logo: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
   Vererbung deaktiviert ⓘ), Gruppenrichtlinienobjekte, WMI-Filter, Standorte.
 - Domäne/OU: **Inhalt**, Verknüpfte Gruppenrichtlinienobjekte, Gruppenrichtlinienvererbung, Delegierung.
 - GPO: Bereich (Verknüpfungen, Sicherheitsfilterung, WMI-Filter), Details (Versionen AD/SYSVOL), Einstellungen, Delegierung.
@@ -22,28 +22,28 @@ Hersteller: **Software.Solutions.ForYou.at**
 ## Voraussetzungen
 
 - Windows 10/11 oder Windows Server mit .NET Framework 4.8 (in Windows enthalten). Keine Installation, kein RSAT.
-- Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUCGPMC fragt und speichert keine Kennwörter.
+- Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUGPC fragt und speichert keine Kennwörter.
 - Der Tab „Einstellungen“ (HTML-Bericht) braucht die installierte Gruppenrichtlinienverwaltung (GPMC); ohne sie erscheint ein Hinweis.
 
 ## Start
 
 ```
-ADUCGPMC.exe                          aktuelle Domäne
-ADUCGPMC.exe /server dc01.firma.local bestimmter Domänencontroller oder bestimmte Domäne
-ADUCGPMC.exe /demo                    eingebaute Testdomäne corp.test
-ADUCGPMC.exe /mock datei.json         Testdomäne aus Datei
+ADUGPC.exe                          aktuelle Domäne
+ADUGPC.exe /server dc01.firma.local bestimmter Domänencontroller oder bestimmte Domäne
+ADUGPC.exe /demo                    eingebaute Testdomäne corp.test
+ADUGPC.exe /mock datei.json         Testdomäne aus Datei
 ```
 
-Ist kein Active Directory erreichbar, fragt ADUCGPMC nach einem Domänencontroller oder öffnet auf Wunsch die Testdomäne.
+Ist kein Active Directory erreichbar, fragt ADUGPC nach einem Domänencontroller oder öffnet auf Wunsch die Testdomäne.
 
 ## Übersetzen und testen
 
 ```powershell
-.\build.ps1          # out\ADUCGPMC.exe, nur mit dem in Windows enthaltenen csc
+.\build.ps1          # out\ADUGPC.exe, nur mit dem in Windows enthaltenen csc
 .\build.ps1 -Test    # zusätzlich Logiktests gegen die Testdomäne
 ```
 
-Prüfhilfe ohne Bedienung: `ADUCGPMC.exe /demo /snapshot bild.png /select "ADUCGPMC>Gesamtstruktur: corp.test>Domänen>corp.test>Firma" [/tab "Delegierung"] [/newwindow]`
+Prüfhilfe ohne Bedienung: `ADUGPC.exe /demo /snapshot bild.png /select "ADUGPC>Gesamtstruktur: corp.test>Domänen>corp.test>Firma" [/tab "Delegierung"] [/newwindow]`
 
 ## Aufbau
 
@@ -57,4 +57,4 @@ Prüfhilfe ohne Bedienung: `ADUCGPMC.exe /demo /snapshot bild.png /select "ADUCG
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
 | `tests/Tests.cs` | Logiktests |
 
-Windows und Active Directory sind Marken der Microsoft Corporation. ADUCGPMC ist kein Produkt von Microsoft.
+Windows und Active Directory sind Marken der Microsoft Corporation. ADUGPC ist kein Produkt von Microsoft.

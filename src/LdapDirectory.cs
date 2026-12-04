@@ -1,5 +1,5 @@
-// ADUCGPMC - Zugriff auf Active Directory über LDAP/ADSI (nur lesend, ohne RSAT).
-// Angemeldet wird mit dem aktuellen Windows-Konto; ADUCGPMC fragt und speichert keine Kennwörter.
+// ADUGPC - Zugriff auf Active Directory über LDAP/ADSI (nur lesend, ohne RSAT).
+// Angemeldet wird mit dem aktuellen Windows-Konto; ADUGPC fragt und speichert keine Kennwörter.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public class LdapDirectory : DirectoryBase
     {

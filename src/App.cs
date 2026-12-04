@@ -1,8 +1,8 @@
-// ADUCGPMC - Einstieg, Startparameter, Verbindungsdialog.
-//   ADUCGPMC.exe                     aktuelle Domäne des angemeldeten Benutzers
-//   ADUCGPMC.exe /server dc01.firma.local
-//   ADUCGPMC.exe /demo               eingebaute Testdomäne corp.test
-//   ADUCGPMC.exe /mock datei.json    Testdomäne aus Datei
+// ADUGPC - Einstieg, Startparameter, Verbindungsdialog.
+//   ADUGPC.exe                     aktuelle Domäne des angemeldeten Benutzers
+//   ADUGPC.exe /server dc01.firma.local
+//   ADUGPC.exe /demo               eingebaute Testdomäne corp.test
+//   ADUGPC.exe /mock datei.json    Testdomäne aus Datei
 //   Prüfhilfe: /snapshot bild.png [/select "A>B>C"] [/tab "Name"] [/newwindow]
 using System;
 using System.Reflection;
@@ -10,15 +10,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-[assembly: AssemblyTitle("ADUCGPMC")]
-[assembly: AssemblyProduct("ADUCGPMC")]
+[assembly: AssemblyTitle("ADUGPC")]
+[assembly: AssemblyProduct("ADUGPC")]
 [assembly: AssemblyCompany("Software.Solutions.ForYou.at")]
 [assembly: AssemblyCopyright("Copyright © 2026 Software.Solutions.ForYou.at")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 [assembly: AssemblyInformationalVersion("0.1.0")]
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public static class App
     {
@@ -51,7 +51,7 @@ namespace Aducgpmc
             {
                 string file = LogError(e.Exception);
                 if (snapshot != null) { app.Shutdown(4); e.Handled = true; return; }
-                MessageBox.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
             DirectoryBase dir;
@@ -76,7 +76,7 @@ namespace Aducgpmc
 
         static string LogError(Exception ex)
         {
-            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ADUCGPMC-Fehler.log");
+            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ADUGPC-Fehler.log");
             try { System.IO.File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + ex + Environment.NewLine + Environment.NewLine); }
             catch (System.IO.IOException) { }
             return file;
@@ -89,7 +89,7 @@ namespace Aducgpmc
             {
                 var w = new Window
                 {
-                    Title = "ADUCGPMC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                    Title = "ADUGPC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                     WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, Icon = Glyphs.AppIcon
                 };
                 var box = new TextBox { Width = 340, Margin = new Thickness(0, 4, 0, 12), Text = server ?? "" };

@@ -1,4 +1,4 @@
-// ADUCGPMC - Datenmodell und gemeinsame Logik für LDAP und Testdomäne.
+// ADUGPC - Datenmodell und gemeinsame Logik für LDAP und Testdomäne.
 // C# 5 (eingebauter csc von .NET Framework 4.8).
 using System;
 using System.Collections.Generic;
@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     public class AdObject
     {
@@ -128,7 +128,7 @@ namespace Aducgpmc
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
         {
-            hint = "Die Einstellungen zeigt ADUCGPMC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
+            hint = "Die Einstellungen zeigt ADUGPC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
             return null;
         }
 

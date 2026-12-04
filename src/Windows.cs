@@ -1,4 +1,4 @@
-// ADUCGPMC - Inhaltsliste (Tab „Inhalt“), Eigenschaften, Suche, Eingabedialog.
+// ADUGPC - Inhaltsliste (Tab „Inhalt“), Eigenschaften, Suche, Eingabedialog.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,7 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Aducgpmc
+namespace Adugpc
 {
     // Objektliste wie in ADUC (erweiterte Ansicht). Doppelklick auf einen Container öffnet ihn,
     // auf ein Objekt die Eigenschaften; Umschalt öffnet ein neues Fenster ab dieser Stelle.
