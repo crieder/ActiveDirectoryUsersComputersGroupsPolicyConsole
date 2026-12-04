@@ -20,6 +20,7 @@ namespace Aducgpmc
     {
         public NodeKind Kind;
         public string Title, Dn, Glyph, Suffix;
+        public bool Logo;   // Stammknoten „ADUCGPMC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
         public LinkInfo Link;
@@ -47,7 +48,8 @@ namespace Aducgpmc
         readonly Node rootNode;
         readonly TreeView tree = new TreeView { BorderThickness = new Thickness(0) };
         readonly TabControl tabs = new TabControl { Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock header = new TextBlock { FontSize = 18, Margin = new Thickness(8, 6, 8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock header = new TextBlock { FontSize = 18, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        readonly FrameworkElement headerLogo = Glyphs.Logo(24, new Thickness(0, 0, 8, 0));
         readonly TextBlock status = new TextBlock(), count = new TextBlock();
         string focusDn;
         Node current;
@@ -56,8 +58,8 @@ namespace Aducgpmc
         {
             this.dir = dir;
             this.focusDn = focusDn;
-            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "Gruppenrichtlinienverwaltung", Glyph = Glyphs.Root, Brush = Glyphs.Blue };
-            Title = root == null ? "ADUCGPMC" : "ADUCGPMC – " + rootNode.Title;
+            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUCGPMC", Logo = true };
+            Title = rootNode.Logo ? "ADUCGPMC" : "ADUCGPMC – " + rootNode.Title;
             Width = 1180; Height = 740;
             Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
@@ -110,8 +112,11 @@ namespace Aducgpmc
             Grid.SetColumn(split, 1);
             grid.Children.Add(split);
             var right = new DockPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            right.Children.Add(header);
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 6, 8, 0) };
+            head.Children.Add(headerLogo);
+            head.Children.Add(header);
+            DockPanel.SetDock(head, Dock.Top);
+            right.Children.Add(head);
             right.Children.Add(tabs);
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
@@ -193,7 +198,7 @@ namespace Aducgpmc
         TreeViewItem MakeItem(Node n)
         {
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(Glyphs.Icon(n.Glyph, n.Brush));
+            head.Children.Add(n.Logo ? Glyphs.Logo(16, new Thickness(0, 0, 6, 0)) : Glyphs.Icon(n.Glyph, n.Brush));
             head.Children.Add(new TextBlock { Text = n.Title, VerticalAlignment = VerticalAlignment.Center });
             if (n.Suffix != null)
             {
@@ -368,6 +373,7 @@ namespace Aducgpmc
         {
             current = n;
             header.Text = n.Title;
+            headerLogo.Visibility = n.Logo ? Visibility.Visible : Visibility.Collapsed;
             count.Text = "";
             tabs.Items.Clear();
             foreach (TabItem t in TabsFor(n)) tabs.Items.Add(t);
@@ -702,7 +708,7 @@ namespace Aducgpmc
         {
             var w = new MainWindow(dir, new Node
             {
-                Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix,
+                Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix, Logo = n.Logo,
                 Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null), Link = n.Link
             }, focus);
             w.Show();
@@ -784,12 +790,34 @@ namespace Aducgpmc
 
         void About()
         {
-            MessageBox.Show(this,
-                "ADUCGPMC " + App.Version + "\n\nActive Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster.\n" +
-                "Diese Version liest nur und ändert nichts im Active Directory.\n\n" +
-                "Tastatur: Umschalt+Klick oder Umschalt+Eingabe öffnet ein neues Fenster ab der gewählten Stelle.\n\n" +
-                "Software.Solutions.ForYou.at\n\n" + dir.SourceLabel,
-                "Info über ADUCGPMC", MessageBoxButton.OK, MessageBoxImage.Information);
+            var w = new Window
+            {
+                Title = "Info über ADUCGPMC", Owner = this, Icon = Glyphs.AppIcon, SizeToContent = SizeToContent.WidthAndHeight,
+                ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+                FontFamily = FontFamily, FontSize = 12
+            };
+            var name = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            name.Children.Add(Glyphs.Logo(48, new Thickness(0, 0, 12, 0)));
+            var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            title.Children.Add(new TextBlock { Text = "ADUCGPMC", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            title.Children.Add(new TextBlock { Text = "Version " + App.Version, Foreground = Glyphs.Dark });
+            name.Children.Add(title);
+            var ok = new Button { Content = "OK", Width = 80, IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            ok.Click += (s, e) => w.Close();
+            var p = new StackPanel { Margin = new Thickness(18), MaxWidth = 460 };
+            p.Children.Add(name);
+            foreach (string line in new[]
+            {
+                "Active Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster.",
+                "Diese Version liest nur und ändert nichts im Active Directory.",
+                "Umschalt+Klick oder Umschalt+Eingabe öffnet ein neues Fenster ab der gewählten Stelle.",
+                "Software.Solutions.ForYou.at",
+                dir.SourceLabel
+            })
+                p.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            p.Children.Add(ok);
+            w.Content = p;
+            w.ShowDialog();
         }
 
         // ---------- Schnappschuss (für Prüfungen ohne Bildschirmbedienung) ----------

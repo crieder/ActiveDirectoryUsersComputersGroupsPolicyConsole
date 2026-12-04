@@ -10,7 +10,7 @@ Hersteller: **Software.Solutions.ForYou.at**
 
 ## Funktionen (v0.1)
 
-- Baum wie in der Gruppenrichtlinienverwaltung: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
+- Baum wie in der Gruppenrichtlinienverwaltung, Stammknoten „ADUCGPMC“ mit Logo: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
   Vererbung deaktiviert ⓘ), Gruppenrichtlinienobjekte, WMI-Filter, Standorte.
 - Domäne/OU: **Inhalt**, Verknüpfte Gruppenrichtlinienobjekte, Gruppenrichtlinienvererbung, Delegierung.
 - GPO: Bereich (Verknüpfungen, Sicherheitsfilterung, WMI-Filter), Details (Versionen AD/SYSVOL), Einstellungen, Delegierung.
@@ -43,7 +43,7 @@ Ist kein Active Directory erreichbar, fragt ADUCGPMC nach einem Domänencontroll
 .\build.ps1 -Test    # zusätzlich Logiktests gegen die Testdomäne
 ```
 
-Prüfhilfe ohne Bedienung: `ADUCGPMC.exe /demo /snapshot bild.png /select "Gruppenrichtlinienverwaltung>Gesamtstruktur: corp.test>Domänen>corp.test>Firma" [/tab "Delegierung"] [/newwindow]`
+Prüfhilfe ohne Bedienung: `ADUCGPMC.exe /demo /snapshot bild.png /select "ADUCGPMC>Gesamtstruktur: corp.test>Domänen>corp.test>Firma" [/tab "Delegierung"] [/newwindow]`
 
 ## Aufbau
 

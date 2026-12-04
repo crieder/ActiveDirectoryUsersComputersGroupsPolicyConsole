@@ -12,30 +12,52 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Aducgpmc
 {
     public static class Glyphs
     {
-        public const string Root = "", Forest = "", Domain = "", Folder = "", Ou = "",
+        public const string Forest = "", Domain = "", Folder = "", Ou = "",
             Gpo = "", Link = "", Wmi = "", Site = "", User = "", Group = "",
             Computer = "", Contact = "", Printer = "", Other = "", Lock = "", Info = "";
 
         public static readonly Brush Gold = Make("#C4912B"), Blue = Make("#2F6FBF"), Green = Make("#3C8D3C"),
             Person = Make("#4A6FA5"), Grey = Make("#9A9A9A"), Dark = Make("#505050"), Violet = Make("#7A5BB5"), Red = Make("#C0504D");
 
-        static ImageSource appIcon;
+        static List<BitmapFrame> logoFrames;
 
-        // App-Icon (assets\AppIcon.ico, als Ressource eingebettet) für alle Fenster.
-        public static ImageSource AppIcon
+        // Alle Größen des Logos aus assets\AppIcon.ico (als Ressource eingebettet).
+        static List<BitmapFrame> LogoFrames
         {
             get
             {
-                if (appIcon == null)
+                if (logoFrames == null)
                     using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpmc.AppIcon.ico"))
-                        if (s != null) appIcon = System.Windows.Media.Imaging.BitmapFrame.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-                return appIcon;
+                        logoFrames = s == null ? new List<BitmapFrame>()
+                            : new IconBitmapDecoder(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderBy(f => f.PixelWidth).ToList();
+                return logoFrames;
             }
+        }
+
+        // Fenster-Icon: WPF wählt aus den Größen der ICO-Datei selbst.
+        public static ImageSource AppIcon { get { return LogoFrames.Count == 0 ? null : LogoFrames[LogoFrames.Count - 1]; } }
+
+        // Logo in der gewünschten Größe; nimmt die kleinste ICO-Größe, die bei der aktuellen DPI scharf ist
+        // (z. B. 16 px bei 100 %, 32 px bei 200 %). Bis 32 px enthält die ICO die vereinfachte Kleinfassung.
+        public static FrameworkElement Logo(double size, Thickness margin)
+        {
+            var img = new Image { Width = size, Height = size, Margin = margin, VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            Action pick = () =>
+            {
+                double px = size * VisualTreeHelper.GetDpi(img).DpiScaleX;
+                img.Source = LogoFrames.FirstOrDefault(f => f.PixelWidth >= px - 0.5) ?? LogoFrames.LastOrDefault();
+            };
+            pick();
+            img.Loaded += (s, e) => pick();
+            img.DpiChanged += (s, e) => pick();
+            return img;
         }
 
         static Brush Make(string c)
