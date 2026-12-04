@@ -165,6 +165,7 @@ namespace Aducgpmc
             Owner = owner;
             Title = "Eigenschaften von " + o.Name;
             Width = 560; Height = 600;
+            Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
@@ -221,6 +222,7 @@ namespace Aducgpmc
         {
             Title = "Suche „" + text + "“ in " + Ad.Canonical(baseDn);
             Width = 860; Height = 480;
+            Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
             Owner = owner;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;

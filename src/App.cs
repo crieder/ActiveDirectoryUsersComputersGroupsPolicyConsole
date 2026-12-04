@@ -90,7 +90,7 @@ namespace Aducgpmc
                 var w = new Window
                 {
                     Title = "ADUCGPMC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, Icon = Glyphs.AppIcon
                 };
                 var box = new TextBox { Width = 340, Margin = new Thickness(0, 4, 0, 12), Text = server ?? "" };
                 string choice = null;

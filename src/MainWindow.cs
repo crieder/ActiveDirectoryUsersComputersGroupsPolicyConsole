@@ -59,6 +59,7 @@ namespace Aducgpmc
             rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "Gruppenrichtlinienverwaltung", Glyph = Glyphs.Root, Brush = Glyphs.Blue };
             Title = root == null ? "ADUCGPMC" : "ADUCGPMC – " + rootNode.Title;
             Width = 1180; Height = 740;
+            Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             if (Application.Current.MainWindow != null && Application.Current.MainWindow != this && Application.Current.MainWindow.IsLoaded)

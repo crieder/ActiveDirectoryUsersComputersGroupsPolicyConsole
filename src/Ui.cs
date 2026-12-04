@@ -24,6 +24,20 @@ namespace Aducgpmc
         public static readonly Brush Gold = Make("#C4912B"), Blue = Make("#2F6FBF"), Green = Make("#3C8D3C"),
             Person = Make("#4A6FA5"), Grey = Make("#9A9A9A"), Dark = Make("#505050"), Violet = Make("#7A5BB5"), Red = Make("#C0504D");
 
+        static ImageSource appIcon;
+
+        // App-Icon (assets\AppIcon.ico, als Ressource eingebettet) für alle Fenster.
+        public static ImageSource AppIcon
+        {
+            get
+            {
+                if (appIcon == null)
+                    using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpmc.AppIcon.ico"))
+                        if (s != null) appIcon = System.Windows.Media.Imaging.BitmapFrame.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                return appIcon;
+            }
+        }
+
         static Brush Make(string c)
         {
             var b = (Brush)new BrushConverter().ConvertFromString(c);
