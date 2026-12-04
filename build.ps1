@@ -1,4 +1,4 @@
-# ADUCGPMC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
+﻿# ADUCGPMC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
 #   .\build.ps1          -> out\ADUCGPMC.exe
 #   .\build.ps1 -Test    -> zusätzlich out\ADUCGPMC.Tests.exe übersetzen und ausführen
 param([switch]$Test)
@@ -16,9 +16,10 @@ $refs = @(
 ) | ForEach-Object { "/r:$_" }
 $src  = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
 $demo = "/resource:$root\src\Demo-Domain.json,Aducgpmc.Demo.json"
+$icon = "/win32icon:$root\assets\AppIcon.ico"
 $common = @('/nologo', '/codepage:65001', '/optimize+', '/platform:anycpu', '/warn:4') + $refs + $demo
 
-& $csc @common /target:winexe "/out:$out\ADUCGPMC.exe" $src
+& $csc @common /target:winexe $icon "/out:$out\ADUCGPMC.exe" $src
 if ($LASTEXITCODE) { throw "Übersetzen fehlgeschlagen ($LASTEXITCODE)" }
 Write-Host "OK: $out\ADUCGPMC.exe"
 
