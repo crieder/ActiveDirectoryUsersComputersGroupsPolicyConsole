@@ -45,7 +45,6 @@ namespace Adugpc
     {
         public string Dns;
         public string Nc;
-        public string NetBios;
     }
 
     public class LinkInfo
@@ -55,7 +54,6 @@ namespace Adugpc
         public bool Enabled;
         public bool Enforced;
         public int Order;
-        public string ScopeDn;
     }
 
     public class GpoInfo
@@ -113,9 +111,12 @@ namespace Adugpc
     {
         public const string ApplyGroupPolicy = "Gruppenrichtlinie übernehmen";
 
-        public abstract string SourceLabel { get; }
-        public abstract string ConfigNc { get; }
-        public abstract string RootDomainNc { get; }
+        static readonly Regex GuidRx = new Regex(@"\{[0-9A-Fa-f\-]{36}\}");
+
+        protected string label, configNc, rootNc;
+        public string SourceLabel { get { return label; } }
+        public string ConfigNc { get { return configNc; } }
+        public string RootDomainNc { get { return rootNc; } }
 
         // Eine Ebene unterhalb von dn, alle Objekte (auch Systemobjekte der erweiterten Ansicht).
         public abstract List<AdObject> Children(string dn);
@@ -144,7 +145,7 @@ namespace Adugpc
         List<DomainInfo> domains;
         readonly Dictionary<string, List<WmiFilterInfo>> wmiCache = new Dictionary<string, List<WmiFilterInfo>>(StringComparer.OrdinalIgnoreCase);
 
-        public virtual void ClearCache()
+        public void ClearCache()
         {
             lock (gpoCache) gpoCache.Clear();
             lock (wmiCache) wmiCache.Clear();
@@ -160,7 +161,7 @@ namespace Adugpc
                 int flags;
                 if (!string.Equals(o.Class, "crossRef", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!int.TryParse(o.Attr("systemFlags"), out flags) || (flags & 2) == 0) continue;
-                list.Add(new DomainInfo { Dns = o.Attr("dnsRoot"), Nc = o.Attr("nCName"), NetBios = o.Attr("nETBIOSName") });
+                list.Add(new DomainInfo { Dns = o.Attr("dnsRoot"), Nc = o.Attr("nCName") });
             }
             list.Sort((a, b) => string.Compare(a.Dns, b.Dns, StringComparison.OrdinalIgnoreCase));
             domains = list;
@@ -196,15 +197,14 @@ namespace Adugpc
             {
                 string dn = ms[i].Groups[1].Value;
                 int opt = int.Parse(ms[i].Groups[2].Value, CultureInfo.InvariantCulture);
-                Match g = Regex.Match(dn, @"\{[0-9A-Fa-f\-]{36}\}");
+                Match g = GuidRx.Match(dn);
                 list.Add(new LinkInfo
                 {
                     GpoDn = dn,
                     Guid = g.Success ? g.Value.ToUpperInvariant() : dn,
                     Enabled = (opt & 1) == 0,
                     Enforced = (opt & 2) != 0,
-                    Order = ms.Count - i,
-                    ScopeDn = o.Dn
+                    Order = ms.Count - i
                 });
             }
             list.Sort((a, b) => a.Order.CompareTo(b.Order));
@@ -224,7 +224,7 @@ namespace Adugpc
             g = o != null ? ToGpo(o) : new GpoInfo
             {
                 Dn = dn,
-                Guid = Regex.Match(dn, @"\{[0-9A-Fa-f\-]{36}\}").Value.ToUpperInvariant(),
+                Guid = GuidRx.Match(dn).Value.ToUpperInvariant(),
                 Missing = true,
                 DomainDns = Ad.DnsFromDn(dn)
             };

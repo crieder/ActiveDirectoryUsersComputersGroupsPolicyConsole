@@ -102,33 +102,12 @@ namespace Adugpc
 
         void Wire()
         {
-            list.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) Open(false); };
-            list.PreviewKeyDown += (s, e) =>
-            {
-                if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; Open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); }
-                else if (e.Key == Key.Back && up.IsEnabled) { e.Handled = true; Load(Ad.Parent(listDn)); }
-            };
-            list.PreviewMouseLeftButtonDown += (s, e) =>
-            {
-                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
-                var it = Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
-                if (it == null) return;
-                e.Handled = true;
-                list.SelectedItem = it.DataContext;
-                Open(true);
-            };
-            var cm = new ContextMenu();
-            var open = new MenuItem { Header = "Öffnen", InputGestureText = "Eingabe" };
-            open.Click += (s, e) => Open(false);
-            var nw = new MenuItem { Header = "Neues Fenster von hier", InputGestureText = "Umschalt+Eingabe" };
-            nw.Click += (s, e) => Open(true);
-            var props = new MenuItem { Header = "Eigenschaften" };
-            props.Click += (s, e) => { if (SelectedObject != null) owner.ShowProperties(SelectedObject.Dn); };
-            var copy = new MenuItem { Header = "Distinguished Name kopieren" };
-            copy.Click += (s, e) => { if (SelectedObject != null) MainWindow.CopyText(SelectedObject.Dn); };
-            cm.Items.Add(open); cm.Items.Add(nw); cm.Items.Add(props); cm.Items.Add(new Separator()); cm.Items.Add(copy);
-            cm.Opened += (s, e) => { bool any = SelectedObject != null; open.IsEnabled = nw.IsEnabled = props.IsEnabled = copy.IsEnabled = any; };
-            list.ContextMenu = cm;
+            list.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && up.IsEnabled) { e.Handled = true; Load(Ad.Parent(listDn)); } };
+            ContextMenu cm = Lists.WireOpen(list, Open);
+            cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { if (SelectedObject != null) owner.ShowProperties(SelectedObject.Dn); }));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => { if (SelectedObject != null) MainWindow.CopyText(SelectedObject.Dn); }));
+            cm.Opened += (s, e) => { bool any = SelectedObject != null; foreach (MenuItem m in cm.Items.OfType<MenuItem>()) m.IsEnabled = any; };
         }
     }
 
@@ -159,7 +138,7 @@ namespace Adugpc
 
         readonly MainWindow main;
 
-        public PropertiesWindow(DirectoryBase dir, AdObject o, MainWindow owner)
+        public PropertiesWindow(AdObject o, MainWindow owner)
         {
             main = owner;
             Owner = owner;
@@ -188,9 +167,9 @@ namespace Adugpc
             tabs.Items.Add(new TabItem { Header = "Allgemein", Content = Lists.Fields(general) });
 
             if (o.Attrs.ContainsKey("memberOf") || cls == "user" || cls == "computer" || cls == "group")
-                tabs.Items.Add(new TabItem { Header = "Mitglied von", Content = DnList(o.AttrList("memberOf"), dir) });
+                tabs.Items.Add(new TabItem { Header = "Mitglied von", Content = DnList(o.AttrList("memberOf")) });
             if (cls == "group")
-                tabs.Items.Add(new TabItem { Header = "Mitglieder", Content = DnList(o.AttrList("member"), dir) });
+                tabs.Items.Add(new TabItem { Header = "Mitglieder", Content = DnList(o.AttrList("member")) });
 
             var attrs = o.Attrs.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
                 .SelectMany(kv => kv.Value.Select(v => new Row { Name = kv.Key, Value = v })).ToList();
@@ -205,7 +184,7 @@ namespace Adugpc
             Content = dock;
         }
 
-        FrameworkElement DnList(List<string> dns, DirectoryBase dir)
+        FrameworkElement DnList(List<string> dns)
         {
             if (dns.Count == 0) return Lists.Note("Keine Einträge.");
             var rows = dns.Select(dn => new Row { Name = Ad.RdnValue(dn), Path = Ad.Canonical(Ad.Parent(dn) ?? dn), Value = dn, Glyph = Glyphs.Group, GlyphBrush = Glyphs.Person })
@@ -231,22 +210,14 @@ namespace Adugpc
                 if (found.Count == 0) return Lists.Note("Keine Objekte gefunden.");
                 List<Row> rows = found.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
                 ListView lv = Lists.Make(rows, new Col("Name", "Name", 240, true), new Col("Typ", "Type", 180), new Col("Ordner", "Path", 260), new Col("Beschreibung", "Description", 240));
-                Action<bool> open = shift =>
+                ContextMenu cm = Lists.WireOpen(lv, shift =>
                 {
                     var r = lv.SelectedItem as Row;
                     if (r == null) return;
                     if (shift || r.Obj.IsContainer) owner.OpenWindowForObject(r.Obj);
                     else owner.ShowProperties(r.Obj.Dn);
-                };
-                lv.MouseDoubleClick += (s, e) => open((Keyboard.Modifiers & ModifierKeys.Shift) != 0);
-                lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); } };
-                var cm = new ContextMenu();
-                var nw = new MenuItem { Header = "Neues Fenster von hier", InputGestureText = "Umschalt+Eingabe" };
-                nw.Click += (s, e) => open(true);
-                var pr = new MenuItem { Header = "Eigenschaften" };
-                pr.Click += (s, e) => { var r = lv.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); };
-                cm.Items.Add(nw); cm.Items.Add(pr);
-                lv.ContextMenu = cm;
+                });
+                cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { var r = lv.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
                 return lv;
             });
         }

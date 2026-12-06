@@ -1,4 +1,4 @@
-﻿// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
 // Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
 using System;
 using System.Collections.Generic;
@@ -23,11 +23,8 @@ namespace Adugpc
         public bool Logo;   // Stammknoten „ADUGPC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
-        public LinkInfo Link;
 
         public bool IsAd { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Container; } }
-        public bool IsGpo { get { return Kind == NodeKind.Gpo || Kind == NodeKind.GpoLink; } }
-        public bool HasLinks { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Site; } }
 
         public bool Same(Node o)
         {
@@ -45,7 +42,6 @@ namespace Adugpc
     public class MainWindow : Window
     {
         readonly DirectoryBase dir;
-        readonly Node rootNode;
         readonly TreeView tree = new TreeView { BorderThickness = new Thickness(0) };
         readonly TabControl tabs = new TabControl { Margin = new Thickness(0, 4, 0, 0) };
         readonly TextBlock header = new TextBlock { FontSize = 18, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -58,7 +54,7 @@ namespace Adugpc
         {
             this.dir = dir;
             this.focusDn = focusDn;
-            rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUGPC", Logo = true };
+            Node rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUGPC", Logo = true };
             Title = rootNode.Logo ? "ADUGPC" : "ADUGPC – " + rootNode.Title;
             Width = 1180; Height = 740;
             Icon = Glyphs.AppIcon;
@@ -84,13 +80,13 @@ namespace Adugpc
         {
             var menu = new Menu { Padding = new Thickness(2) };
             var file = new MenuItem { Header = "_Datei" };
-            file.Items.Add(Mi("Neues Fenster von hier", "Strg+N", (s, e) => NewWindowFromFocus()));
-            file.Items.Add(Mi("Suchen …", "Strg+F", (s, e) => SearchDialog()));
-            file.Items.Add(Mi("Liste exportieren (CSV) …", null, (s, e) => ExportCurrent()));
+            file.Items.Add(Lists.Mi("Neues Fenster von hier", "Strg+N", (s, e) => NewWindowFromFocus()));
+            file.Items.Add(Lists.Mi("Suchen …", "Strg+F", (s, e) => SearchDialog()));
+            file.Items.Add(Lists.Mi("Liste exportieren (CSV) …", null, (s, e) => ExportCurrent()));
             file.Items.Add(new Separator());
-            file.Items.Add(Mi("Fenster schließen", "Alt+F4", (s, e) => Close()));
+            file.Items.Add(Lists.Mi("Fenster schließen", "Alt+F4", (s, e) => Close()));
             var view = new MenuItem { Header = "_Ansicht" };
-            view.Items.Add(Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
+            view.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
             view.Items.Add(new Separator());
             var adv = new MenuItem { Header = "Erweiterte Ansicht", IsCheckable = true, IsChecked = ViewSettings.Advanced };
             adv.Click += (s, e) => { ViewSettings.Advanced = adv.IsChecked; RefreshAllWindows(); };
@@ -99,7 +95,7 @@ namespace Adugpc
             view.Items.Add(adv); view.Items.Add(cont);
             view.SubmenuOpened += (s, e) => { adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree; };
             var help = new MenuItem { Header = "_Hilfe" };
-            help.Items.Add(Mi("Info über ADUGPC", null, (s, e) => About()));
+            help.Items.Add(Lists.Mi("Info über ADUGPC", null, (s, e) => About()));
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
 
             var grid = new Grid();
@@ -173,12 +169,6 @@ namespace Adugpc
             return dock;
         }
 
-        static MenuItem Mi(string text, string gesture, RoutedEventHandler click)
-        {
-            var m = new MenuItem { Header = text, InputGestureText = gesture };
-            m.Click += click;
-            return m;
-        }
 
         void BuildBindings()
         {
@@ -222,11 +212,11 @@ namespace Adugpc
         ContextMenu NodeMenu(Node n)
         {
             var cm = new ContextMenu();
-            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => OpenWindow(n, null)));
-            if (n.IsAd) cm.Items.Add(Mi("Eigenschaften", null, (s, e) => ShowProperties(n.Dn)));
+            cm.Items.Add(Lists.Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => OpenWindow(n, null)));
+            if (n.IsAd) cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => ShowProperties(n.Dn)));
             cm.Items.Add(new Separator());
-            cm.Items.Add(Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
-            if (n.Dn != null) cm.Items.Add(Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
+            cm.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
+            if (n.Dn != null) cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
             return cm;
         }
 
@@ -305,7 +295,7 @@ namespace Adugpc
                 GpoInfo g = dir.GetGpo(l.GpoDn);
                 yield return new Node
                 {
-                    Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Link = l, Domain = d ?? dir.DomainOf(l.GpoDn),
+                    Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Domain = d ?? dir.DomainOf(l.GpoDn),
                     Glyph = Glyphs.Link, Brush = l.Enabled ? Glyphs.Blue : Glyphs.Grey, Suffix = l.Enforced ? Glyphs.Lock : null
                 };
             }
@@ -395,38 +385,32 @@ namespace Adugpc
             {
                 case NodeKind.Domain:
                 case NodeKind.Ou:
-                    yield return Tab("Inhalt", () => new ContentView(this, dir, n, TakeFocus()));
-                    yield return Tab("Verknüpfte Gruppenrichtlinienobjekte", () => LinkedTab(n));
-                    yield return Tab("Gruppenrichtlinienvererbung", () => InheritanceTab(n));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
-                    break;
                 case NodeKind.Container:
                     yield return Tab("Inhalt", () => new ContentView(this, dir, n, TakeFocus()));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+                    if (n.Kind == NodeKind.Container) break;
+                    yield return Tab("Verknüpfte Gruppenrichtlinienobjekte", () => LinkedTab(n));
+                    yield return Tab("Gruppenrichtlinienvererbung", () => InheritanceTab(n));
                     break;
                 case NodeKind.Site:
                     yield return Tab("Verknüpfte Gruppenrichtlinienobjekte", () => LinkedTab(n));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
                     break;
                 case NodeKind.Gpo:
                 case NodeKind.GpoLink:
                     yield return Tab("Bereich", () => ScopeTab(n));
                     yield return Tab("Details", () => DetailsTab(n));
                     yield return Tab("Einstellungen", () => SettingsTab(n));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
                     break;
                 case NodeKind.WmiFilter:
                     yield return Tab("Allgemein", () => WmiTab(n));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
                     break;
                 case NodeKind.GposFolder:
                     yield return Tab("Inhalt", () => NodeListTab(n));
-                    yield return Tab("Delegierung", () => DelegationTab(n.Dn));
                     break;
                 default:
                     yield return Tab("Inhalt", () => NodeListTab(n));
-                    break;
+                    yield break;
             }
+            yield return Tab("Delegierung", () => DelegationTab(n.Dn));
         }
 
         public static FrameworkElement Async<T>(Func<T> fetch, Func<T, FrameworkElement> build)
@@ -493,37 +477,19 @@ namespace Adugpc
                 case NodeKind.Domain: return "Domäne";
                 case NodeKind.Site: return "Standort";
                 case NodeKind.WmiFilter: return "WMI-Filter";
-                case NodeKind.Gpo: return "Gruppenrichtlinienobjekt";
-                case NodeKind.GpoLink: return "GPO-Verknüpfung";
-                case NodeKind.Ou: return "Organisationseinheit";
                 default: return "Ordner";
             }
         }
 
         void WireNodeList(ListView lv)
         {
-            Action<bool> open = shift =>
+            Lists.WireOpen(lv, shift =>
             {
                 var r = lv.SelectedItem as Row;
                 if (r == null || r.Node == null) return;
                 if (shift) OpenWindow(r.Node, null);
                 else SelectChild(x => x.Same(r.Node));
-            };
-            lv.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) open(false); };
-            lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); } };
-            lv.PreviewMouseLeftButtonDown += (s, e) =>
-            {
-                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
-                var it = Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
-                if (it == null) return;
-                e.Handled = true;
-                it.IsSelected = true;
-                open(true);
-            };
-            var cm = new ContextMenu();
-            cm.Items.Add(Mi("Öffnen", "Eingabe", (s, e) => open(false)));
-            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => open(true)));
-            lv.ContextMenu = cm;
+            });
         }
 
         FrameworkElement LinkedTab(Node n)
@@ -531,15 +497,14 @@ namespace Adugpc
             return Async(() =>
             {
                 AdObject o = dir.Get(n.Dn);
-                return DirectoryBase.Links(o).Select(l =>
+                return DirectoryBase.Links(o).Zip(LinkNodes(o, n.Domain), (l, node) =>
                 {
                     GpoInfo g = dir.GetGpo(l.GpoDn);
                     return new Row
                     {
-                        Order = l.Order, Name = g.Name, Glyph = Glyphs.Link, GlyphBrush = l.Enabled ? Glyphs.Blue : Glyphs.Grey,
+                        Order = l.Order, Name = g.Name, Glyph = Glyphs.Link, GlyphBrush = node.Brush,
                         Enforced = Ad.YesNo(l.Enforced), Enabled = Ad.YesNo(l.Enabled), Status = g.Status, Wmi = dir.WmiName(g),
-                        Changed = g.Changed, Domain = g.DomainDns,
-                        Node = new Node { Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Link = l, Glyph = Glyphs.Link, Brush = Glyphs.Blue, Suffix = l.Enforced ? Glyphs.Lock : null }
+                        Changed = g.Changed, Domain = g.DomainDns, Node = node
                     };
                 }).ToList();
             }, rows =>
@@ -568,15 +533,10 @@ namespace Adugpc
                 return Tuple.Create(blocks, rows);
             }, res =>
             {
-                var dock = new DockPanel();
                 string text = "Die Liste zeigt die Gruppenrichtlinienobjekte, die für diesen Container gelten, nach Rangfolge. Standortverknüpfungen sind nicht enthalten.";
                 if (res.Item1) text = "Die Vererbung ist für diesen Container deaktiviert. Nur erzwungene Verknüpfungen von oben gelten weiter.\n" + text;
-                FrameworkElement note = Lists.Note(text);
-                DockPanel.SetDock(note, Dock.Top);
-                dock.Children.Add(note);
-                dock.Children.Add(Lists.Make(res.Item2, new Col("Rangfolge", "Order", 80), new Col("GPO", "Name", 240, true), new Col("Speicherort", "Location", 180),
+                return Lists.WithNote(text, Lists.Make(res.Item2, new Col("Rangfolge", "Order", 80), new Col("GPO", "Name", 240, true), new Col("Speicherort", "Location", 180),
                     new Col("Erzwungen", "Enforced", 80), new Col("GPO-Status", "Status", 240), new Col("WMI-Filter", "Wmi", 140)));
-                return dock;
             });
         }
 
@@ -584,13 +544,8 @@ namespace Adugpc
         {
             return Async(() => dir.Acl(dn), acl =>
             {
-                var dock = new DockPanel();
-                FrameworkElement note = Lists.Note("Besitzer: " + (acl.Owner ?? "unbekannt"));
-                DockPanel.SetDock(note, Dock.Top);
-                dock.Children.Add(note);
-                dock.Children.Add(Lists.Make(acl.Aces, new Col("Gruppen und Benutzer", "Trustee", 260), new Col("Typ", "Type", 80),
+                return Lists.WithNote("Besitzer: " + (acl.Owner ?? "unbekannt"), Lists.Make(acl.Aces, new Col("Gruppen und Benutzer", "Trustee", 260), new Col("Typ", "Type", 80),
                     new Col("Berechtigungen", "Rights", 320), new Col("Geerbt", "Inherited", 60), new Col("Gilt für", "AppliesTo", 260)));
-                return dock;
             });
         }
 
@@ -708,7 +663,7 @@ namespace Adugpc
             var w = new MainWindow(dir, new Node
             {
                 Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix, Logo = n.Logo,
-                Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null), Link = n.Link
+                Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null)
             }, focus);
             w.Show();
         }
@@ -734,7 +689,7 @@ namespace Adugpc
             {
                 AdObject o = dir.Get(dn);
                 if (o == null) { MessageBox.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
-                new PropertiesWindow(dir, o, this).Show();
+                new PropertiesWindow(o, this).Show();
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }

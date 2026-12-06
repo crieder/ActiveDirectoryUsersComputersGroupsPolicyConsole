@@ -247,6 +247,46 @@ namespace Adugpc
             return new TextBlock { Text = text, Margin = new Thickness(10), TextWrapping = TextWrapping.Wrap, Foreground = Glyphs.Dark };
         }
 
+        // Hinweistext oben, Inhalt darunter.
+        public static FrameworkElement WithNote(string text, UIElement content)
+        {
+            var dock = new DockPanel();
+            FrameworkElement note = Note(text);
+            DockPanel.SetDock(note, Dock.Top);
+            dock.Children.Add(note);
+            dock.Children.Add(content);
+            return dock;
+        }
+
+        public static MenuItem Mi(string text, string gesture, RoutedEventHandler click)
+        {
+            var m = new MenuItem { Header = text, InputGestureText = gesture };
+            m.Click += click;
+            return m;
+        }
+
+        // Öffnen per Doppelklick und Eingabe, neues Fenster per Umschalt+Klick, Umschalt+Eingabe und Kontextmenü.
+        // open(true) heißt „Neues Fenster von hier“. Das Kontextmenü kommt zurück, damit der Aufrufer weitere Einträge anhängen kann.
+        public static ContextMenu WireOpen(ListView lv, Action<bool> open)
+        {
+            lv.MouseDoubleClick += (s, e) => { if (Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) open(false); };
+            lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); } };
+            lv.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
+                var it = Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
+                if (it == null) return;
+                e.Handled = true;
+                lv.SelectedItem = it.DataContext;
+                open(true);
+            };
+            var cm = new ContextMenu();
+            cm.Items.Add(Mi("Öffnen", "Eingabe", (s, e) => open(false)));
+            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => open(true)));
+            lv.ContextMenu = cm;
+            return cm;
+        }
+
         // Zweispaltige Eigenschaftsliste (Beschriftung, markierbarer Wert).
         public static FrameworkElement Fields(IEnumerable<KeyValuePair<string, string>> fields)
         {

@@ -1,7 +1,6 @@
 // ADUGPC - Zugriff auf Active Directory über LDAP/ADSI (nur lesend, ohne RSAT).
 // Angemeldet wird mit dem aktuellen Windows-Konto; ADUGPC fragt und speichert keine Kennwörter.
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.DirectoryServices;
 using System.Globalization;
@@ -27,7 +26,7 @@ namespace Adugpc
             "name", "objectClass", "description", "showInAdvancedViewOnly", "groupType", "userAccountControl",
             "gPLink", "gPOptions", "displayName", "cn", "flags", "versionNumber", "gPCWQLFilter", "gPCFileSysPath",
             "whenCreated", "whenChanged", "msWMI-ID", "msWMI-Name", "msWMI-Parm1", "msWMI-Parm2",
-            "nCName", "dnsRoot", "nETBIOSName", "systemFlags", "sAMAccountName"
+            "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName"
         };
 
         static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -35,11 +34,7 @@ namespace Adugpc
             "lastLogonTimestamp", "lastLogon", "lastLogoff", "pwdLastSet", "accountExpires", "badPasswordTime", "lockoutTime"
         };
 
-        readonly string server, configNc, rootNc, label;
-
-        public override string SourceLabel { get { return label; } }
-        public override string ConfigNc { get { return configNc; } }
-        public override string RootDomainNc { get { return rootNc; } }
+        readonly string server;
 
         public LdapDirectory(string server)
         {
@@ -105,10 +100,19 @@ namespace Adugpc
 
         public override List<AdObject> Children(string dn)
         {
+            return FindAll(dn, "(objectClass=*)", SearchScope.OneLevel, 0);
+        }
+
+        List<AdObject> FindAll(string baseDn, string filter, SearchScope scope, int sizeLimit)
+        {
             var list = new List<AdObject>();
-            using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.OneLevel, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
-            using (SearchResultCollection rs = s.FindAll())
-                foreach (SearchResult r in rs) list.Add(Convert(r));
+            using (DirectorySearcher s = Searcher(baseDn, filter, scope, ListProps))
+            using (s.SearchRoot)
+            {
+                s.SizeLimit = sizeLimit;
+                using (SearchResultCollection rs = s.FindAll())
+                    foreach (SearchResult r in rs) list.Add(Convert(r));
+            }
             return list;
         }
 
@@ -117,6 +121,7 @@ namespace Adugpc
             try
             {
                 using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.Base, new string[0]))
+                using (s.SearchRoot)
                 {
                     SearchResult r = s.FindOne();
                     return r == null ? null : Convert(r);
@@ -156,7 +161,6 @@ namespace Adugpc
             string sid = id.Value, n;
             lock (nameCache) if (nameCache.TryGetValue(sid, out n)) return n;
             try { n = id.Translate(typeof(NTAccount)).Value; }
-            catch (IdentityNotMappedException) { n = sid; }
             catch (SystemException) { n = sid; }
             lock (nameCache) nameCache[sid] = n;
             return n;
@@ -229,12 +233,7 @@ namespace Adugpc
             bases.Add("CN=Sites," + configNc);
             foreach (string b in bases)
             {
-                try
-                {
-                    using (DirectorySearcher s = Searcher(b, filter, SearchScope.Subtree, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
-                    using (SearchResultCollection rs = s.FindAll())
-                        foreach (SearchResult r in rs) list.Add(Convert(r));
-                }
+                try { list.AddRange(FindAll(b, filter, SearchScope.Subtree, 0)); }
                 catch (DirectoryServicesCOMException) { }
             }
             return list;
@@ -244,14 +243,7 @@ namespace Adugpc
         {
             string t = Escape(text);
             string filter = "(|(name=*" + t + "*)(displayName=*" + t + "*)(sAMAccountName=*" + t + "*))";
-            var list = new List<AdObject>();
-            using (DirectorySearcher s = Searcher(baseDn, filter, SearchScope.Subtree, ListProps.Concat(new[] { "distinguishedName" }).ToArray()))
-            {
-                s.SizeLimit = 2000;
-                using (SearchResultCollection rs = s.FindAll())
-                    foreach (SearchResult r in rs) if (!Ad.SameDn(r.Properties["distinguishedName"][0] as string, baseDn)) list.Add(Convert(r));
-            }
-            return list;
+            return FindAll(baseDn, filter, SearchScope.Subtree, 2000).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
         }
 
         public override string SysvolVersion(GpoInfo g)

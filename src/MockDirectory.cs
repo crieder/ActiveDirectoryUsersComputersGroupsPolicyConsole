@@ -25,11 +25,6 @@ namespace Adugpc
         readonly Dictionary<string, Entry> byDn = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         readonly List<Entry> all = new List<Entry>();
         readonly Dictionary<string, AclInfo> defaultAcl = new Dictionary<string, AclInfo>(StringComparer.OrdinalIgnoreCase);
-        string label, configNc, rootNc;
-
-        public override string SourceLabel { get { return label; } }
-        public override string ConfigNc { get { return configNc; } }
-        public override string RootDomainNc { get { return rootNc; } }
 
         public static MockDirectory FromFile(string path)
         {
@@ -112,7 +107,7 @@ namespace Adugpc
                     Trustee = get("trustee", ""),
                     Type = get("type", "Zulassen"),
                     Rights = get("rights", ""),
-                    Inherited = get("inherited", "FALSE") == "TRUE" ? "Ja" : "Nein",
+                    Inherited = Ad.YesNo(get("inherited", "FALSE") == "TRUE"),
                     AppliesTo = get("appliesTo", "Dieses Objekt und alle untergeordneten Objekte")
                 });
             }
