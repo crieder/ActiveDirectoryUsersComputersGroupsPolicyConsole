@@ -641,7 +641,6 @@ namespace Adugpc
                 int sv;
                 string su = "?", sc = "?";
                 if (int.TryParse(sys, out sv)) { su = ((sv >> 16) & 0xFFFF).ToString(); sc = (sv & 0xFFFF).ToString(); }
-                AdObject o = dir.Get(n.Dn);
                 return new List<KeyValuePair<string, string>>
                 {
                     Lists.F("Domäne", g.DomainDns),
@@ -652,7 +651,7 @@ namespace Adugpc
                     Lists.F("Computerversion", g.ComputerVersion + " (AD), " + sc + " (SYSVOL)"),
                     Lists.F("Eindeutige ID", g.Guid),
                     Lists.F("GPO-Status", g.Status),
-                    Lists.F("Kommentar", o == null ? null : o.Description),
+                    Lists.F("Kommentar", dir.GpoComment(g)),
                     Lists.F("Pfad in SYSVOL", g.FileSysPath)
                 };
             }, Lists.Fields);

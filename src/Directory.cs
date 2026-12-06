@@ -134,6 +134,12 @@ namespace Adugpc
 
         public virtual string SysvolVersion(GpoInfo g) { return null; }
 
+        public virtual string GpoComment(GpoInfo g)
+        {
+            AdObject o = Get(g.Dn);
+            return o == null ? null : o.Description;
+        }
+
         readonly Dictionary<string, GpoInfo> gpoCache = new Dictionary<string, GpoInfo>(StringComparer.OrdinalIgnoreCase);
         List<DomainInfo> domains;
         readonly Dictionary<string, List<WmiFilterInfo>> wmiCache = new Dictionary<string, List<WmiFilterInfo>>(StringComparer.OrdinalIgnoreCase);

@@ -267,6 +267,16 @@ namespace Adugpc
             return null;
         }
 
+        // Die GPMC speichert den GPO-Kommentar nicht im AD, sondern als GPO.cmt (UTF-16) im SYSVOL.
+        public override string GpoComment(GpoInfo g)
+        {
+            if (string.IsNullOrEmpty(g.FileSysPath)) return null;
+            try { return File.ReadAllText(Path.Combine(g.FileSysPath, "GPO.cmt"), Encoding.Unicode).TrimEnd('\0', '\r', '\n'); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return null;
+        }
+
         // Einstellungsbericht über die GPMC-COM-Schnittstelle (nur vorhanden, wenn die GPMC installiert ist).
         public override string GpoReportHtml(GpoInfo g, out string hint)
         {
