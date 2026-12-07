@@ -198,6 +198,8 @@ namespace Adugpc
             Check(m.Get(ou) != null && aw.IsProtected(ou), "OU angelegt und geschützt");
             string usr = aw.CreateUser(ou, "Max", "Muster", "Max Muster", "mmuster", "mmuster@corp.test");
             Check(Ad.IsDisabled(m.Get(usr)) && m.Get(usr).Attr("sAMAccountName") == "mmuster", "Benutzer deaktiviert angelegt");
+            Check(MainWindow.NoPassword(m.Get(usr)), "neuer Benutzer ohne Kennwort erkannt (Warnung beim Aktivieren)");
+            Check(!m.Children(firma).Concat(m.Children(dom)).Any(x => MainWindow.NoPassword(x) && x.Dn != usr), "vorhandene Demo-Benutzer gelten als mit Kennwort");
             aw.SetEnabled(usr, true);
             Check(!Ad.IsDisabled(m.Get(usr)), "Benutzer aktiviert");
             string grp = aw.CreateGroup(ou, "GG-Neu", "GG-Neu", GroupScope.Global, true);
@@ -206,14 +208,9 @@ namespace Adugpc
             aw.SetDescription(usr, "Beschreibung 1");
             Eq("Beschreibung 1", m.Get(usr).Attr("description"), "Beschreibung gesetzt");
             threw = false;
-            try { aw.Rename(ou, "Test-OU 2"); } catch (InvalidOperationException) { threw = true; }
-            Check(threw, "geschützte OU nicht umbenennbar");
-            threw = false;
             try { aw.Move(ou, vertrieb); } catch (InvalidOperationException) { threw = true; }
             Check(threw, "geschützte OU nicht verschiebbar");
-            aw.SetProtected(ou, false);
-            string ou2 = aw.Rename(ou, "Test-OU 2");
-            aw.SetProtected(ou2, true);
+            string ou2 = aw.Rename(ou, "Test-OU 2");   // wie ADUC: Umbenennen trotz Schutz erlaubt
             string usr2 = "CN=Max Muster," + ou2, grp2 = "CN=GG-Neu," + ou2;
             Check(m.Get(ou) == null && m.Get(usr2) != null && aw.IsProtected(ou2), "OU umbenannt samt Inhalt und Schutz");
             Check(m.Get(grp2).AttrList("member").Contains(usr2) && m.Get(usr2).AttrList("memberOf").Contains(grp2), "Mitgliedschaft nachgezogen");

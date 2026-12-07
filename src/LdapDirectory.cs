@@ -26,7 +26,7 @@ namespace Adugpc
             "name", "objectClass", "description", "showInAdvancedViewOnly", "groupType", "userAccountControl",
             "gPLink", "gPOptions", "displayName", "cn", "flags", "versionNumber", "gPCWQLFilter", "gPCFileSysPath",
             "whenCreated", "whenChanged", "msWMI-ID", "msWMI-Name", "msWMI-Parm1", "msWMI-Parm2",
-            "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName"
+            "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName", "pwdLastSet"
         };
 
         static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

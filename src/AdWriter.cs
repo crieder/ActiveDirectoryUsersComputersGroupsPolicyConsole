@@ -30,7 +30,7 @@ namespace Adugpc
 
         public const int UacDisabled = 2, UacNormal = 0x200;
 
-        // Geschützte Objekte lassen sich weder umbenennen noch verschieben (Verschieben sperrt zusätzlich AD selbst).
+        // Geschützte Objekte lassen sich nicht verschieben (wie ADUC; AD sperrt es zusätzlich selbst). Umbenennen bleibt erlaubt.
         protected void NotProtected(string dn, string what)
         {
             if (IsProtected(dn)) throw new InvalidOperationException("Das Objekt ist vor versehentlichem Löschen geschützt und lässt sich nicht " + what + ". Bitte zuerst den Schutz aufheben.");
@@ -115,7 +115,6 @@ namespace Adugpc
 
         public override string Rename(string dn, string newName)
         {
-            NotProtected(dn, "umbenennen");
             using (DirectoryEntry e = entry(dn)) e.Rename(RdnPrefix(dn) + "=" + EscapeRdn(newName));
             return NewDn(dn, newName);
         }

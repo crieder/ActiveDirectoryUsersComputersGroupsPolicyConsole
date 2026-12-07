@@ -1,4 +1,4 @@
-﻿// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
 // Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
 using System;
 using System.Collections.Generic;
@@ -547,7 +547,7 @@ namespace Adugpc
             head.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = TabColors.Brush(f.Color), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             head.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center });
             t.Header = new Border { Child = head, BorderBrush = TabColors.Brush(f.Color), BorderThickness = new Thickness(0, 0, 0, 3), Padding = new Thickness(0, 0, 0, 1) };
-            t.Background = TabColors.Brush(f.Color, 0x38);
+            t.Background = TabColors.Brush(f.Color, 0x40);   // 25 %; Text darauf auch dunkel ≥ 8:1 (GUI-Vorgabe ≥ 4,5:1)
             t.ToolTip = "Gespeicherte Ansicht – " + f.Describe();
             System.Windows.Automation.AutomationProperties.SetName(t, f.Name);
         }

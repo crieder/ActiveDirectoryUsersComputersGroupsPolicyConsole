@@ -75,6 +75,9 @@ namespace Adugpc
                     }
                 }
                 e.O.Complete();
+                // Vorhandene Demo-Benutzer haben ein Kennwort; nur neu angelegte nicht (wie in AD).
+                if ((e.O.Class == "user" || e.O.Class == "inetOrgPerson") && !e.O.Attrs.ContainsKey("pwdLastSet"))
+                    e.O.Attrs["pwdLastSet"] = new List<string> { "01.09.2026 08:00:00" };
                 if (e.Acl != null && e.Acl.Owner == null) e.Acl.Owner = defaultOwner;
                 m.byDn[e.O.Dn] = e;
                 m.all.Add(e);
@@ -293,7 +296,7 @@ namespace Adugpc
                 return newDn;
             }
 
-            public override string Rename(string dn, string newName) { NotProtected(dn, "umbenennen"); return Relocate(dn, NewDn(dn, newName)); }
+            public override string Rename(string dn, string newName) { return Relocate(dn, NewDn(dn, newName)); }
 
             public override string Move(string dn, string newParentDn)
             {

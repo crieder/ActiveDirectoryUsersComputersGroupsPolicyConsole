@@ -28,6 +28,15 @@ namespace Adugpc
         }
 
         static string Cls(AdObject o) { return (o == null ? "" : o.Class ?? "").ToLowerInvariant(); }
+        // Benutzer ohne gesetztes Kennwort: pwdLastSet fehlt oder ist 0 („Nie“). Computerkonten verwalten ihr Kennwort selbst.
+        internal static bool NoPassword(AdObject o)
+        {
+            string c = Cls(o);
+            if (c != "user" && c != "inetorgperson") return false;
+            string p = o.Attr("pwdLastSet");
+            return string.IsNullOrEmpty(p) || p == "Nie" || p == "0";
+        }
+
         static bool IsUserLike(AdObject o) { string c = Cls(o); return c == "user" || c == "inetorgperson" || c == "computer"; }
 
         // „Neu“ in einem Container: OU nur unter Domäne oder OU (wie ADUC).
@@ -51,8 +60,11 @@ namespace Adugpc
             if (IsUserLike(o))
             {
                 bool off = Ad.IsDisabled(o);
+                var lines = new List<string> { what, "Konto deaktiviert: " + Ad.YesNo(off) + " → " + Ad.YesNo(!off) };
+                if (off && NoPassword(o))
+                    lines.Add("⚠ Achtung: Für dieses Konto ist noch kein Kennwort gesetzt (oder es muss bei der nächsten Anmeldung geändert werden). Je nach Kennwortrichtlinie lässt es sich dann ohne Kennwort verwenden. Besser zuerst „Kennwort zurücksetzen …“.");
                 list.Add(Lists.Mi(off ? "Konto aktivieren" : "Konto deaktivieren", null, (s, e) => Change(off ? "Konto aktivieren" : "Konto deaktivieren",
-                    new[] { what, "Konto deaktiviert: " + Ad.YesNo(off) + " → " + Ad.YesNo(!off) }, null, x => dir.AdWriter.SetEnabled(o.Dn, off), node)));
+                    lines.ToArray(), null, x => dir.AdWriter.SetEnabled(o.Dn, off), node)));
             }
             if (Cls(o) == "user" || Cls(o) == "inetorgperson")
                 list.Add(Lists.Mi("Kennwort zurücksetzen …", null, (s, e) => ResetPassword(o)));
