@@ -20,6 +20,7 @@ namespace Adugpc
             public string Report;
             public string Sysvol;
             public bool NamingContext;
+            public byte[][] Pol = new byte[2][];   // Registry.pol Computer, Benutzer
         }
 
         readonly Dictionary<string, Entry> byDn = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
@@ -67,6 +68,8 @@ namespace Adugpc
                         case "_owner": if (e.Acl == null) e.Acl = new AclInfo(); e.Acl.Owner = (string)kv.Value; break;
                         case "_report": e.Report = (string)kv.Value; break;
                         case "_sysvol": e.Sysvol = Str(kv.Value); break;
+                        case "_polMachine": e.Pol[0] = SeedPol(kv.Value); break;
+                        case "_polUser": e.Pol[1] = SeedPol(kv.Value); break;
                         case "_nc": e.NamingContext = true; break;
                         default: e.O.Attrs[kv.Key] = Values(kv.Value); break;
                     }
@@ -87,6 +90,23 @@ namespace Adugpc
             if (arr != null) foreach (object x in arr) list.Add(Str(x));
             else list.Add(Str(v));
             return list;
+        }
+
+        // Demo-Einträge „Schlüssel|Wert|dword|1“, „…|sz|Text“, „…|multi|a;b“
+        static byte[] SeedPol(object v)
+        {
+            var list = new List<PolEntry>();
+            foreach (object o in (IEnumerable)v)
+            {
+                string[] f = ((string)o).Split('|');
+                switch (f[2])
+                {
+                    case "dword": list.Add(PolEntry.Number(f[0], f[1], uint.Parse(f[3], CultureInfo.InvariantCulture))); break;
+                    case "multi": list.Add(PolEntry.Multi(f[0], f[1], f[3].Split(';'))); break;
+                    default: list.Add(PolEntry.Text(f[0], f[1], f[3])); break;
+                }
+            }
+            return RegistryPol.Write(list);
         }
 
         static string Str(object v)
@@ -157,6 +177,16 @@ namespace Adugpc
             return byDn.TryGetValue(g.Dn, out e) ? e.Report : null;
         }
 
+        protected override AdmxStore LoadPolicyDefinitions(DomainInfo d)
+        {
+            Func<string, byte[]> res = n =>
+            {
+                using (var s = typeof(MockDirectory).Assembly.GetManifestResourceStream(n))
+                using (var ms = new System.IO.MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
+            };
+            return AdmxStore.FromXml("Testdomäne (eingebaute Vorlage)", new[] { Tuple.Create(res("Adugpc.Demo.admx"), res("Adugpc.Demo.adml")) });
+        }
+
         public override string SysvolVersion(GpoInfo g)
         {
             Entry e;
@@ -186,7 +216,7 @@ namespace Adugpc
 
         static Entry Clone(Entry e)
         {
-            var c = new Entry { O = new AdObject { Dn = e.O.Dn }, Report = e.Report, Sysvol = e.Sysvol, NamingContext = e.NamingContext };
+            var c = new Entry { O = new AdObject { Dn = e.O.Dn }, Report = e.Report, Sysvol = e.Sysvol, NamingContext = e.NamingContext, Pol = (byte[][])e.Pol.Clone() };
             foreach (KeyValuePair<string, List<string>> kv in e.O.Attrs) c.O.Attrs[kv.Key] = new List<string>(kv.Value);
             c.O.Complete();
             if (e.Acl != null) c.Acl = new AclInfo { Owner = e.Acl.Owner, Aces = e.Acl.Aces.Select(a => new AceInfo { Trustee = a.Trustee, Type = a.Type, Rights = a.Rights, Inherited = a.Inherited, AppliesTo = a.AppliesTo }).ToList() };
@@ -432,7 +462,7 @@ namespace Adugpc
                 Entry e = m.Need(n.Dn);
                 foreach (string a in new[] { "flags", "versionNumber", "gPCWQLFilter", "description" })
                     if (src.O.Attr(a) != null) e.O.Attrs[a] = new List<string>(src.O.AttrList(a));
-                e.Report = src.Report; e.Sysvol = src.Sysvol;
+                e.Report = src.Report; e.Sysvol = src.Sysvol; e.Pol = (byte[][])src.Pol.Clone();
                 if (src.Acl != null) e.Acl = Clone(src).Acl;
                 m.Put(e);
                 return m.GetGpo(n.Dn);
@@ -467,6 +497,23 @@ namespace Adugpc
                 if (IsAuthenticatedUsers(trustee))
                     acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen", Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
                 m.ClearCache();
+            }
+
+            public override List<PolEntry> ReadPolicies(GpoInfo g, bool user) { return RegistryPol.Read(m.Need(g.Dn).Pol[user ? 1 : 0]); }
+
+            protected override void WritePolicies(GpoInfo g, bool user, byte[] data)
+            {
+                Entry e = m.Need(g.Dn);
+                int ad, gpt;
+                int.TryParse(e.O.Attr("versionNumber"), NumberStyles.Integer, CultureInfo.InvariantCulture, out ad);
+                int.TryParse(e.Sysvol, NumberStyles.Integer, CultureInfo.InvariantCulture, out gpt);
+                int nv = NextVersion(ad, gpt, user);
+                string attr = user ? "gPCUserExtensionNames" : "gPCMachineExtensionNames";
+                e.Pol[user ? 1 : 0] = data;
+                e.Sysvol = nv.ToString(CultureInfo.InvariantCulture);
+                e.O.Attrs["versionNumber"] = new List<string> { e.Sysvol };
+                e.O.Attrs[attr] = new List<string> { AddExtension(e.O.Attr(attr), AdmCse, user ? AdmToolUser : AdmToolMachine) };
+                m.Put(e);
             }
 
             protected override BackupInfo DoBackup(GpoInfo g, string reason)

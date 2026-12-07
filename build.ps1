@@ -15,7 +15,8 @@ $refs = @(
     "$fw\System.DirectoryServices.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Core.dll"
 ) | ForEach-Object { "/r:$_" }
 $src  = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
-$demo = "/resource:$root\src\Demo-Domain.json,Adugpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Adugpc.AppIcon.ico"
+$demo = "/resource:$root\src\Demo-Domain.json,Adugpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Adugpc.AppIcon.ico", "/resource:$root\src\Dunkel.xaml,Adugpc.Dunkel.xaml",
+        "/resource:$root\src\Demo.admx,Adugpc.Demo.admx", "/resource:$root\src\Demo.adml,Adugpc.Demo.adml"
 $icon = "/win32icon:$root\assets\AppIcon.ico"
 $common = @('/nologo', '/codepage:65001', '/optimize+', '/platform:anycpu', '/warn:4') + $refs + $demo
 

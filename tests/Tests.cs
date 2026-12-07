@@ -237,6 +237,95 @@ namespace Adugpc
             Check(m.Get(usr3) == null && m.Get(ou2) == null, "Objekte gelöscht");
             Check(m.Containers(dom).Any(c => Ad.SameDn(c.Dn, vertrieb)) && !m.Containers(dom).Any(c => c.AdvancedOnly), "Zielcontainer ohne erweiterte");
 
+            // Registry.pol: alle Typen hin und zurück
+            var pe = new List<PolEntry> { PolEntry.Number("Software\\A", "N", 7), PolEntry.Text("Software\\A", "T", "äö x"), PolEntry.Multi("Software\\A", "M", new[] { "a", "b" }),
+                PolEntry.Long("Software\\A", "Q", 1UL << 40), PolEntry.Marker("Software\\A", "**del.X") };
+            List<PolEntry> pr = RegistryPol.Read(RegistryPol.Write(pe));
+            Check(pr.Count == 5 && pr[0].AsNumber == 7 && pr[1].AsText == "äö x" && string.Join(",", pr[2].AsLines) == "a,b" && pr[3].Display == (1UL << 40).ToString() && pr[4].IsMarker, "Registry.pol hin und zurück");
+            Eq(0, RegistryPol.Read(null).Count, "leere Registry.pol");
+            threw = false;
+            try { RegistryPol.Read(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }); } catch (System.IO.InvalidDataException) { threw = true; }
+            Check(threw, "ungültige Registry.pol erkannt");
+
+            // Versionen, Erweiterungen, GPT.ini
+            Eq(0x00010004, GpoWriter.NextVersion(0x00010002, 0x00010003, false), "Computerversion +1 vom höheren Stand");
+            Eq(0x00020003, GpoWriter.NextVersion(0x00010002, 0x00010003, true), "Benutzerversion +1");
+            Eq("[{A}{0}{1}][{B}{2}]", GpoWriter.AddExtension("[{B}{2}][{A}{1}]", "{a}", "{0}"), "Erweiterungen sortiert zusammengeführt");
+            Eq("[" + GpoWriter.AdmCse + GpoWriter.AdmToolMachine + "]", GpoWriter.AddExtension(null, GpoWriter.AdmCse, GpoWriter.AdmToolMachine), "Erweiterung neu");
+            Check(GpoWriter.SetGptVersion("[General]\r\nVersion=5\r\ndisplayName=Neu\r\n", 6) == "[General]\r\nVersion=6\r\ndisplayName=Neu\r\n", "GPT.ini Version ersetzt, Rest bleibt");
+            Eq(65537, GpoWriter.GptVersion("[general]\r\nversion = 65537\r\n"), "GPT.ini Version gelesen");
+            Eq("[General]\r\nVersion=1\r\n", GpoWriter.SetGptVersion("", 1), "GPT.ini neu");
+
+            // Administrative Vorlagen der Testdomäne
+            MockDirectory m3 = MockDirectory.FromResource();
+            DomainInfo md3 = m3.Domains()[0];
+            AdmxStore store = m3.PolicyDefinitions(md3);
+            Func<string, AdmxPolicy> pol = name => store.Policies.First(p => p.Name == name);
+            Eq(6, store.Policies.Count, "Demo-Vorlage: 6 Richtlinien");
+            Eq("Windows-Komponenten / Windows Update", pol("Updates").Category, "Kategoriepfad");
+            Eq("Sperren nach (Sekunden):", pol("Sperre").Elements[0].Label, "Beschriftung aus ADML");
+            Eq("900", pol("Sperre").Elements[0].Default, "Standardwert aus ADML");
+            GpoInfo cb = m3.Gpos(md3).First(g => g.Name == "Client-Basis"), kiosk = m3.Gpos(md3).First(g => g.Name == "Kiosk-Sperre");
+            GpoWriter w3 = m3.Writer;
+            List<PolEntry> cm = w3.ReadPolicies(cb, false);
+            Eq(PolicyState.Enabled, PolicyLogic.State(pol("Sperre"), cm), "Sperre aktiviert");
+            Dictionary<string, string> sv = PolicyLogic.Values(pol("Sperre"), cm);
+            Check(sv["Sekunden"] == "600" && sv["Hinweis"] == "1", "Sperre-Werte gelesen");
+            Eq("srv-file01\nsrv-print01", PolicyLogic.Values(pol("Server"), cm)["Liste"], "Liste gelesen");
+            Eq("Software\\Policies\\ADUGPC\\Demo\\Extra|Unbekannt", string.Join(",", PolicyLogic.Unmatched(store.Policies, cm).Select(x => x.Key + "|" + x.Value)), "Eintrag ohne Vorlage erkannt");
+            List<PolEntry> ku = w3.ReadPolicies(kiosk, true);
+            Eq(PolicyState.Enabled, PolicyLogic.State(pol("TaskMgr"), ku), "Task-Manager aktiviert");
+            Eq("1", PolicyLogic.Values(pol("Hintergrund"), ku)["Stil"], "Enum-Auswahl gelesen");
+            Eq(PolicyState.NotConfigured, PolicyLogic.State(pol("Updates"), cm), "Updates nicht konfiguriert");
+
+            var scratch = new List<PolEntry>(cm);
+            PolicyLogic.Apply(pol("Sperre"), scratch, PolicyState.Disabled, null);
+            Eq(PolicyState.Disabled, PolicyLogic.State(pol("Sperre"), scratch), "Sperre deaktiviert");
+            Check(scratch.Any(x => x.Value == "**del.SperreAktiv") && scratch.Any(x => x.Value == "**del.SperreNachSekunden"), "Löschmarken geschrieben");
+            PolicyLogic.Apply(pol("Sperre"), scratch, PolicyState.NotConfigured, null);
+            Check(!scratch.Any(x => x.Key.EndsWith("Sitzung")) && scratch.Any(x => x.Value == "Unbekannt"), "Nicht konfiguriert entfernt nur die eigenen Einträge");
+            PolicyLogic.Apply(pol("Updates"), scratch, PolicyState.Enabled, new Dictionary<string, string> { { "Art", "2" } });
+            Check(scratch.Any(x => x.Value == "NoAutoUpdate" && x.AsNumber == 0) && scratch.Any(x => x.Value == "AUOptions" && x.AsNumber == 4), "Updates aktiviert mit enabledValue 0");
+            PolicyLogic.Apply(pol("Updates"), scratch, PolicyState.Disabled, null);
+            Eq(PolicyState.Disabled, PolicyLogic.State(pol("Updates"), scratch), "Updates deaktiviert über disabledValue");
+            PolicyLogic.Apply(pol("Server"), scratch, PolicyState.Enabled, new Dictionary<string, string> { { "Liste", "a\nb\nc" } });
+            Eq("a\nb\nc", PolicyLogic.Values(pol("Server"), scratch)["Liste"], "Liste neu geschrieben");
+            Check(scratch.Count(x => x.Value == "**delvals.") == 1, "Liste ersetzt (eine delvals-Marke)");
+            threw = false;
+            try { PolicyLogic.Apply(pol("Hintergrund"), new List<PolEntry>(), PolicyState.Enabled, new Dictionary<string, string>()); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "Pflichtfeld verlangt");
+            threw = false;
+            try { PolicyLogic.Apply(pol("Sperre"), new List<PolEntry>(), PolicyState.Enabled, new Dictionary<string, string> { { "Sekunden", "5" } }); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "Zahlenbereich geprüft");
+
+            // Schreiben über den GpoWriter: Version und Erweiterung
+            w3.SetPolicy(cb, false, pol("Updates"), PolicyState.Enabled, new Dictionary<string, string> { { "Art", "1" } });
+            GpoInfo cb2 = m3.GetGpo(cb.Dn);
+            Check(cb2.Version == 13 && m3.SysvolVersion(cb2) == "13", "Computerversion erhöht (AD und SYSVOL)");
+            Check((m3.Get(cb.Dn).Attr("gPCMachineExtensionNames") ?? "").Contains(GpoWriter.AdmCse + GpoWriter.AdmToolMachine), "Erweiterung eingetragen");
+            Eq(PolicyState.Enabled, PolicyLogic.State(pol("Updates"), w3.ReadPolicies(cb2, false)), "geschriebene Einstellung gelesen");
+            w3.SetPolicy(kiosk, true, pol("TaskMgr"), PolicyState.NotConfigured, null);
+            Check(m3.GetGpo(kiosk.Dn).Version == 131073 && PolicyLogic.State(pol("TaskMgr"), w3.ReadPolicies(kiosk, true)) == PolicyState.NotConfigured, "Benutzerversion erhöht, Einstellung entfernt");
+
+            // Dunkles Design: XAML lädt (auf STA-Thread), Symbolfarben schalten um, HTML bekommt Stilregel
+            string xamlError = null; int keys = 0;
+            var sta = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Adugpc.Dunkel.xaml"))
+                        keys = ((System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(s)).Count;
+                }
+                catch (Exception ex) { xamlError = ex.Message; }
+            });
+            sta.SetApartmentState(System.Threading.ApartmentState.STA); sta.Start(); sta.Join();
+            Check(xamlError == null && keys > 30, "Dunkel.xaml lädt (" + keys + " Einträge) " + xamlError);
+            Glyphs.SetDark(true);
+            Eq("#FFE0B050", Glyphs.Gold.Color.ToString(), "Symbolfarbe dunkel");
+            Glyphs.SetDark(false);
+            Eq("#FFC4912B", Glyphs.Gold.Color.ToString(), "Symbolfarbe hell");
+            Eq("<p>x</p>", Theme.Html("<p>x</p>"), "HTML im hellen Design unverändert");
+
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;
         }

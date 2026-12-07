@@ -37,7 +37,7 @@ namespace Adugpc
         readonly string server;
         GpoWriter writer;
 
-        public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server)); } }
+        public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server, Entry)); } }
         AdWriter adWriter;
         public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry)); } }
 
@@ -256,6 +256,17 @@ namespace Adugpc
             string t = Escape(text);
             string filter = "(|(name=*" + t + "*)(displayName=*" + t + "*)(sAMAccountName=*" + t + "*))";
             return FindAll(baseDn, filter, SearchScope.Subtree, 2000).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
+        }
+
+        // Zentraler Speicher (SYSVOL\…\Policies\PolicyDefinitions), sonst die Vorlagen dieses PCs.
+        protected override AdmxStore LoadPolicyDefinitions(DomainInfo d)
+        {
+            string central = @"\\" + (server ?? d.Dns) + @"\SYSVOL\" + d.Dns + @"\Policies\PolicyDefinitions";
+            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "PolicyDefinitions");
+            try { if (Directory.Exists(central)) return AdmxStore.Load(central, CultureInfo.CurrentUICulture); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return Directory.Exists(local) ? AdmxStore.Load(local, CultureInfo.CurrentUICulture) : null;
         }
 
         public override string SysvolVersion(GpoInfo g)

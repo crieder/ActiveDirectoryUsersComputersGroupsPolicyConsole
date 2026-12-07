@@ -94,7 +94,21 @@ namespace Adugpc
             var cont = new MenuItem { Header = "Container im Baum anzeigen", IsCheckable = true, IsChecked = ViewSettings.ContainersInTree };
             cont.Click += (s, e) => { ViewSettings.ContainersInTree = cont.IsChecked; RefreshAllWindows(); };
             view.Items.Add(adv); view.Items.Add(cont);
-            view.SubmenuOpened += (s, e) => { adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree; };
+            view.Items.Add(new Separator());
+            var design = new MenuItem { Header = "Design" };
+            foreach (ThemeMode m in new[] { ThemeMode.Hell, ThemeMode.Dunkel, ThemeMode.System })
+            {
+                ThemeMode mode = m;
+                var mi = new MenuItem { Header = m == ThemeMode.System ? "Wie Windows (System)" : m.ToString(), IsCheckable = true, Tag = m };
+                mi.Click += (s, e) => Theme.Set(mode);
+                design.Items.Add(mi);
+            }
+            view.Items.Add(design);
+            view.SubmenuOpened += (s, e) =>
+            {
+                adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree;
+                foreach (MenuItem mi in design.Items) mi.IsChecked = (ThemeMode)mi.Tag == Theme.Mode;
+            };
             var help = new MenuItem { Header = "_Hilfe" };
             help.Items.Add(Lists.Mi("Info über ADUGPC", null, (s, e) => About()));
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
@@ -103,9 +117,11 @@ namespace Adugpc
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 160 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
-            var treeBorder = new Border { BorderBrush = SystemColors.ControlDarkBrush, BorderThickness = new Thickness(0, 0, 1, 0), Child = tree };
+            var treeBorder = new Border { BorderThickness = new Thickness(0, 0, 1, 0), Child = tree };
+            treeBorder.SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
             grid.Children.Add(treeBorder);
-            var split = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Background = SystemColors.ControlBrush };
+            var split = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
+            split.SetResourceReference(Control.BackgroundProperty, SystemColors.ControlBrushKey);
             Grid.SetColumn(split, 1);
             grid.Children.Add(split);
             var right = new DockPanel();
@@ -361,7 +377,7 @@ namespace Adugpc
 
         // ---------- rechte Seite ----------
 
-        void ShowNode(Node n)
+        void ShowNode(Node n, string keepTab = null)
         {
             current = n;
             header.Text = n.Title;
@@ -371,8 +387,9 @@ namespace Adugpc
             foreach (TabItem t in TabsFor(n)) tabs.Items.Add(t);
             if (tabs.Items.Count > 0)
             {
+                int keep = keepTab == null ? -1 : tabs.Items.OfType<TabItem>().ToList().FindIndex(t => HeaderText(t) == keepTab);
                 tabs.SelectedIndex = -1;
-                tabs.SelectedIndex = 0;
+                tabs.SelectedIndex = Math.Max(0, keep);
             }
         }
 
@@ -401,6 +418,7 @@ namespace Adugpc
                     yield return Tab("Bereich", () => ScopeTab(n));
                     yield return Tab("Details", () => DetailsTab(n));
                     yield return Tab("Einstellungen", () => SettingsTab(n));
+                    yield return Tab("Administrative Vorlagen", () => TemplatesTab(n));
                     break;
                 case NodeKind.WmiFilter:
                     yield return Tab("Allgemein", () => WmiTab(n));
@@ -513,7 +531,7 @@ namespace Adugpc
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi("Tab löschen …", null, (s, e) =>
             {
-                if (MessageBox.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUGPC",
+                if (Msg.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUGPC",
                     MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
                 if (!TrySave(() => FilterStore.Remove(f.Id))) return;
                 if (t.IsSelected) tabs.SelectedIndex = 0;
@@ -583,7 +601,7 @@ namespace Adugpc
         bool TrySave(Action save)
         {
             try { save(); return true; }
-            catch (Exception ex) { MessageBox.Show(this, "Die Ansicht konnte nicht gespeichert werden: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+            catch (Exception ex) { Msg.Show(this, "Die Ansicht konnte nicht gespeichert werden: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         }
 
         static string HeaderText(TabItem t)
@@ -722,7 +740,7 @@ namespace Adugpc
             {
                 if (res.Item1 == null) return Lists.Note(res.Item2);
                 var wb = new WebBrowser();
-                wb.NavigateToString(res.Item1);
+                wb.NavigateToString(Theme.Html(res.Item1));
                 return wb;
             });
         }
@@ -787,10 +805,10 @@ namespace Adugpc
             try
             {
                 AdObject o = dir.Get(dn);
-                if (o == null) { MessageBox.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
+                if (o == null) { Msg.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
                 new PropertiesWindow(o, this).Show();
             }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void NewWindowFromFocus()
@@ -808,7 +826,8 @@ namespace Adugpc
             if (item == null) return;
             if (item.IsExpanded) LoadChildren(item);
             else if (HasChildren((Node)item.Tag)) { item.Items.Clear(); item.Items.Add("…"); }
-            ShowNode((Node)item.Tag);
+            var sel = tabs.SelectedItem as TabItem;
+            ShowNode((Node)item.Tag, sel == null ? null : HeaderText(sel));
         }
 
         static void RefreshAllWindows()
@@ -820,11 +839,11 @@ namespace Adugpc
         {
             var t = tabs.SelectedItem as TabItem;
             ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
-            if (lv == null) { MessageBox.Show(this, "Dieser Tab enthält keine Liste.", "ADUGPC"); return; }
+            if (lv == null) { Msg.Show(this, "Dieser Tab enthält keine Liste.", "ADUGPC"); return; }
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + HeaderText(t) + ".csv" };
             if (dlg.ShowDialog(this) != true) return;
             try { Lists.ExportCsv(lv, dlg.FileName); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void SearchDialog()
@@ -916,7 +935,7 @@ namespace Adugpc
             var dv = new DrawingVisual();
             using (DrawingContext dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(SystemColors.WindowBrush, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                dc.DrawRectangle((Brush)FindResource(SystemColors.WindowBrushKey), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
                 dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
             }
             bmp.Render(dv);

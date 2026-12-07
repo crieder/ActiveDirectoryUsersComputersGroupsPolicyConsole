@@ -149,6 +149,20 @@ namespace Adugpc
 
         public virtual string SysvolVersion(GpoInfo g) { return null; }
 
+        // Administrative Vorlagen (ADMX/ADML) der Domäne; null, wenn keine verfügbar. Kann einige Sekunden dauern.
+        readonly Dictionary<string, AdmxStore> admx = new Dictionary<string, AdmxStore>(StringComparer.OrdinalIgnoreCase);
+        public AdmxStore PolicyDefinitions(DomainInfo d)
+        {
+            AdmxStore s;
+            lock (admx)
+            {
+                if (!admx.TryGetValue(d.Dns, out s)) admx[d.Dns] = s = LoadPolicyDefinitions(d);
+            }
+            return s;
+        }
+
+        protected virtual AdmxStore LoadPolicyDefinitions(DomainInfo d) { return null; }
+
         // Schreibzugriff (null: diese Quelle kann nicht schreiben).
         public virtual GpoWriter Writer { get { return null; } }
         public virtual AdWriter AdWriter { get { return null; } }

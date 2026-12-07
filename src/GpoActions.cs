@@ -184,7 +184,7 @@ namespace Adugpc
             string text = title + "\n\n" + string.Join("\n", lines)
                 + (backupOf != null ? "\n\nVorher wird automatisch eine Sicherung des GPO angelegt." : "")
                 + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
-            if (MessageBox.Show(this, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return false;
+            if (Msg.Show(this, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return false;
             string action = title + ": " + string.Join("; ", lines);
             Mouse.OverrideCursor = Cursors.Wait;
             try
@@ -202,7 +202,7 @@ namespace Adugpc
                 Mouse.OverrideCursor = null;
                 bool denied = GpoWriter.IsAccessDenied(ex);
                 GpoWriter.Log(dir.SourceLabel, action, denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
-                MessageBox.Show(this, (denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
+                Msg.Show(this, (denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
                                               : "Die Änderung ist fehlgeschlagen:\n" + ex.Message) ,
                     "ADUGPC", MessageBoxButton.OK, denied ? MessageBoxImage.Information : MessageBoxImage.Warning);
                 AfterChange(null, false);
@@ -261,7 +261,13 @@ namespace Adugpc
 
         void EditGpo(GpoInfo g)
         {
-            if (dir is MockDirectory) { MessageBox.Show(this, "In der Testdomäne gibt es keinen Gruppenrichtlinien-Editor.", "ADUGPC"); return; }
+            if (dir is MockDirectory) { Msg.Show(this, "In der Testdomäne gibt es keinen Gruppenrichtlinien-Editor.", "ADUGPC"); return; }
+            if (!System.IO.File.Exists(System.IO.Path.Combine(Environment.SystemDirectory, "gpme.msc")))
+            {
+                Msg.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor (gpme.msc) ist auf diesem PC nicht installiert.\n\n" +
+                    "Installieren Sie die RSAT-Tools für die Gruppenrichtlinienverwaltung (Einstellungen → System → Optionale Features).", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             try
             {
                 Process.Start("gpme.msc", "/gpobject:\"LDAP://" + g.Dn + "\"");
@@ -269,7 +275,7 @@ namespace Adugpc
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor ließ sich nicht starten (RSAT installiert?):\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor ließ sich nicht starten (RSAT installiert?):\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -282,14 +288,14 @@ namespace Adugpc
                 BackupInfo b = dir.Writer.Backup(g, "Manuelle Sicherung");
                 GpoWriter.Log(dir.SourceLabel, action + " [Sicherung " + b.Id + "]", "OK");
                 Mouse.OverrideCursor = null;
-                MessageBox.Show(this, "Sicherung angelegt.\n" + (b.Folder ?? "(Testdomäne: nur im Speicher)"), "ADUGPC");
+                Msg.Show(this, "Sicherung angelegt.\n" + (b.Folder ?? "(Testdomäne: nur im Speicher)"), "ADUGPC");
             }
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
                 bool denied = GpoWriter.IsAccessDenied(ex);
                 GpoWriter.Log(dir.SourceLabel, action, denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
-                MessageBox.Show(this, denied ? "Keine Berechtigung, dieses GPO zu sichern." : "Sicherung fehlgeschlagen:\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(this, denied ? "Keine Berechtigung, dieses GPO zu sichern." : "Sicherung fehlgeschlagen:\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -316,7 +322,7 @@ namespace Adugpc
             {
                 var r = lv.SelectedItem as Row;
                 BackupInfo b = r == null ? null : dir.Writer.Backups().FirstOrDefault(x => x.Id == r.Location);
-                if (b == null) { MessageBox.Show(w, "Bitte eine Sicherung auswählen.", "ADUGPC"); return; }
+                if (b == null) { Msg.Show(w, "Bitte eine Sicherung auswählen.", "ADUGPC"); return; }
                 bool ok = Change("GPO wiederherstellen", new[] { "GPO „" + b.GpoName + "“ " + b.GpoGuid, "Stand der Sicherung vom " + b.Time + " (" + b.Reason + ")",
                     "Name, Einstellungen, Status, Sicherheitsfilterung und WMI-Verknüpfung werden zurückgesetzt.",
                     "Nicht zurückgesetzt werden Verknüpfungen an OUs und ein später geänderter Kommentar (Verhalten der GPMC)." },

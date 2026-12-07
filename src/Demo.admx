@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADUGPC: kleine Vorlage für die Testdomäne. Deckt alle Elementarten ab (boolean, decimal, text, multiText, enum, list). -->
+<policyDefinitions xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="demo" namespace="ADUGPC.Policies.Demo"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <categories>
+    <category name="System" displayName="$(string.Cat_System)"/>
+    <category name="Komponenten" displayName="$(string.Cat_Komponenten)"/>
+    <category name="Update" displayName="$(string.Cat_Update)"><parentCategory ref="Komponenten"/></category>
+    <category name="Sitzung" displayName="$(string.Cat_Sitzung)"><parentCategory ref="System"/></category>
+  </categories>
+  <policies>
+    <policy name="TaskMgr" class="User" displayName="$(string.TaskMgr)" explainText="$(string.TaskMgr_Help)"
+            key="Software\Microsoft\Windows\CurrentVersion\Policies\System" valueName="DisableTaskMgr">
+      <parentCategory ref="System"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="Hintergrund" class="User" displayName="$(string.Hintergrund)" explainText="$(string.Hintergrund_Help)"
+            presentation="$(presentation.Hintergrund)" key="Software\Microsoft\Windows\CurrentVersion\Policies\System">
+      <parentCategory ref="System"/>
+      <elements>
+        <text id="Bild" valueName="Wallpaper" required="true" expandable="true"/>
+        <enum id="Stil" valueName="WallpaperStyle">
+          <item displayName="$(string.Stil_Mitte)"><value><string>0</string></value></item>
+          <item displayName="$(string.Stil_Fuellen)"><value><string>10</string></value></item>
+          <item displayName="$(string.Stil_Strecken)"><value><string>2</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="Sperre" class="Machine" displayName="$(string.Sperre)" explainText="$(string.Sperre_Help)"
+            presentation="$(presentation.Sperre)" key="Software\Policies\ADUGPC\Demo\Sitzung" valueName="SperreAktiv">
+      <parentCategory ref="Sitzung"/>
+      <elements>
+        <decimal id="Sekunden" valueName="SperreNachSekunden" minValue="60" maxValue="3600"/>
+        <boolean id="Hinweis" valueName="SperreHinweis"/>
+      </elements>
+    </policy>
+    <policy name="Server" class="Machine" displayName="$(string.Server)" explainText="$(string.Server_Help)"
+            presentation="$(presentation.Server)" key="Software\Policies\ADUGPC\Demo\Server">
+      <parentCategory ref="Komponenten"/>
+      <elements>
+        <list id="Liste" key="Software\Policies\ADUGPC\Demo\Server\Liste" valuePrefix=""/>
+      </elements>
+    </policy>
+    <policy name="Anmeldetext" class="Both" displayName="$(string.Anmeldetext)" explainText="$(string.Anmeldetext_Help)"
+            presentation="$(presentation.Anmeldetext)" key="Software\Policies\ADUGPC\Demo\Anmeldung">
+      <parentCategory ref="Sitzung"/>
+      <elements>
+        <multiText id="Text" valueName="Hinweistext"/>
+        <boolean id="Bestaetigen" valueName="Bestaetigen"><trueValue><decimal value="1"/></trueValue><falseValue><delete/></falseValue></boolean>
+      </elements>
+    </policy>
+    <policy name="Updates" class="Machine" displayName="$(string.Updates)" explainText="$(string.Updates_Help)"
+            presentation="$(presentation.Updates)" key="Software\Policies\Microsoft\Windows\WindowsUpdate\AU" valueName="NoAutoUpdate">
+      <parentCategory ref="Update"/>
+      <enabledValue><decimal value="0"/></enabledValue>
+      <disabledValue><decimal value="1"/></disabledValue>
+      <elements>
+        <enum id="Art" valueName="AUOptions" required="true">
+          <item displayName="$(string.Art_2)"><value><decimal value="2"/></value></item>
+          <item displayName="$(string.Art_3)"><value><decimal value="3"/></value></item>
+          <item displayName="$(string.Art_4)"><value><decimal value="4"/></value></item>
+        </enum>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

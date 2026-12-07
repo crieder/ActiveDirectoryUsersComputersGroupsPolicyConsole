@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+  <displayName>ADUGPC Testdomäne</displayName>
+  <description>Vorlage der Testdomäne</description>
+  <resources>
+    <stringTable>
+      <string id="Cat_System">System</string>
+      <string id="Cat_Sitzung">Sitzung</string>
+      <string id="Cat_Komponenten">Windows-Komponenten</string>
+      <string id="Cat_Update">Windows Update</string>
+      <string id="TaskMgr">Task-Manager entfernen</string>
+      <string id="TaskMgr_Help">Aktiviert: Benutzer können den Task-Manager nicht starten.
+Deaktiviert oder nicht konfiguriert: Der Task-Manager ist verfügbar.</string>
+      <string id="Hintergrund">Desktophintergrund festlegen</string>
+      <string id="Hintergrund_Help">Legt Bild und Anordnung des Desktophintergrunds fest. Benutzer können ihn nicht ändern.</string>
+      <string id="Stil_Mitte">Zentriert</string>
+      <string id="Stil_Fuellen">Ausfüllen</string>
+      <string id="Stil_Strecken">Gestreckt</string>
+      <string id="Sperre">Sitzung nach Leerlauf sperren</string>
+      <string id="Sperre_Help">Sperrt die Sitzung nach der angegebenen Leerlaufzeit (60 bis 3600 Sekunden).</string>
+      <string id="Server">Zulässige Server</string>
+      <string id="Server_Help">Liste der Server, mit denen sich Clients verbinden dürfen. Ein Server pro Zeile.</string>
+      <string id="Anmeldetext">Hinweis bei der Anmeldung</string>
+      <string id="Anmeldetext_Help">Zeigt bei der Anmeldung einen Hinweistext an, optional mit Bestätigung.</string>
+      <string id="Updates">Automatische Updates konfigurieren</string>
+      <string id="Updates_Help">Legt fest, wie Windows Updates herunterlädt und installiert. Deaktiviert: keine automatischen Updates.</string>
+      <string id="Art_2">Vor dem Herunterladen benachrichtigen</string>
+      <string id="Art_3">Automatisch herunterladen, vor Installation benachrichtigen</string>
+      <string id="Art_4">Automatisch herunterladen und installieren</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="Hintergrund">
+        <textBox refId="Bild"><label>Bild (Pfad):</label></textBox>
+        <dropdownList refId="Stil" defaultItem="1">Anordnung:</dropdownList>
+      </presentation>
+      <presentation id="Sperre">
+        <decimalTextBox refId="Sekunden" defaultValue="900">Sperren nach (Sekunden):</decimalTextBox>
+        <checkBox refId="Hinweis" defaultChecked="true">Vorher einen Hinweis zeigen</checkBox>
+      </presentation>
+      <presentation id="Server">
+        <listBox refId="Liste">Server:</listBox>
+      </presentation>
+      <presentation id="Anmeldetext">
+        <multiTextBox refId="Text">Hinweistext:</multiTextBox>
+        <checkBox refId="Bestaetigen">Bestätigung verlangen</checkBox>
+      </presentation>
+      <presentation id="Updates">
+        <dropdownList refId="Art" defaultItem="2">Art:</dropdownList>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

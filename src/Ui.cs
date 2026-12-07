@@ -22,8 +22,20 @@ namespace Adugpc
             Gpo = "", Link = "", Wmi = "", Site = "", User = "", Group = "",
             Computer = "", Contact = "", Printer = "", Other = "", Lock = "", Info = "";
 
-        public static readonly Brush Gold = Make("#C4912B"), Blue = Make("#2F6FBF"), Green = Make("#3C8D3C"),
-            Person = Make("#4A6FA5"), Grey = Make("#9A9A9A"), Dark = Make("#505050"), Violet = Make("#7A5BB5"), Red = Make("#C0504D");
+        static readonly List<Tuple<SolidColorBrush, Color, Color>> themed = new List<Tuple<SolidColorBrush, Color, Color>>();
+        // Symbolfarben hell | dunkel; die Pinsel bleiben dieselben, Theme.Apply tauscht nur die Farbe.
+        public static readonly SolidColorBrush Gold = Make("#C4912B", "#E0B050"), Blue = Make("#2F6FBF", "#6FA8E8"), Green = Make("#3C8D3C", "#6CC26C"),
+            Person = Make("#4A6FA5", "#8DA9D8"), Grey = Make("#9A9A9A", "#A8A8A8"), Dark = Make("#505050", "#C8C8C8"), Violet = Make("#7A5BB5", "#A68BDB"), Red = Make("#C0504D", "#E07A77");
+
+        static SolidColorBrush Make(string light, string dark)
+        {
+            Color l = (Color)ColorConverter.ConvertFromString(light), d = (Color)ColorConverter.ConvertFromString(dark);
+            var b = new SolidColorBrush(l);
+            themed.Add(Tuple.Create(b, l, d));
+            return b;
+        }
+
+        public static void SetDark(bool dark) { foreach (var t in themed) t.Item1.Color = dark ? t.Item3 : t.Item2; }
 
         static List<BitmapFrame> logoFrames;
 
@@ -58,13 +70,6 @@ namespace Adugpc
             img.Loaded += (s, e) => pick();
             img.DpiChanged += (s, e) => pick();
             return img;
-        }
-
-        static Brush Make(string c)
-        {
-            var b = (Brush)new BrushConverter().ConvertFromString(c);
-            b.Freeze();
-            return b;
         }
 
         public static string For(AdObject o, out Brush brush)
@@ -174,7 +179,8 @@ namespace Adugpc
                 gc.Header = h;
                 gv.Columns.Add(gc);
             }
-            var lv = new ListView { View = gv, ItemsSource = rows, BorderThickness = new Thickness(0), Foreground = SystemColors.ControlTextBrush };
+            var lv = new ListView { View = gv, ItemsSource = rows, BorderThickness = new Thickness(0) };
+            lv.SetResourceReference(Control.ForegroundProperty, SystemColors.ControlTextBrushKey);   // statt des Aero2-Standards #042271
             VirtualizingPanel.SetIsVirtualizing(lv, true);
             lv.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(OnHeaderClick));
             return lv;

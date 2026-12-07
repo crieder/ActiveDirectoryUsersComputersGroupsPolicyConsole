@@ -67,6 +67,64 @@ namespace Adugpc
             return t.EndsWith("Authenticated Users", StringComparison.OrdinalIgnoreCase) || t.EndsWith("Authentifizierte Benutzer", StringComparison.OrdinalIgnoreCase) || t == "S-1-5-11";
         }
 
+        // ---- Administrative Vorlagen (Registry.pol) ----
+        public const string AdmCse = "{35378EAC-683F-11D2-A89A-00C04FBBCFA2}",
+            AdmToolMachine = "{D02B1F72-3407-48AE-BA88-E8213C6761F1}", AdmToolUser = "{D02B1F73-3407-48AE-BA88-E8213C6761F1}";
+
+        public abstract List<PolEntry> ReadPolicies(GpoInfo g, bool user);
+        // Schreibt Registry.pol, erhöht die Version (GPT.ini und versionNumber) und trägt die Erweiterung ein.
+        protected abstract void WritePolicies(GpoInfo g, bool user, byte[] data);
+
+        public void SetPolicy(GpoInfo g, bool user, AdmxPolicy p, PolicyState state, Dictionary<string, string> values)
+        {
+            List<PolEntry> pol = ReadPolicies(g, user);
+            PolicyLogic.Apply(p, pol, state, values);
+            WritePolicies(g, user, RegistryPol.Write(pol));
+        }
+
+        // Version: oben Benutzer, unten Computer (je 16 Bit). Ausgangspunkt ist je Teil der höhere Stand aus AD und GPT.ini.
+        public static int NextVersion(int ad, int gpt, bool user)
+        {
+            int u = Math.Max((ad >> 16) & 0xFFFF, (gpt >> 16) & 0xFFFF), m = Math.Max(ad & 0xFFFF, gpt & 0xFFFF);
+            if (user) u = (u + 1) & 0xFFFF; else m = (m + 1) & 0xFFFF;
+            return (u << 16) | m;
+        }
+
+        // gPC…ExtensionNames: „[{CSE}{Werkzeug}…][…]“, nach GUID sortiert.
+        public static string AddExtension(string list, string cse, string tool)
+        {
+            var map = new SortedDictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (System.Text.RegularExpressions.Match g in System.Text.RegularExpressions.Regex.Matches(list ?? "", @"\[([^\]]*)\]"))
+            {
+                var ids = System.Text.RegularExpressions.Regex.Matches(g.Groups[1].Value, @"\{[^}]+\}").Cast<System.Text.RegularExpressions.Match>().Select(x => x.Value.ToUpperInvariant()).ToList();
+                if (ids.Count == 0) continue;
+                if (!map.ContainsKey(ids[0])) map[ids[0]] = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string t in ids.Skip(1)) map[ids[0]].Add(t);
+            }
+            cse = cse.ToUpperInvariant();
+            if (!map.ContainsKey(cse)) map[cse] = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            map[cse].Add(tool.ToUpperInvariant());
+            return string.Concat(map.Select(kv => "[" + kv.Key + string.Concat(kv.Value) + "]"));
+        }
+
+        public static int GptVersion(string gptIni)
+        {
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(gptIni ?? "", @"(?im)^[ \t]*Version[ \t]*=[ \t]*(-?\d+)");
+            int v;
+            return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : 0;
+        }
+
+        public static string SetGptVersion(string gptIni, int version)
+        {
+            const string nl = "\r\n";
+            string line = "Version=" + version.ToString(CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(gptIni)) return "[General]" + nl + line + nl;
+            var re = new System.Text.RegularExpressions.Regex(@"(?im)^[ \t]*Version[ \t]*=[^\r\n]*");
+            if (re.IsMatch(gptIni)) return re.Replace(gptIni, line, 1);
+            var gen = new System.Text.RegularExpressions.Regex(@"(?im)^[ \t]*\[General\][ \t]*");
+            return gen.IsMatch(gptIni) ? gen.Replace(gptIni, "[General]" + nl + line, 1) : "[General]" + nl + line + nl + gptIni;
+        }
+
         // ---- Sicherung ----
         protected abstract BackupInfo DoBackup(GpoInfo g, string reason);
         protected abstract void DoRestore(BackupInfo b);
@@ -166,7 +224,72 @@ namespace Adugpc
     public class GpmcWriter : GpoWriter
     {
         readonly string server;
-        public GpmcWriter(DirectoryBase dir, string server) : base(dir) { this.server = server; }
+        readonly Func<string, System.DirectoryServices.DirectoryEntry> entry;
+        public GpmcWriter(DirectoryBase dir, string server, Func<string, System.DirectoryServices.DirectoryEntry> entry) : base(dir) { this.server = server; this.entry = entry; }
+
+        // SYSVOL-Ordner des GPO; mit /server direkt auf diesem DC (wie GPMC über den gewählten DC).
+        string Folder(GpoInfo g)
+        {
+            string p = g.FileSysPath;
+            if (string.IsNullOrEmpty(p)) throw new InvalidOperationException("Das GPO hat keinen SYSVOL-Pfad.");
+            if (server != null && p.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                int i = p.IndexOf('\\', 2);
+                if (i > 0) p = @"\\" + server + p.Substring(i);
+            }
+            return p;
+        }
+
+        static string PolFile(string folder, bool user) { return Path.Combine(folder, user ? "User" : "Machine", "Registry.pol"); }
+
+        public override List<PolEntry> ReadPolicies(GpoInfo g, bool user)
+        {
+            try
+            {
+                string f = PolFile(Folder(g), user);
+                return RegistryPol.Read(File.Exists(f) ? File.ReadAllBytes(f) : null);
+            }
+            catch (UnauthorizedAccessException ex) { throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu lesen.", ex); }
+        }
+
+        protected override void WritePolicies(GpoInfo g, bool user, byte[] data)
+        {
+            try
+            {
+                string folder = Folder(g), file = PolFile(folder, user), gpt = Path.Combine(folder, "GPT.ini");
+                using (System.DirectoryServices.DirectoryEntry e = entry(g.Dn))
+                {
+                    object adv = e.Properties["versionNumber"].Value;
+                    string ini = File.Exists(gpt) ? File.ReadAllText(gpt, Encoding.Default) : "";
+                    int nv = NextVersion(adv is int ? (int)adv : 0, GptVersion(ini), user);
+                    byte[] oldPol = File.Exists(file) ? File.ReadAllBytes(file) : null;
+                    bool hadIni = File.Exists(gpt);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    File.WriteAllBytes(file, data);
+                    try
+                    {
+                        File.WriteAllText(gpt, SetGptVersion(ini, nv), Encoding.Default);
+                        string attr = user ? "gPCUserExtensionNames" : "gPCMachineExtensionNames";
+                        e.Properties["versionNumber"].Value = nv;
+                        e.Properties[attr].Value = AddExtension(e.Properties[attr].Value as string, AdmCse, user ? AdmToolUser : AdmToolMachine);
+                        e.CommitChanges();
+                    }
+                    catch
+                    {
+                        // SYSVOL wieder auf den alten Stand, damit AD und SYSVOL zusammenpassen
+                        if (oldPol != null) File.WriteAllBytes(file, oldPol); else File.Delete(file);
+                        if (hadIni) File.WriteAllText(gpt, ini, Encoding.Default); else File.Delete(gpt);
+                        throw;
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException ex) { throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern.", ex); }
+            catch (Exception ex)
+            {
+                if (IsAccessDenied(ex)) throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern.", ex);
+                throw;
+            }
+        }
 
         public static bool Available { get { return Type.GetTypeFromProgID("GPMgmt.GPM") != null; } }
 

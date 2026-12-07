@@ -3,6 +3,7 @@
 //   ADUGPC.exe /server dc01.firma.local
 //   ADUGPC.exe /demo               eingebaute Testdomäne corp.test
 //   ADUGPC.exe /mock datei.json    Testdomäne aus Datei
+//   ADUGPC.exe /design hell|dunkel|system   Design nur für diesen Start
 //   Prüfhilfe: /snapshot bild.png [/select "A>B>C"] [/tab "Name"] [/newwindow]
 using System;
 using System.Reflection;
@@ -27,7 +28,7 @@ namespace Adugpc
         [STAThread]
         public static int Main(string[] args)
         {
-            string server = null, mock = null, snapshot = null, select = null, tab = null;
+            string server = null, mock = null, snapshot = null, select = null, tab = null, design = null;
             bool demo = false, newWindow = false;
             for (int i = 0; i < args.Length; i++)
             {
@@ -42,16 +43,20 @@ namespace Adugpc
                     case "select": select = next(); break;
                     case "tab": tab = next(); break;
                     case "newwindow": newWindow = true; break;
+                    case "design": design = next(); break;
                 }
             }
 
             AppDomain.CurrentDomain.UnhandledException += (s, e) => LogError(e.ExceptionObject as Exception);
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            Theme.Init();
+            ThemeMode tm;
+            if (design != null && Enum.TryParse(design, true, out tm)) Theme.Set(tm, false);
             app.DispatcherUnhandledException += (s, e) =>
             {
                 string file = LogError(e.Exception);
                 if (snapshot != null) { app.Shutdown(4); e.Handled = true; return; }
-                MessageBox.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Error);
+                Msg.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
             DirectoryBase dir;
@@ -103,7 +108,7 @@ namespace Adugpc
                 buttons.Children.Add(connect); buttons.Children.Add(demoBtn); buttons.Children.Add(cancel);
                 var p = new StackPanel { Margin = new Thickness(16), MaxWidth = 480 };
                 p.Children.Add(new TextBlock { Text = "Es ist kein Active Directory erreichbar.", FontWeight = FontWeights.SemiBold });
-                p.Children.Add(new TextBlock { Text = error, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 12) });
+                p.Children.Add(new TextBlock { Text = error, TextWrapping = TextWrapping.Wrap, Foreground = Glyphs.Dark, Margin = new Thickness(0, 4, 0, 12) });
                 p.Children.Add(new TextBlock { Text = "Domäne oder Domänencontroller (es gilt die aktuelle Windows-Anmeldung):" });
                 p.Children.Add(box);
                 p.Children.Add(buttons);

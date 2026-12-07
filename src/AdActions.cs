@@ -123,7 +123,7 @@ namespace Adugpc
             if (string.IsNullOrWhiteSpace(text)) return null;
             string nc = current != null && current.Domain != null ? current.Domain.Nc : dir.Domains()[0].Nc;
             List<AdObject> found = dir.Search(nc, text.Trim()).Where(filter).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (found.Count == 0) { MessageBox.Show(this, "Nichts gefunden.", "ADUGPC"); return null; }
+            if (found.Count == 0) { Msg.Show(this, "Nichts gefunden.", "ADUGPC"); return null; }
             List<string> labels = found.Select(x => x.Name + "  (" + Ad.Canonical(Ad.Parent(x.Dn) ?? x.Dn) + ")").ToList();
             string pick = Picker.Ask(this, title, prompt + ":", labels, labels[0]);
             return pick == null ? null : found[labels.IndexOf(pick)];
