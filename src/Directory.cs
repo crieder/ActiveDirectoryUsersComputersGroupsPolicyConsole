@@ -149,6 +149,9 @@ namespace Adugpc
 
         public virtual string SysvolVersion(GpoInfo g) { return null; }
 
+        // Schreibzugriff (null: diese Quelle kann nicht schreiben).
+        public virtual GpoWriter Writer { get { return null; } }
+
         public virtual string GpoComment(GpoInfo g)
         {
             AdObject o = Get(g.Dn);

@@ -162,5 +162,190 @@ namespace Adugpc
             Entry e;
             return byDn.TryGetValue(g.Dn, out e) ? e.Sysvol : null;
         }
+
+        // ---------- Schreiben (nur im Speicher) ----------
+
+        MockWriter writer;
+        public override GpoWriter Writer { get { return writer ?? (writer = new MockWriter(this)); } }
+
+        Entry Need(string dn)
+        {
+            Entry e;
+            if (!byDn.TryGetValue(dn, out e)) e = all.FirstOrDefault(x => Ad.SameDn(x.O.Dn, dn));
+            if (e == null) throw new InvalidOperationException("Objekt nicht gefunden: " + dn);
+            return e;
+        }
+
+        void Put(Entry e)
+        {
+            e.O.Complete();
+            byDn[e.O.Dn] = e;
+            if (!all.Contains(e)) all.Add(e);
+            ClearCache();
+        }
+
+        static Entry Clone(Entry e)
+        {
+            var c = new Entry { O = new AdObject { Dn = e.O.Dn }, Report = e.Report, Sysvol = e.Sysvol, NamingContext = e.NamingContext };
+            foreach (KeyValuePair<string, List<string>> kv in e.O.Attrs) c.O.Attrs[kv.Key] = new List<string>(kv.Value);
+            c.O.Complete();
+            if (e.Acl != null) c.Acl = new AclInfo { Owner = e.Acl.Owner, Aces = e.Acl.Aces.Select(a => new AceInfo { Trustee = a.Trustee, Type = a.Type, Rights = a.Rights, Inherited = a.Inherited, AppliesTo = a.AppliesTo }).ToList() };
+            return c;
+        }
+
+        class MockWriter : GpoWriter
+        {
+            readonly MockDirectory m;
+            readonly Dictionary<string, Entry> saved = new Dictionary<string, Entry>();
+            public MockWriter(MockDirectory m) : base(m) { this.m = m; KeepBackupsInMemory(); }
+
+            void SetLinks(string somDn, Func<List<LinkInfo>, List<LinkInfo>> change)
+            {
+                Entry e = m.Need(somDn);
+                List<LinkInfo> links = change(Links(e.O));
+                e.O.Attrs["gPLink"] = new List<string> { BuildGpLink(links) };
+                m.Put(e);
+            }
+
+            static LinkInfo Find(List<LinkInfo> links, string guid)
+            {
+                LinkInfo l = links.FirstOrDefault(x => string.Equals(x.Guid, guid, StringComparison.OrdinalIgnoreCase));
+                if (l == null) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+                return l;
+            }
+
+            public override void Link(string somDn, GpoInfo g)
+            {
+                SetLinks(somDn, links =>
+                {
+                    if (links.Any(x => string.Equals(x.Guid, g.Guid, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Das GPO ist hier bereits verknüpft.");
+                    links.Add(new LinkInfo { GpoDn = g.Dn, Guid = g.Guid, Enabled = true, Order = links.Count + 1 });
+                    return links;
+                });
+            }
+
+            public override void Unlink(string somDn, string gpoGuid)
+            {
+                SetLinks(somDn, links =>
+                {
+                    links.Remove(Find(links, gpoGuid));
+                    for (int i = 0; i < links.Count; i++) links[i].Order = i + 1;
+                    return links;
+                });
+            }
+
+            public override void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced)
+            {
+                SetLinks(somDn, links => { LinkInfo l = Find(links, gpoGuid); l.Enabled = enabled; l.Enforced = enforced; return links; });
+            }
+
+            public override void MoveLink(string somDn, string gpoGuid, int newOrder) { SetLinks(somDn, links => Move(links, gpoGuid, newOrder)); }
+
+            public override void BlockInheritance(string somDn, bool block)
+            {
+                Entry e = m.Need(somDn);
+                e.O.Attrs["gPOptions"] = new List<string> { block ? "1" : "0" };
+                m.Put(e);
+            }
+
+            void SetAttr(GpoInfo g, string attr, string value)
+            {
+                Entry e = m.Need(g.Dn);
+                if (value == null) e.O.Attrs.Remove(attr); else e.O.Attrs[attr] = new List<string> { value };
+                e.O.Attrs["whenChanged"] = new List<string> { DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture) };
+                m.Put(e);
+            }
+
+            public override GpoInfo Create(DomainInfo d, string name)
+            {
+                string guid = Guid.NewGuid().ToString("B").ToUpperInvariant();
+                string now = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+                var e = new Entry { O = new AdObject { Dn = "CN=" + guid + ",CN=Policies,CN=System," + d.Nc } };
+                foreach (string[] kv in new[]
+                {
+                    new[] { "objectClass", "groupPolicyContainer" }, new[] { "cn", guid }, new[] { "displayName", name }, new[] { "flags", "0" },
+                    new[] { "versionNumber", "0" }, new[] { "whenCreated", now }, new[] { "whenChanged", now }, new[] { "showInAdvancedViewOnly", "TRUE" },
+                    new[] { "gPCFileSysPath", @"\\" + d.Dns + @"\SysVol\" + d.Dns + @"\Policies\" + guid }
+                })
+                    e.O.Attrs[kv[0]] = new List<string> { kv[1] };
+                m.Put(e);
+                return m.GetGpo(e.O.Dn);
+            }
+
+            public override void Rename(GpoInfo g, string name) { SetAttr(g, "displayName", name); }
+            public override void SetStatus(GpoInfo g, int flags) { SetAttr(g, "flags", flags.ToString(CultureInfo.InvariantCulture)); }
+            public override void SetComment(GpoInfo g, string comment) { SetAttr(g, "description", string.IsNullOrEmpty(comment) ? null : comment); }
+
+            public override void Delete(GpoInfo g)
+            {
+                Entry e = m.Need(g.Dn);
+                m.all.Remove(e);
+                m.byDn.Remove(e.O.Dn);
+                foreach (AdObject o in m.FindGpLinks(g.Guid).ToList())   // wie GPMC: Verknüpfungen in der Domäne entfernen
+                    if (Ad.IsUnder(o.Dn, m.DomainOf(g.Dn).Nc)) Unlink(o.Dn, g.Guid);
+                m.ClearCache();
+            }
+
+            public override GpoInfo Copy(GpoInfo g, string newName)
+            {
+                Entry src = m.Need(g.Dn);
+                GpoInfo n = Create(m.DomainOf(g.Dn), newName);
+                Entry e = m.Need(n.Dn);
+                foreach (string a in new[] { "flags", "versionNumber", "gPCWQLFilter", "description" })
+                    if (src.O.Attr(a) != null) e.O.Attrs[a] = new List<string>(src.O.AttrList(a));
+                e.Report = src.Report; e.Sysvol = src.Sysvol;
+                if (src.Acl != null) e.Acl = Clone(src).Acl;
+                m.Put(e);
+                return m.GetGpo(n.Dn);
+            }
+
+            public override void SetWmiFilter(GpoInfo g, WmiFilterInfo f) { SetAttr(g, "gPCWQLFilter", f == null ? null : "[" + g.DomainDns + ";" + f.Id + ";0]"); }
+
+            AclInfo OwnAcl(GpoInfo g)
+            {
+                Entry e = m.Need(g.Dn);
+                if (e.Acl == null || e.Acl.Aces.Count == 0)
+                {
+                    AclInfo cur = m.Acl(g.Dn);
+                    e.Acl = new AclInfo { Owner = cur.Owner, Aces = cur.Aces.Select(a => new AceInfo { Trustee = a.Trustee, Type = a.Type, Rights = a.Rights, Inherited = a.Inherited, AppliesTo = a.AppliesTo }).ToList() };
+                }
+                return e.Acl;
+            }
+
+            public override void AddSecurityFilter(GpoInfo g, string trustee)
+            {
+                AclInfo acl = OwnAcl(g);
+                if (m.SecurityFilter(g).Any(t => string.Equals(t, trustee, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("„" + trustee + "“ steht bereits in der Sicherheitsfilterung.");
+                acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen, " + ApplyGroupPolicy, Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                m.ClearCache();
+            }
+
+            public override void RemoveSecurityFilter(GpoInfo g, string trustee)
+            {
+                AclInfo acl = OwnAcl(g);
+                int n = acl.Aces.RemoveAll(a => string.Equals(a.Trustee, trustee, StringComparison.OrdinalIgnoreCase) && a.Type == "Zulassen" && (a.Rights ?? "").Contains(ApplyGroupPolicy));
+                if (n == 0) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Sicherheitsfilterung.");
+                if (IsAuthenticatedUsers(trustee))
+                    acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen", Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                m.ClearCache();
+            }
+
+            protected override BackupInfo DoBackup(GpoInfo g, string reason)
+            {
+                string id = Guid.NewGuid().ToString("B").ToUpperInvariant();
+                saved[id] = Clone(m.Need(g.Dn));
+                return new BackupInfo { Id = id };
+            }
+
+            protected override void DoRestore(BackupInfo b)
+            {
+                Entry e;
+                if (!saved.TryGetValue(b.Id, out e)) throw new InvalidOperationException("Diese Sicherung gehört zu einer früheren Sitzung der Testdomäne.");
+                Entry c = Clone(e);
+                Entry cur;
+                if (m.byDn.TryGetValue(c.O.Dn, out cur)) m.all.Remove(cur);
+                m.Put(c);
+            }
+        }
     }
 }

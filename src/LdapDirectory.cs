@@ -35,6 +35,9 @@ namespace Adugpc
         };
 
         readonly string server;
+        GpoWriter writer;
+
+        public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server)); } }
 
         public LdapDirectory(string server)
         {

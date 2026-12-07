@@ -1,0 +1,395 @@
+﻿// ADUGPC - Schreiben: GPO-Verknüpfungen, Vererbung, GPOs anlegen/ändern/löschen, Sicherung und Wiederherstellung.
+// Echtes AD über die COM-Schnittstelle der Gruppenrichtlinienverwaltung (GPMC), Testdomäne im Speicher.
+// Jede Änderung wird mit Benutzer und Uhrzeit in %LOCALAPPDATA%\ADUGPC\Aenderungen.log protokolliert.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace Adugpc
+{
+    public class BackupInfo
+    {
+        public string Id { get; set; }          // GPMC-Sicherungs-ID bzw. Schlüssel der Testdomäne
+        public string Folder { get; set; }      // Sicherungsordner (GPMC)
+        public string Domain { get; set; }
+        public string GpoGuid { get; set; }
+        public string GpoName { get; set; }
+        public string Time { get; set; }        // yyyy-MM-dd HH:mm:ss
+        public string Reason { get; set; }
+        public string User { get; set; }
+    }
+
+    // Fehlende Rechte: klare Meldung statt Absturz.
+    public class NoPermissionException : Exception
+    {
+        public NoPermissionException(string message, Exception inner) : base(message, inner) { }
+    }
+
+    public abstract class GpoWriter
+    {
+        public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ADUGPC");
+        public static string LogFile { get { return Path.Combine(DataFolder, "Aenderungen.log"); } }
+        static string BackupIndex { get { return Path.Combine(DataFolder, "Sicherungen.json"); } }
+        public static string BackupRoot { get { return Path.Combine(DataFolder, "Sicherungen"); } }
+
+        protected readonly DirectoryBase dir;
+        protected GpoWriter(DirectoryBase dir) { this.dir = dir; }
+
+        // ---- Verknüpfungen und Vererbung (Domäne oder OU) ----
+        public abstract void Link(string somDn, GpoInfo g);
+        public abstract void Unlink(string somDn, string gpoGuid);
+        public abstract void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced);
+        public abstract void MoveLink(string somDn, string gpoGuid, int newOrder);
+        public abstract void BlockInheritance(string somDn, bool block);
+
+        // ---- GPOs ----
+        public abstract GpoInfo Create(DomainInfo d, string name);
+        public abstract void Rename(GpoInfo g, string name);
+        public abstract void SetStatus(GpoInfo g, int flags);
+        public abstract void SetComment(GpoInfo g, string comment);
+        public abstract void Delete(GpoInfo g);
+        public abstract GpoInfo Copy(GpoInfo g, string newName);
+        public abstract void SetWmiFilter(GpoInfo g, WmiFilterInfo f);
+        public abstract void AddSecurityFilter(GpoInfo g, string trustee);
+        // Entfernt das Recht „Gruppenrichtlinie übernehmen“. Bei Authentifizierten Benutzern bleibt „Lesen“ (MS16-072: Computer müssen das GPO lesen können).
+        public abstract void RemoveSecurityFilter(GpoInfo g, string trustee);
+
+        public static bool IsAuthenticatedUsers(string trustee)
+        {
+            string t = trustee ?? "";
+            return t.EndsWith("Authenticated Users", StringComparison.OrdinalIgnoreCase) || t.EndsWith("Authentifizierte Benutzer", StringComparison.OrdinalIgnoreCase) || t == "S-1-5-11";
+        }
+
+        // ---- Sicherung ----
+        protected abstract BackupInfo DoBackup(GpoInfo g, string reason);
+        protected abstract void DoRestore(BackupInfo b);
+
+        public BackupInfo Backup(GpoInfo g, string reason)
+        {
+            BackupInfo b = DoBackup(g, reason);
+            b.Domain = g.DomainDns; b.GpoGuid = g.Guid; b.GpoName = g.Name; b.Reason = reason;
+            b.Time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture); b.User = CurrentUser;
+            List<BackupInfo> all = Backups();
+            all.Add(b);
+            if (memIndex != null) memIndex = all; else WriteIndex(all);
+            return b;
+        }
+
+        public void Restore(BackupInfo b) { DoRestore(b); }
+
+        // Testdomäne: Sicherungen nur im Speicher, nicht in der Liste der echten Sicherungen.
+        List<BackupInfo> memIndex;
+        protected void KeepBackupsInMemory() { memIndex = new List<BackupInfo>(); }
+
+        public List<BackupInfo> Backups()
+        {
+            if (memIndex != null) return new List<BackupInfo>(memIndex);
+            try
+            {
+                if (!File.Exists(BackupIndex)) return new List<BackupInfo>();
+                return new JavaScriptSerializer().Deserialize<List<BackupInfo>>(File.ReadAllText(BackupIndex, Encoding.UTF8)) ?? new List<BackupInfo>();
+            }
+            catch (IOException) { }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            return new List<BackupInfo>();
+        }
+
+        static void WriteIndex(List<BackupInfo> all)
+        {
+            Directory.CreateDirectory(DataFolder);
+            File.WriteAllText(BackupIndex, new JavaScriptSerializer().Serialize(all), new UTF8Encoding(false));
+        }
+
+        // ---- Protokoll ----
+        public static string CurrentUser
+        {
+            get { try { return System.Security.Principal.WindowsIdentity.GetCurrent().Name; } catch (System.Security.SecurityException) { return Environment.UserName; } }
+        }
+
+        public static void Log(string target, string action, string result)
+        {
+            try
+            {
+                Directory.CreateDirectory(DataFolder);
+                string line = string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CurrentUser, target ?? "",
+                    (action ?? "").Replace('\t', ' ').Replace("\r", "").Replace('\n', ' '), result ?? "");
+                File.AppendAllText(LogFile, line + Environment.NewLine, new UTF8Encoding(false));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        public static bool IsAccessDenied(Exception ex)
+        {
+            for (Exception e = ex; e != null; e = e.InnerException)
+            {
+                if (e is UnauthorizedAccessException || e is NoPermissionException) return true;
+                var com = e as COMException;
+                if (com != null && (com.ErrorCode == unchecked((int)0x80070005) || com.ErrorCode == unchecked((int)0x80072098))) return true;
+                var ds = e as System.DirectoryServices.DirectoryServicesCOMException;
+                if (ds != null && (ds.ExtendedError == 5 || ds.ErrorCode == unchecked((int)0x80072098) || ds.ErrorCode == unchecked((int)0x80070005))) return true;
+            }
+            return false;
+        }
+
+        // gPLink aus einer Verknüpfungsliste bauen: Reihenfolge 1 steht am Ende des Strings.
+        public static string BuildGpLink(IEnumerable<LinkInfo> links)
+        {
+            var sb = new StringBuilder();
+            foreach (LinkInfo l in links.OrderByDescending(x => x.Order))
+                sb.Append("[LDAP://").Append(l.GpoDn).Append(';').Append((l.Enabled ? 0 : 1) | (l.Enforced ? 2 : 0)).Append(']');
+            return sb.ToString();
+        }
+
+        // Verknüpfung an neue Position schieben, die übrigen rücken nach.
+        public static List<LinkInfo> Move(List<LinkInfo> links, string guid, int newOrder)
+        {
+            var list = links.OrderBy(l => l.Order).ToList();
+            LinkInfo m = list.FirstOrDefault(l => string.Equals(l.Guid, guid, StringComparison.OrdinalIgnoreCase));
+            if (m == null) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+            list.Remove(m);
+            list.Insert(Math.Max(0, Math.Min(list.Count, newOrder - 1)), m);
+            for (int i = 0; i < list.Count; i++) list[i].Order = i + 1;
+            return list;
+        }
+    }
+
+    // Echtes Active Directory über GPMgmt.GPM. Alle Aufrufe laufen auf einem eigenen STA-Thread.
+    public class GpmcWriter : GpoWriter
+    {
+        readonly string server;
+        public GpmcWriter(DirectoryBase dir, string server) : base(dir) { this.server = server; }
+
+        public static bool Available { get { return Type.GetTypeFromProgID("GPMgmt.GPM") != null; } }
+
+        T Sta<T>(Func<object, object, T> work)   // work(gpm, constants)
+        {
+            Type t = Type.GetTypeFromProgID("GPMgmt.GPM");
+            if (t == null) throw new InvalidOperationException("Für Änderungen an Gruppenrichtlinien braucht ADUGPC die Gruppenrichtlinienverwaltung (RSAT) auf diesem PC.");
+            T result = default(T);
+            Exception error = null;
+            var th = new Thread(() =>
+            {
+                try
+                {
+                    object gpm = Activator.CreateInstance(t);
+                    result = work(gpm, Call(gpm, "GetConstants"));
+                }
+                catch (TargetInvocationException ex) { error = ex.InnerException ?? ex; }
+                catch (Exception ex) { error = ex; }
+            });
+            th.SetApartmentState(ApartmentState.STA);
+            th.Start();
+            th.Join();
+            if (error != null)
+            {
+                if (IsAccessDenied(error)) throw new NoPermissionException("Ihnen fehlt die Berechtigung für diese Änderung.", error);
+                throw new InvalidOperationException(error.Message, error);
+            }
+            return result;
+        }
+
+        void Sta(Action<object, object> work) { Sta<object>((g, c) => { work(g, c); return null; }); }
+
+        object Domain(object gpm, object c, string dns)
+        {
+            return Call(gpm, "GetDomain", dns, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
+        }
+
+        object Som(object gpm, object c, string somDn)
+        {
+            return Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetSOM", somDn);
+        }
+
+        object Gpo(object gpm, object c, GpoInfo g)
+        {
+            return Call(Domain(gpm, c, g.DomainDns), "GetGPO", g.Guid);
+        }
+
+        static object FindLink(object som, string guid)
+        {
+            object links = Call(som, "GetGPOLinks");
+            int n = (int)Prop(links, "Count");
+            for (int i = 1; i <= n; i++)
+            {
+                object l = Prop(links, "Item", i);
+                if (string.Equals((string)Prop(l, "GPOID"), guid, StringComparison.OrdinalIgnoreCase)) return l;
+            }
+            throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+        }
+
+        public override void Link(string somDn, GpoInfo g)
+        {
+            Sta((gpm, c) => Call(Som(gpm, c, somDn), "CreateGPOLink", -1, Gpo(gpm, c, g)));
+        }
+
+        public override void Unlink(string somDn, string gpoGuid)
+        {
+            Sta((gpm, c) => Call(FindLink(Som(gpm, c, somDn), gpoGuid), "Delete"));
+        }
+
+        public override void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced)
+        {
+            Sta((gpm, c) =>
+            {
+                object l = FindLink(Som(gpm, c, somDn), gpoGuid);
+                if ((bool)Prop(l, "Enabled") != enabled) Set(l, "Enabled", enabled);
+                if ((bool)Prop(l, "Enforced") != enforced) Set(l, "Enforced", enforced);
+            });
+        }
+
+        // GPMC kennt kein Verschieben: neue Verknüpfung an der Zielposition anlegen, alte löschen, Optionen übernehmen.
+        public override void MoveLink(string somDn, string gpoGuid, int newOrder)
+        {
+            Sta((gpm, c) =>
+            {
+                object som = Som(gpm, c, somDn);
+                object old = FindLink(som, gpoGuid);
+                bool en = (bool)Prop(old, "Enabled"), enf = (bool)Prop(old, "Enforced");
+                int cur = (int)Prop(old, "SOMLinkOrder");
+                if (cur == newOrder) return;
+                object gpo = Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetGPO", gpoGuid);
+                Call(old, "Delete");
+                object neu = Call(som, "CreateGPOLink", newOrder, gpo);
+                if (!en) Set(neu, "Enabled", false);
+                if (enf) Set(neu, "Enforced", true);
+            });
+        }
+
+        public override void BlockInheritance(string somDn, bool block)
+        {
+            Sta((gpm, c) => Set(Som(gpm, c, somDn), "GPOInheritanceBlocked", block));
+        }
+
+        public override GpoInfo Create(DomainInfo d, string name)
+        {
+            string guid = Sta((gpm, c) =>
+            {
+                object gpo = Call(Domain(gpm, c, d.Dns), "CreateGPO");
+                Set(gpo, "DisplayName", name);
+                return (string)Prop(gpo, "ID");
+            });
+            dir.ClearCache();
+            return dir.GetGpo("CN=" + guid + ",CN=Policies,CN=System," + d.Nc);
+        }
+
+        public override void Rename(GpoInfo g, string name) { Sta((gpm, c) => Set(Gpo(gpm, c, g), "DisplayName", name)); }
+
+        public override void SetStatus(GpoInfo g, int flags)
+        {
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                Call(gpo, "SetUserEnabled", (flags & 1) == 0);
+                Call(gpo, "SetComputerEnabled", (flags & 2) == 0);
+            });
+        }
+
+        public override void SetComment(GpoInfo g, string comment) { Sta((gpm, c) => Set(Gpo(gpm, c, g), "Description", comment ?? "")); }
+
+        public override void Delete(GpoInfo g) { Sta((gpm, c) => Call(Gpo(gpm, c, g), "Delete")); }
+
+        public override GpoInfo Copy(GpoInfo g, string newName)
+        {
+            string guid = Sta((gpm, c) =>
+            {
+                object dom = Domain(gpm, c, g.DomainDns);
+                object res = Call(Gpo(gpm, c, g), "CopyTo", 0, dom, newName, Missing.Value, Missing.Value);
+                return (string)Prop(Prop(res, "Result"), "ID");
+            });
+            dir.ClearCache();
+            DomainInfo d = dir.DomainOf(g.Dn);
+            return dir.GetGpo("CN=" + guid + ",CN=Policies,CN=System," + d.Nc);
+        }
+
+        public override void SetWmiFilter(GpoInfo g, WmiFilterInfo f)
+        {
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                if (f == null) { Call(gpo, "SetWMIFilter", new DispatchWrapper(null)); return; }
+                object filter = Call(Domain(gpm, c, g.DomainDns), "GetWMIFilter", "MSFT_SomFilter.Domain=\"" + g.DomainDns + "\",ID=\"" + f.Id + "\"");
+                Call(gpo, "SetWMIFilter", filter);
+            });
+        }
+
+        public override void AddSecurityFilter(GpoInfo g, string trustee)
+        {
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                object si = Call(gpo, "GetSecurityInfo");
+                Call(si, "Add", Call(gpm, "CreatePermission", trustee, Prop(c, "PermGPOApply"), false));
+                Call(gpo, "SetSecurityInfo", si);
+            });
+        }
+
+        public override void RemoveSecurityFilter(GpoInfo g, string trustee)
+        {
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                object si = Call(gpo, "GetSecurityInfo");
+                int apply = (int)Prop(c, "PermGPOApply");
+                int n = (int)Prop(si, "Count");
+                object hit = null;
+                for (int i = 1; i <= n && hit == null; i++)
+                {
+                    object p = Prop(si, "Item", i);
+                    object t = Prop(p, "Trustee");
+                    if ((int)Prop(p, "Permission") == apply && Same(trustee, (string)Prop(t, "TrusteeDomain"), (string)Prop(t, "TrusteeName"))) hit = p;
+                }
+                if (hit == null) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Sicherheitsfilterung.");
+                Call(si, "Remove", hit);
+                if (IsAuthenticatedUsers(trustee)) Call(si, "Add", Call(gpm, "CreatePermission", "S-1-5-11", Prop(c, "PermGPORead"), false));
+                Call(gpo, "SetSecurityInfo", si);
+            });
+        }
+
+        static bool Same(string trustee, string domain, string name)
+        {
+            string full = string.IsNullOrEmpty(domain) ? name : domain + "\\" + name;
+            return string.Equals(trustee, full, StringComparison.OrdinalIgnoreCase) || string.Equals(trustee, name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        protected override BackupInfo DoBackup(GpoInfo g, string reason)
+        {
+            string folder = Path.Combine(BackupRoot, g.DomainDns);
+            Directory.CreateDirectory(folder);
+            string id = Sta((gpm, c) => (string)Prop(Prop(Call(Gpo(gpm, c, g), "Backup", folder, reason), "Result"), "ID"));
+            return new BackupInfo { Id = id, Folder = folder };
+        }
+
+        protected override void DoRestore(BackupInfo b)
+        {
+            Sta((gpm, c) =>
+            {
+                object backup = Call(Call(gpm, "GetBackupDir", b.Folder), "GetBackup", b.Id);
+                Call(Domain(gpm, c, b.Domain), "RestoreGPO", backup, 0, Missing.Value, Missing.Value);
+            });
+        }
+
+        static object Call(object o, string name, params object[] args)
+        {
+            return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
+        }
+
+        static object Prop(object o, string name, params object[] args)
+        {
+            return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, args);
+        }
+
+        static void Set(object o, string name, object value)
+        {
+            o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, new[] { value });
+        }
+    }
+}

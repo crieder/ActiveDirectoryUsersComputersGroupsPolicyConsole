@@ -128,6 +128,67 @@ namespace Adugpc
             Eq(0, FilterStore.For("corp.test").Count, "beschädigte Datei wird ignoriert");
             System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(tmp), true);
 
+            // gPLink bauen und Verknüpfung verschieben (reine Logik)
+            string raw = d.Get(dom).Attr("gPLink");
+            Eq(raw.ToLowerInvariant(), GpoWriter.BuildGpLink(DirectoryBase.Links(d.Get(dom))).ToLowerInvariant(), "gPLink unverändert neu gebaut");
+            var mv = GpoWriter.Move(DirectoryBase.Links(d.Get(dom)), dl[1].Guid, 1);
+            Check(mv[0].Guid == dl[1].Guid && mv[0].Order == 1 && mv[0].Enforced && mv[1].Order == 2, "Verschieben nach oben behält Erzwungen");
+
+            // Schreiben in der Testdomäne (eigene Instanz)
+            GpoWriter.DataFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-" + Guid.NewGuid().ToString("N"));
+            MockDirectory m = MockDirectory.FromResource();
+            GpoWriter w = m.Writer;
+            DomainInfo md = m.Domains()[0];
+            string vertrieb = "OU=Vertrieb,OU=Firma," + dom;
+            Func<string, string> linkNames = som => string.Join("|", DirectoryBase.Links(m.Get(som)).Select(l => l.Order + " " + m.GetGpo(l.GpoDn).Name + (l.Enabled ? "" : " (aus)") + (l.Enforced ? " (erz)" : "")));
+            Eq("1 Vertrieb-Laufwerke|2 Drucker-Test (aus)", linkNames(vertrieb), "Ausgang Vertrieb");
+            GpoInfo neu = w.Create(md, "Test-GPO");
+            Check(m.Gpos(md).Any(g => g.Name == "Test-GPO" && g.Status == "Aktiviert"), "GPO erstellt");
+            w.Link(vertrieb, neu);
+            Eq("1 Vertrieb-Laufwerke|2 Drucker-Test (aus)|3 Test-GPO", linkNames(vertrieb), "neue Verknüpfung am Ende");
+            w.MoveLink(vertrieb, neu.Guid, 1);
+            Eq("1 Test-GPO|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "Verknüpfung nach oben");
+            w.SetLink(vertrieb, neu.Guid, false, true);
+            Eq("1 Test-GPO (aus) (erz)|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "deaktiviert und erzwungen");
+            Eq("Sicherheits-Basis|Vertrieb-Laufwerke|Default Domain Policy", string.Join("|", m.Inheritance("OU=Innendienst," + vertrieb).Select(i => i.Gpo.Name)), "deaktivierte Verknüpfung wirkt nicht");
+            w.BlockInheritance(vertrieb, true);
+            Check(DirectoryBase.BlocksInheritance(m.Get(vertrieb)), "Vererbung deaktiviert");
+            w.BlockInheritance(vertrieb, false);
+            w.Rename(m.GetGpo(neu.Dn), "Test-GPO 2");
+            w.SetStatus(m.GetGpo(neu.Dn), 2);
+            w.SetComment(m.GetGpo(neu.Dn), "Kommentar 1");
+            GpoInfo t2 = m.GetGpo(neu.Dn);
+            Check(t2.Name == "Test-GPO 2" && t2.Status == "Computerkonfigurationseinstellungen deaktiviert" && m.GpoComment(t2) == "Kommentar 1", "umbenannt, Status, Kommentar");
+            w.SetWmiFilter(t2, m.WmiFilters(md).First(f => f.Name == "Windows 11"));
+            Eq("Windows 11", m.WmiName(m.GetGpo(neu.Dn)), "WMI-Filter gesetzt");
+            w.AddSecurityFilter(m.GetGpo(neu.Dn), "CORP\\GG-Test");
+            w.RemoveSecurityFilter(m.GetGpo(neu.Dn), "NT-AUTORITÄT\\Authentifizierte Benutzer");
+            Eq("CORP\\GG-Test", string.Join(",", m.SecurityFilter(m.GetGpo(neu.Dn))), "Sicherheitsfilter geändert");
+            Check(m.Acl(neu.Dn).Aces.Any(a => a.Trustee == "NT-AUTORITÄT\\Authentifizierte Benutzer" && a.Rights == "Lesen"), "Authentifizierte Benutzer behalten Lesen");
+            Check(m.Acl(d.GetGpo(vl.Dn).Dn).Aces.Count > 0 && d.SecurityFilter(vl).Count == 1, "Standard-ACL anderer GPOs unberührt");
+            BackupInfo bk = w.Backup(m.GetGpo(neu.Dn), "Test");
+            GpoInfo kopie = w.Copy(m.GetGpo(neu.Dn), "Kopie");
+            Check(kopie.Status == t2.Status && m.WmiName(kopie) == "Windows 11" && m.FindGpLinks(kopie.Guid).Count == 0, "Kopie mit Einstellungen, ohne Verknüpfung");
+            w.Delete(m.GetGpo(neu.Dn));
+            Check(m.Get(neu.Dn) == null, "GPO gelöscht");
+            Eq("1 Vertrieb-Laufwerke|2 Drucker-Test (aus)", linkNames(vertrieb), "Verknüpfung mit gelöscht");
+            Eq(1, w.Backups().Count, "Sicherung im Speicher");
+            Check(!System.IO.File.Exists(System.IO.Path.Combine(GpoWriter.DataFolder, "Sicherungen.json")), "Testdomäne schreibt keine Sicherungsliste");
+            w.Restore(bk);
+            GpoInfo back2 = m.GetGpo(neu.Dn);
+            Check(!back2.Missing && back2.Name == "Test-GPO 2" && m.WmiName(back2) == "Windows 11" && m.SecurityFilter(back2).Contains("CORP\\GG-Test"), "aus Sicherung wiederhergestellt");
+            w.Unlink(vertrieb, d.GetGpo(links[1].GpoDn).Guid);
+            Eq("1 Vertrieb-Laufwerke", linkNames(vertrieb), "Verknüpfung gelöscht");
+            bool threw = false;
+            try { w.Link(vertrieb, m.Gpos(md).First(g => g.Name == "Vertrieb-Laufwerke")); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "doppelte Verknüpfung abgelehnt");
+            GpoWriter.Log("Test", "Aktion\tmit Tab", "OK");
+            string[] log = System.IO.File.ReadAllLines(GpoWriter.LogFile);
+            Check(log.Length == 1 && log[0].Split('\t').Length == 5 && log[0].Split('\t')[1].Length > 0, "Protokollzeile mit Zeit, Benutzer, Ziel, Aktion, Ergebnis");
+            Check(GpoWriter.IsAccessDenied(new System.Runtime.InteropServices.COMException("x", unchecked((int)0x80070005))), "Zugriff verweigert erkannt");
+            Check(!GpoWriter.IsAccessDenied(new InvalidOperationException("x")), "anderer Fehler ist keine Rechtefrage");
+            System.IO.Directory.Delete(GpoWriter.DataFolder, true);
+
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;
         }

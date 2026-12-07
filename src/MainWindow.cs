@@ -1,4 +1,4 @@
-// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+﻿// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
 // Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
 using System;
 using System.Collections.Generic;
@@ -20,6 +20,7 @@ namespace Adugpc
     {
         public NodeKind Kind;
         public string Title, Dn, Glyph, Suffix;
+        public string Som;  // bei Verknüpfungen: Domäne, OU oder Standort, an dem das GPO verknüpft ist
         public bool Logo;   // Stammknoten „ADUGPC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
@@ -39,7 +40,7 @@ namespace Adugpc
         public static int Pending;               // laufende Ladevorgänge (für Schnappschüsse)
     }
 
-    public class MainWindow : Window
+    public partial class MainWindow : Window
     {
         readonly DirectoryBase dir;
         readonly TreeView tree = new TreeView { BorderThickness = new Thickness(0) };
@@ -121,7 +122,7 @@ namespace Adugpc
             bar.Items.Add(new StatusBarItem { Content = status });
             bar.Items.Add(new Separator());
             bar.Items.Add(new StatusBarItem { Content = count });
-            status.Text = dir.SourceLabel + " · nur lesen";
+            status.Text = dir.SourceLabel;
 
             var dock = new DockPanel();
             DockPanel.SetDock(menu, Dock.Top);
@@ -217,6 +218,7 @@ namespace Adugpc
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
             if (n.Dn != null) cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
+            AttachWriteMenu(cm, () => n);
             return cm;
         }
 
@@ -295,7 +297,7 @@ namespace Adugpc
                 GpoInfo g = dir.GetGpo(l.GpoDn);
                 yield return new Node
                 {
-                    Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Domain = d ?? dir.DomainOf(l.GpoDn),
+                    Kind = NodeKind.GpoLink, Title = g.Name, Dn = l.GpoDn, Domain = d ?? dir.DomainOf(l.GpoDn), Som = o.Dn,
                     Glyph = Glyphs.Link, Brush = l.Enabled ? Glyphs.Blue : Glyphs.Grey, Suffix = l.Enforced ? Glyphs.Lock : null
                 };
             }
@@ -469,13 +471,14 @@ namespace Adugpc
 
         public void WireNodeList(ListView lv)
         {
-            Lists.WireOpen(lv, shift =>
+            ContextMenu cm = Lists.WireOpen(lv, shift =>
             {
                 var r = lv.SelectedItem as Row;
                 if (r == null || r.Node == null) return;
                 if (shift) OpenWindow(r.Node, null);
                 else SelectChild(x => x.Same(r.Node));
             });
+            AttachWriteMenu(cm, () => { var r = lv.SelectedItem as Row; return r == null ? null : r.Node; });
         }
 
         // ---------- gespeicherte Filteransichten (Gruppenrichtlinienobjekte) ----------
@@ -859,7 +862,7 @@ namespace Adugpc
             foreach (string line in new[]
             {
                 "Active Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster.",
-                "Diese Version liest nur und ändert nichts im Active Directory.",
+                "Jede Änderung im Active Directory wird vorher bestätigt, GPOs werden vorher gesichert, und alles wird protokolliert (" + GpoWriter.LogFile + ").",
                 "Umschalt+Klick oder Umschalt+Eingabe öffnet ein neues Fenster ab der gewählten Stelle.",
                 "Software.Solutions.ForYou.at",
                 dir.SourceLabel
