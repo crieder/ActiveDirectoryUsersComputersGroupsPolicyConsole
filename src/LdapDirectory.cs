@@ -1,4 +1,4 @@
-// ADUGPC - Zugriff auf Active Directory über LDAP/ADSI (nur lesend, ohne RSAT).
+// ADUGPC - Zugriff auf Active Directory über LDAP/ADSI (ohne RSAT); Schreiben über AdWriter.
 // Angemeldet wird mit dem aktuellen Windows-Konto; ADUGPC fragt und speichert keine Kennwörter.
 using System;
 using System.Collections.Generic;
@@ -29,17 +29,14 @@ namespace Adugpc
             "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName", "pwdLastSet"
         };
 
-        static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "lastLogonTimestamp", "lastLogon", "lastLogoff", "pwdLastSet", "accountExpires", "badPasswordTime", "lockoutTime"
-        };
-
         readonly string server;
         GpoWriter writer;
 
         public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server, Entry)); } }
         AdWriter adWriter;
-        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry)); } }
+        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry, dn => server ?? (DomainOf(dn) ?? new DomainInfo()).Dns)); } }
+        string schemaNc;
+        Dictionary<string, AttrDef> schema;
 
         public override List<AdObject> Containers(string domainNc)
         {
@@ -55,6 +52,7 @@ namespace Adugpc
             {
                 configNc = (string)root.Properties["configurationNamingContext"].Value;
                 rootNc = (string)root.Properties["rootDomainNamingContext"].Value;
+                schemaNc = (string)root.Properties["schemaNamingContext"].Value;
                 string host = (string)root.Properties["dnsHostName"].Value;
                 label = "Verbunden mit " + (host ?? this.server ?? "Active Directory");
             }
@@ -79,35 +77,12 @@ namespace Adugpc
             {
                 if (prop == "adspath") continue;
                 var vals = new List<string>();
-                foreach (object v in r.Properties[prop]) vals.Add(Format(prop, v));
+                foreach (object v in r.Properties[prop]) vals.Add(AttrFormat.Display(prop, v));
                 o.Attrs[prop] = vals;
             }
             o.Dn = o.Attr("distinguishedName") ?? Regex.Replace(r.Path, "^LDAP://([^/]+/)?", "");
             o.Complete();
             return o;
-        }
-
-        static string Format(string prop, object v)
-        {
-            if (v == null) return "";
-            var bytes = v as byte[];
-            if (bytes != null)
-            {
-                if (bytes.Length == 16 && prop.EndsWith("guid", StringComparison.OrdinalIgnoreCase)) return new Guid(bytes).ToString("B").ToUpperInvariant();
-                if (prop.IndexOf("sid", StringComparison.OrdinalIgnoreCase) >= 0)
-                    try { return new SecurityIdentifier(bytes, 0).Value; } catch (ArgumentException) { }
-                string hex = BitConverter.ToString(bytes, 0, Math.Min(bytes.Length, 64)).Replace("-", " ");
-                return bytes.Length > 64 ? hex + " … (" + bytes.Length + " Byte)" : hex;
-            }
-            if (v is DateTime) return ((DateTime)v).ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
-            if (v is long && FileTimeAttrs.Contains(prop))
-            {
-                long ft = (long)v;
-                if (ft <= 0 || ft == long.MaxValue) return "Nie";
-                try { return DateTime.FromFileTime(ft).ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture); }
-                catch (ArgumentOutOfRangeException) { return ft.ToString(CultureInfo.InvariantCulture); }
-            }
-            return System.Convert.ToString(v, CultureInfo.InvariantCulture);
         }
 
         public override List<AdObject> Children(string dn)
@@ -256,6 +231,46 @@ namespace Adugpc
             string t = Escape(text);
             string filter = "(|(name=*" + t + "*)(displayName=*" + t + "*)(sAMAccountName=*" + t + "*))";
             return FindAll(baseDn, filter, SearchScope.Subtree, 2000).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
+        }
+
+        public override List<AdObject> Query(string baseDn, string filter, bool subtree)
+        {
+            return FindAll(baseDn, filter, subtree ? SearchScope.Subtree : SearchScope.OneLevel, 5000);
+        }
+
+        // Alle Attribute des Schemas, einmal je Sitzung gelesen (rund 1500 Einträge).
+        public override Dictionary<string, AttrDef> Schema()
+        {
+            if (schema != null) return schema;
+            var d = new Dictionary<string, AttrDef>(StringComparer.OrdinalIgnoreCase);
+            using (DirectorySearcher s = Searcher(schemaNc, "(objectClass=attributeSchema)", SearchScope.OneLevel, new[] { "lDAPDisplayName", "attributeSyntax", "isSingleValued", "systemOnly" }))
+            using (s.SearchRoot)
+            using (SearchResultCollection rs = s.FindAll())
+                foreach (SearchResult r in rs)
+                {
+                    Func<string, object> p = n => r.Properties[n].Count > 0 ? r.Properties[n][0] : null;
+                    string name = p("lDAPDisplayName") as string;
+                    if (name == null) continue;
+                    d[name] = new AttrDef { Name = name, Syntax = p("attributeSyntax") as string, Single = true.Equals(p("isSingleValued")), SystemOnly = true.Equals(p("systemOnly")) };
+                }
+            return schema = d;
+        }
+
+        // allowedAttributes / allowedAttributesEffective sind berechnete Attribute; sie kommen nur, wenn man sie ausdrücklich anfordert.
+        public override List<string> AllowedAttributes(string dn, out HashSet<string> writable)
+        {
+            writable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var all = new List<string>();
+            using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.Base, new[] { "allowedAttributes", "allowedAttributesEffective" }))
+            using (s.SearchRoot)
+            {
+                SearchResult r = s.FindOne();
+                if (r == null) return all;
+                foreach (object v in r.Properties["allowedAttributes"]) all.Add((string)v);
+                foreach (object v in r.Properties["allowedAttributesEffective"]) writable.Add((string)v);
+            }
+            all.Sort(StringComparer.OrdinalIgnoreCase);
+            return all;
         }
 
         // Zentraler Speicher (SYSVOL\…\Policies\PolicyDefinitions), sonst die Vorlagen dieses PCs.

@@ -19,6 +19,138 @@ namespace Adugpc
             Check(Equals(expected, actual), what + " – erwartet „" + expected + "“, erhalten „" + actual + "“");
         }
 
+        static bool Throws<TEx>(Action a) where TEx : Exception
+        {
+            try { a(); return false; } catch (TEx) { return true; }
+        }
+
+        // Kontodetails, Computerkonten, Attribut-Editor, gespeicherte Abfragen
+        static void PhaseOne(string dom)
+        {
+            var m = MockDirectory.FromResource();
+            AdWriter aw = m.AdWriter;
+            AdObject admin = m.Search(dom, "Administrator").First(o => o.Name == "Administrator");
+
+            // LDAP-Filter
+            Check(LdapFilter.Parse("(&(objectCategory=person)(objectClass=user)(sAMAccountName=Admin*))").Match(admin), "Filter: Person, Name beginnt mit");
+            Check(!LdapFilter.Parse("(!(objectClass=user))").Match(admin), "Filter: Nicht");
+            Check(LdapFilter.Parse("objectClass=*").Match(admin), "Filter ohne äußere Klammern");
+            Check(LdapFilter.Parse("(userAccountControl:1.2.840.113556.1.4.803:=512)").Match(admin), "Filter: Bit-UND");
+            Check(LdapFilter.Parse("(name=Admin\\2a)").Match(new AdObject { Attrs = { { "name", new List<string> { "Admin*" } } } }), "Filter: \\2a ist ein Stern");
+            Check(Throws<FormatException>(() => LdapFilter.Parse("(&(a=1)")), "Filter: fehlende Klammer erkannt");
+            Check(Throws<FormatException>(() => LdapFilter.Parse("(a=1)(b=2)")), "Filter: Text nach dem Ende erkannt");
+            Check(Throws<FormatException>(() => LdapFilter.Parse("(=x)")), "Filter: fehlendes Attribut erkannt");
+            Check(Throws<FormatException>(() => LdapFilter.Parse("(a=\\4)")), "Filter: kaputte Maskierung erkannt");
+            var old = new AdObject { Attrs = { { "lastLogonTimestamp", new List<string> { "01.01.2020 10:00:00" } } } };
+            Check(LdapFilter.Parse(QueryStore.Expand("(lastLogonTimestamp<={TAGE:90})", DateTime.Now)).Match(old), "Filter: Datum älter als 90 Tage");
+            Check(!LdapFilter.Parse(QueryStore.Expand("(lastLogonTimestamp<={TAGE:90})", new DateTime(2020, 1, 2))).Match(old), "Filter: Datum nicht älter");
+            Eq("(name=a\\2ab*)", QueryStore.Fill("(name={0}*)", "a*b"), "Vorlage maskiert Sonderzeichen");
+
+            // Abfragen in der Testdomäne
+            List<AdObject> users = m.Query(dom, QueryStore.Templates[0][1].Replace("{0}", ""), true);
+            Check(users.Count > 3 && users.All(o => o.Class == "user" || o.Class == "inetOrgPerson"), "Abfrage: alle Benutzer (" + users.Count + ")");
+            Check(m.Query(dom, "(objectCategory=computer)", true).Any(o => o.Name == "DC01"), "Abfrage: Computer");
+            Check(m.Query(dom, "(objectClass=*)", false).All(o => Ad.SameDn(Ad.Parent(o.Dn), dom)), "Abfrage: nur eine Ebene");
+
+            // Abfragen speichern, exportieren, importieren
+            string keep = QueryStore.FilePath;
+            QueryStore.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-abfragen-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                QueryStore.Put(new SavedQuery { Name = "Deaktiviert", BaseDn = dom, Filter = QueryStore.Templates[1][1], Subtree = true });
+                QueryStore.Put(new SavedQuery { Name = "Alt", BaseDn = dom, Filter = "(lastLogonTimestamp<={TAGE:90})", Subtree = true });
+                List<SavedQuery> all = QueryStore.All();
+                Eq(2, all.Count, "zwei Abfragen gespeichert");
+                SavedQuery first = all[0];
+                first.Name = "Deaktivierte Konten";
+                QueryStore.Put(first);
+                Eq("Deaktivierte Konten", QueryStore.All()[0].Name, "Abfrage geändert (gleiche Id)");
+                string json = QueryStore.Serialize(QueryStore.All());
+                Eq(2, QueryStore.Import(json), "Import zählt");
+                Eq(4, QueryStore.All().Select(q => q.Id).Distinct().Count(), "Import mit neuen Ids");
+                Check(Throws<FormatException>(() => QueryStore.Import("[{\"Name\":\"x\",\"Filter\":\"(a=1\",\"BaseDn\":\"" + dom + "\"}]")), "Import mit kaputtem Filter abgelehnt");
+                Eq(4, QueryStore.All().Count, "nach abgelehntem Import unverändert");
+                QueryStore.Remove(first.Id);
+                Eq(3, QueryStore.All().Count, "Abfrage gelöscht");
+            }
+            finally
+            {
+                try { System.IO.File.Delete(QueryStore.FilePath); } catch (System.IO.IOException) { }
+                QueryStore.FilePath = keep;
+            }
+
+            // Werte umwandeln (Attribut-Editor)
+            Func<string, string, AttrDef> def = (n, s) => new AttrDef { Name = n, Syntax = s, Single = true };
+            Eq("TRUE", AttrFormat.ToWire(def("x", "2.5.5.8"), "wahr"), "Boolesch");
+            Eq("42", AttrFormat.ToWire(def("x", "2.5.5.9"), " 42 "), "Ganzzahl");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(def("x", "2.5.5.9"), "4x")), "Ganzzahl falsch erkannt");
+            Eq("0", AttrFormat.ToWire(def("accountExpires", "2.5.5.16"), "Nie"), "Nie → 0");
+            string ft = (string)AttrFormat.ToWire(def("accountExpires", "2.5.5.16"), "31.12.2026 00:00:00");
+            Eq("31.12.2026 00:00:00", AttrFormat.FromWire("accountExpires", ft), "FILETIME hin und zurück");
+            Eq(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Local).ToUniversalTime().ToString("yyyyMMddHHmmss.0Z"), AttrFormat.ToWire(def("x", "2.5.5.11"), "01.01.2027 00:00:00"), "Zeitpunkt in UTC");
+            Eq("01.01.2027 00:00:00", AttrFormat.FromWire("x", AttrFormat.ToWire(def("x", "2.5.5.11"), "01.01.2027 00:00:00")), "Zeitpunkt hin und zurück");
+            Check(((byte[])AttrFormat.ToWire(def("x", "2.5.5.10"), "0a 1B-ff")).SequenceEqual(new byte[] { 0x0A, 0x1B, 0xFF }), "Hex-Bytes");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(def("x", "2.5.5.10"), "0a 1")), "Hex ungerade erkannt");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(def("x", "2.5.5.17"), "S-1-5")), "SID nicht bearbeitbar");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(def("x", "2.5.5.1"), "keinDN")), "DN geprüft");
+
+            // Anmeldezeiten: Montag 8–9 Uhr Ortszeit bei UTC+1 = Montag 7–8 Uhr UTC = Bit 24+7 ab Sonntag 0 Uhr UTC
+            var grid = new bool[168];
+            grid[8] = true;
+            byte[] lh = AttrFormat.GridToLogonHours(grid, 1);
+            Check(lh.Length == 21 && lh[31 / 8] == (1 << (31 % 8)) && lh.Count(b => b != 0) == 1, "Anmeldezeiten: Ortszeit → UTC-Bit");
+            Check(AttrFormat.LogonHoursToGrid(lh, 1).SequenceEqual(grid), "Anmeldezeiten hin und zurück");
+            Check(AttrFormat.LogonHoursToGrid(null, 1).All(x => x), "Anmeldezeiten fehlen = immer");
+            grid = new bool[168]; grid[167] = true;   // Sonntag 23–24 Uhr Ortszeit
+            Check(AttrFormat.LogonHoursToGrid(AttrFormat.GridToLogonHours(grid, 1), 1).SequenceEqual(grid), "Anmeldezeiten über die Wochengrenze");
+
+            // Ablaufdatum wie ADUC: „Ende von 31.12.2026“ = 01.01.2027 00:00
+            Eq(new DateTime(2026, 12, 31), AttrFormat.ExpiryDay(AttrFormat.FromWire("accountExpires", AttrFormat.ExpiryWire(new DateTime(2026, 12, 31)))), "Ablaufdatum hin und zurück");
+            Eq(null, AttrFormat.ExpiryDay("Nie"), "Ablauf nie");
+
+            // Kontodetails schreiben
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>>
+            {
+                { "telephoneNumber", new List<object> { "+43 463 123" } }, { "l", new List<object> { "Klagenfurt" } }, { "description", new List<object>() },
+                { "accountExpires", new List<object> { AttrFormat.ExpiryWire(new DateTime(2026, 12, 31)) } }, { "logonHours", new List<object> { lh } },
+                { "userWorkstations", new List<object> { "PC1,PC2" } }
+            });
+            AdObject a2 = m.Get(admin.Dn);
+            Check(a2.Attr("telephoneNumber") == "+43 463 123" && a2.Attr("l") == "Klagenfurt" && a2.Attr("description") == null, "Attribute gesetzt und geleert");
+            Eq(new DateTime(2026, 12, 31), AttrFormat.ExpiryDay(a2.Attr("accountExpires")), "Ablaufdatum gespeichert");
+            Check(AttrFormat.ParseHex(a2.Attr("logonHours")).SequenceEqual(lh), "Anmeldezeiten gespeichert");
+            Check(Throws<InvalidOperationException>(() => aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "objectSid", new List<object> { "x" } } })), "System-Attribut abgelehnt");
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "pwdLastSet", new List<object> { "0" } } });
+            Check(MainWindow.NoPassword(m.Get(admin.Dn)), "Kennwort bei nächster Anmeldung ändern");
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "pwdLastSet", new List<object> { "-1" } } });
+            Check(!MainWindow.NoPassword(m.Get(admin.Dn)), "pwdLastSet -1 = jetzt");
+            Check(!aw.CannotChangePassword(admin.Dn), "Kennwort änderbar");
+            aw.SetCannotChangePassword(admin.Dn, true);
+            Check(aw.CannotChangePassword(admin.Dn), "Kennwort nicht änderbar gesetzt");
+
+            // Schema und schreibbare Attribute
+            HashSet<string> writable;
+            List<string> allowed = m.AllowedAttributes(admin.Dn, out writable);
+            Check(allowed.Contains("telephoneNumber") && writable.Contains("telephoneNumber") && !writable.Contains("objectSid"), "Attribut-Editor: schreibbar / nicht schreibbar");
+            Check(m.Schema()["accountExpires"].Editable && !m.Schema()["objectSid"].Editable, "Attribut-Editor: Syntax bearbeitbar");
+
+            // Computerkonto mit Vorab-Bereitstellung
+            Check(AdWriter.CheckComputerName("PC-01") == null, "Computername gültig");
+            Check(AdWriter.CheckComputerName("PC_01") != null && AdWriter.CheckComputerName("1234") != null && AdWriter.CheckComputerName("ABCDEFGHIJKLMNOP") != null, "Computername ungültig erkannt");
+            Eq("PC-01$", AdWriter.ComputerSam(" pc-01 "), "Prä-Windows-2000-Name");
+            byte[] mac = AdWriter.NetbootBytes("00-11-22-AA-bb-CC");
+            Check(mac.Length == 16 && mac.Take(10).All(b => b == 0) && mac.Skip(10).SequenceEqual(new byte[] { 0x00, 0x11, 0x22, 0xAA, 0xBB, 0xCC }), "netbootGUID aus MAC");
+            Guid g = Guid.NewGuid();
+            Check(AdWriter.NetbootBytes(g.ToString("B")).SequenceEqual(g.ToByteArray()), "netbootGUID aus GUID");
+            Check(Throws<FormatException>(() => AdWriter.NetbootBytes("123")), "netbootGUID ungültig erkannt");
+            string pc = aw.CreateComputer("CN=Computers," + dom, "PC-NEU01", "PC-NEU01$", "S-1-5-21-1-2-3-1105", false, "00:11:22:33:44:55");
+            AdObject c = m.Get(pc);
+            Check(c != null && c.Class == "computer" && c.Attr("sAMAccountName") == "PC-NEU01$" && c.Attr("userAccountControl") == "4128", "Computer angelegt (4128 wie ADUC)");
+            Check((c.Attr("netbootGUID") ?? "").EndsWith("00 11 22 33 44 55"), "Computer vorab bereitgestellt");
+            Check(m.Acl(pc).Aces.Any(x => x.Trustee == "S-1-5-21-1-2-3-1105"), "Beitrittsrecht eingetragen");
+            Check(m.Query(dom, "(&(objectCategory=computer)(name=PC-NEU*))", true).Count == 1, "neuer Computer per Abfrage gefunden");
+        }
+
         public static int Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -332,6 +464,8 @@ namespace Adugpc
             Glyphs.SetDark(false);
             Eq("#FFC4912B", Glyphs.Gold.Color.ToString(), "Symbolfarbe hell");
             Eq("<p>x</p>", Theme.Html("<p>x</p>"), "HTML im hellen Design unverändert");
+
+            PhaseOne(dom);
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;

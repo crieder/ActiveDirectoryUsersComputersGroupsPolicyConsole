@@ -1,9 +1,10 @@
-// ADUGPC - Schreiben wie in „Active Directory-Benutzer und -Computer“: OUs, Benutzer, Gruppen anlegen,
-// umbenennen, verschieben, löschen, aktivieren/deaktivieren, Beschreibung, Gruppenmitglieder, Kennwort.
+// ADUGPC - Schreiben wie in „Active Directory-Benutzer und -Computer“: OUs, Benutzer, Gruppen, Computer anlegen,
+// umbenennen, verschieben, löschen, aktivieren/deaktivieren, Beschreibung, Gruppenmitglieder, Kennwort, Attribute.
 using System;
 using System.Collections.Generic;
 using System.DirectoryServices;
 using System.Linq;
+using P = System.DirectoryServices.Protocols;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -27,8 +28,40 @@ namespace Adugpc
         public abstract void ResetPassword(string dn, string password, bool mustChange, bool unlock);
         public abstract bool IsProtected(string dn);
         public abstract void SetProtected(string dn, bool on);
+        // Attribute ersetzen (Werte als LDAP-Zeichenfolge oder byte[]); eine leere Liste leert das Attribut. Alles in einem Schritt.
+        public abstract void Modify(string dn, IDictionary<string, List<object>> changes);
+        // Computerkonto wie in ADUC; joinSid darf es in die Domäne aufnehmen, netboot = GUID/UUID oder MAC für die Vorab-Bereitstellung (WDS).
+        public abstract string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot);
+        // „Benutzer kann Kennwort nicht ändern“: Verweigern-Einträge für Jeder und SELBST (wie ADUC).
+        public abstract bool CannotChangePassword(string dn);
+        public abstract void SetCannotChangePassword(string dn, bool on);
 
-        public const int UacDisabled = 2, UacNormal = 0x200;
+        public const int UacDisabled = 2, UacNormal = 0x200, UacWorkstation = 0x1000, UacPasswdNotReqd = 0x20;
+        public static readonly Guid ChangePasswordRight = new Guid("ab721a53-1e2f-11d0-9819-00aa0040529b");
+
+        // Computername: höchstens 15 Zeichen, keine Sonderzeichen außer Bindestrich; Prä-Windows-2000-Name in Großbuchstaben mit $.
+        public static string ComputerSam(string name) { return name.Trim().ToUpperInvariant() + "$"; }
+
+        public static string CheckComputerName(string name)
+        {
+            string n = (name ?? "").Trim();
+            if (n.Length == 0) return "Bitte einen Computernamen eingeben.";
+            if (n.Length > 15) return "Der Computername darf höchstens 15 Zeichen lang sein.";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Za-z0-9][A-Za-z0-9\-]*$")) return "Erlaubt sind Buchstaben, Ziffern und Bindestriche (nicht am Anfang).";
+            if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d+$")) return "Der Computername darf nicht nur aus Ziffern bestehen.";
+            return null;
+        }
+
+        // netbootGUID: GUID/UUID aus dem BIOS oder MAC-Adresse (dann 00000000-0000-0000-0000-<MAC>, wie WDS).
+        public static byte[] NetbootBytes(string text)
+        {
+            string t = (text ?? "").Trim();
+            Guid g;
+            if (Guid.TryParse(t, out g)) return g.ToByteArray();
+            string mac = System.Text.RegularExpressions.Regex.Replace(t, "[-: .]", "");
+            if (System.Text.RegularExpressions.Regex.IsMatch(mac, "^[0-9A-Fa-f]{12}$")) return new Guid("00000000-0000-0000-0000-" + mac).ToByteArray();
+            throw new FormatException("Bitte eine GUID/UUID (z. B. {01234567-89AB-CDEF-0123-456789ABCDEF}) oder eine MAC-Adresse (z. B. 00-11-22-33-44-55) eingeben.");
+        }
 
         // Geschützte Objekte lassen sich nicht verschieben (wie ADUC; AD sperrt es zusätzlich selbst). Umbenennen bleibt erlaubt.
         protected void NotProtected(string dn, string what)
@@ -61,8 +94,101 @@ namespace Adugpc
     public class LdapAdWriter : AdWriter
     {
         static readonly SecurityIdentifier Everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+        static readonly SecurityIdentifier Self = new SecurityIdentifier(WellKnownSidType.SelfSid, null);
+        static readonly Guid ResetPasswordRight = new Guid("00299570-246d-11d0-a768-00aa006e0529"),
+            AccountRestrictions = new Guid("4c164200-20c0-11d0-a768-00aa006e0529"),
+            DnsHostNameWrite = new Guid("72e39547-7b18-11d1-adef-00c04fd8d5cd"),
+            SpnWrite = new Guid("f3a64788-5306-11d1-a9c5-0000f80367c1");
         readonly Func<string, DirectoryEntry> entry;
-        public LdapAdWriter(Func<string, DirectoryEntry> entry) { this.entry = entry; }
+        readonly Func<string, string> host;   // Server oder Domäne, die für einen DN zuständig ist (null: Standard)
+        public LdapAdWriter(Func<string, DirectoryEntry> entry, Func<string, string> host) { this.entry = entry; this.host = host; }
+
+        // Attribute schreiben über LDAP direkt (System.DirectoryServices.Protocols): Werte gehen als Zeichenfolge bzw. Bytes
+        // an den Server, ohne Typumwandlung durch ADSI (wichtig für große Ganzzahlen wie accountExpires).
+        public override void Modify(string dn, IDictionary<string, List<object>> changes)
+        {
+            if (changes.Count == 0) return;
+            var req = new P.ModifyRequest { DistinguishedName = dn };
+            foreach (KeyValuePair<string, List<object>> kv in changes)
+            {
+                var m = new P.DirectoryAttributeModification { Name = kv.Key, Operation = P.DirectoryAttributeOperation.Replace };
+                foreach (object v in kv.Value) { var b = v as byte[]; if (b != null) m.Add(b); else m.Add((string)v); }
+                req.Modifications.Add(m);
+            }
+            try
+            {
+                using (var c = new P.LdapConnection(new P.LdapDirectoryIdentifier(host(dn)), null, P.AuthType.Negotiate))
+                {
+                    c.SessionOptions.ProtocolVersion = 3;
+                    c.SessionOptions.Signing = true;
+                    c.SessionOptions.Sealing = true;
+                    c.Bind();
+                    c.SendRequest(req);
+                }
+            }
+            catch (P.DirectoryOperationException ex)
+            {
+                P.ResultCode rc = ex.Response == null ? P.ResultCode.Other : ex.Response.ResultCode;
+                if (rc == P.ResultCode.InsufficientAccessRights) throw new UnauthorizedAccessException("Keine Berechtigung, diese Attribute zu ändern.", ex);
+                string detail = ex.Response == null ? ex.Message : ex.Response.ErrorMessage;
+                throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (" + rc + "): " + (detail ?? "").TrimEnd('\0', ' ', '\r', '\n'), ex);
+            }
+        }
+
+        public override string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot)
+        {
+            string n = name.Trim();
+            string dn = Create(parentDn, "CN=" + EscapeRdn(n), "computer", c =>
+            {
+                c.Properties["sAMAccountName"].Value = sam;
+                c.Properties["userAccountControl"].Value = UacWorkstation | UacPasswdNotReqd;   // 4128 wie ADUC
+                if (!string.IsNullOrWhiteSpace(netboot)) c.Properties["netbootGUID"].Value = NetbootBytes(netboot);
+            });
+            // Wie ADUC „Als Prä-Windows 2000-Computer zuweisen“: Kennwort = Computername in Kleinbuchstaben.
+            if (preWin2000) using (DirectoryEntry e = entry(dn)) e.Invoke("SetPassword", n.ToLowerInvariant());
+            if (!string.IsNullOrEmpty(joinSid))
+            {
+                var sid = new SecurityIdentifier(joinSid);
+                EditDacl(dn, sec =>
+                {
+                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.GenericRead, AccessControlType.Allow));
+                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.ExtendedRight, AccessControlType.Allow, ResetPasswordRight));
+                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.WriteProperty, AccessControlType.Allow, AccountRestrictions));
+                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, DnsHostNameWrite));
+                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, SpnWrite));
+                });
+            }
+            return dn;
+        }
+
+        public override bool CannotChangePassword(string dn)
+        {
+            using (DirectoryEntry e = entry(dn))
+                return e.ObjectSecurity.GetAccessRules(true, true, typeof(SecurityIdentifier)).OfType<ActiveDirectoryAccessRule>()
+                    .Any(r => r.AccessControlType == AccessControlType.Deny && r.ObjectType == ChangePasswordRight && (r.IdentityReference.Equals(Everyone) || r.IdentityReference.Equals(Self)));
+        }
+
+        public override void SetCannotChangePassword(string dn, bool on)
+        {
+            EditDacl(dn, sec =>
+            {
+                foreach (SecurityIdentifier sid in new[] { Everyone, Self })
+                {
+                    var deny = new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.ExtendedRight, AccessControlType.Deny, ChangePasswordRight);
+                    if (on) sec.AddAccessRule(deny); else sec.RemoveAccessRuleSpecific(deny);
+                }
+            });
+        }
+
+        void EditDacl(string dn, Action<ActiveDirectorySecurity> change)
+        {
+            using (DirectoryEntry e = entry(dn))
+            {
+                e.Options.SecurityMasks = SecurityMasks.Dacl;   // nur die DACL zurückschreiben
+                change(e.ObjectSecurity);
+                e.CommitChanges();
+            }
+        }
 
         string Create(string parentDn, string rdn, string cls, Action<DirectoryEntry> fill)
         {
@@ -183,13 +309,8 @@ namespace Adugpc
 
         void Deny(string dn, ActiveDirectoryRights rights, bool on)
         {
-            using (DirectoryEntry e = entry(dn))
-            {
-                e.Options.SecurityMasks = SecurityMasks.Dacl;   // nur die DACL zurückschreiben
-                var rule = new ActiveDirectoryAccessRule(Everyone, rights, AccessControlType.Deny);
-                if (on) e.ObjectSecurity.AddAccessRule(rule); else e.ObjectSecurity.RemoveAccessRule(rule);
-                e.CommitChanges();
-            }
+            var rule = new ActiveDirectoryAccessRule(Everyone, rights, AccessControlType.Deny);
+            EditDacl(dn, sec => { if (on) sec.AddAccessRule(rule); else sec.RemoveAccessRule(rule); });
         }
     }
 }

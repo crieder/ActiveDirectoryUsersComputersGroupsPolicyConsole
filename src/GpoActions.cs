@@ -180,37 +180,43 @@ namespace Adugpc
         {
             GpoWriter w = dir.Writer;
             if (w == null) return false;
+            bool? done = Execute(this, title, details, backupOf != null ? "Vorher wird automatisch eine Sicherung des GPO angelegt." : null, log =>
+            {
+                if (backupOf != null) log.Add(" [Sicherung " + w.Backup(backupOf, "Vor: " + title).Id + "]");
+                act(w);
+            });
+            if (done == null) return false;
+            AfterChange(done == true ? changed : null, done == true && removed);
+            return done == true;
+        }
+
+        // Bestätigen → ausführen → protokollieren; auch für Dialoge (owner). null: abgebrochen, false: fehlgeschlagen.
+        // act darf Zusätze für das Protokoll anhängen (z. B. die Sicherungsnummer).
+        public bool? Execute(Window owner, string title, IEnumerable<string> details, string note, Action<List<string>> act)
+        {
             List<string> lines = details.ToList();
-            string text = title + "\n\n" + string.Join("\n", lines)
-                + (backupOf != null ? "\n\nVorher wird automatisch eine Sicherung des GPO angelegt." : "")
-                + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
-            if (Msg.Show(this, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return false;
+            string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
+            if (Msg.Show(owner, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
             string action = title + ": " + string.Join("; ", lines);
+            var extra = new List<string>();
             Mouse.OverrideCursor = Cursors.Wait;
             try
             {
-                if (backupOf != null)
-                {
-                    BackupInfo b = w.Backup(backupOf, "Vor: " + title);
-                    action += " [Sicherung " + b.Id + "]";
-                }
-                act(w);
-                GpoWriter.Log(dir.SourceLabel, action, "OK");
+                act(extra);
+                GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), "OK");
+                return true;
             }
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
                 bool denied = GpoWriter.IsAccessDenied(ex);
-                GpoWriter.Log(dir.SourceLabel, action, denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
-                Msg.Show(this, (denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
-                                              : "Die Änderung ist fehlgeschlagen:\n" + ex.Message) ,
+                GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
+                Msg.Show(owner, denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
+                                       : "Die Änderung ist fehlgeschlagen:\n" + ex.Message,
                     "ADUGPC", MessageBoxButton.OK, denied ? MessageBoxImage.Information : MessageBoxImage.Warning);
-                AfterChange(null, false);
                 return false;
             }
             finally { Mouse.OverrideCursor = null; }
-            AfterChange(changed, removed);
-            return true;
         }
 
         // Ansicht nach einer Änderung neu laden; war der geänderte Knoten im Baum gewählt, wird der Elternknoten neu geladen.

@@ -4,17 +4,24 @@ Windows-Werkzeug, das „Active Directory-Benutzer und -Computer“ und die Grup
 Aufbau und Kernfunktionen folgen der Gruppenrichtlinienverwaltung. Bei jeder Domäne, OU und jedem Container zeigt der erste Tab
 **„Inhalt“** die Objekte wie in ADUC in der erweiterten Ansicht.
 
-Version 0.1 **liest nur** und ändert nichts im Active Directory.
+ADUGPC liest und schreibt: Jede Änderung im Active Directory wird vorher mit allen alten und neuen Werten bestätigt und protokolliert, GPOs werden vorher gesichert. Ohne Schreibrechte meldet ADUGPC das und ändert nichts. Hilfe → Kurzanleitung (F1) erklärt die Bedienung.
 
 Hersteller: **Software.Solutions.ForYou.at**
 
-## Funktionen (v0.1)
+## Funktionen
 
 - Baum wie in der Gruppenrichtlinienverwaltung, Stammknoten „ADUGPC“ mit Logo: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
   Vererbung deaktiviert ⓘ), Gruppenrichtlinienobjekte, WMI-Filter, Standorte.
 - Domäne/OU: **Inhalt**, Verknüpfte Gruppenrichtlinienobjekte, Gruppenrichtlinienvererbung, Delegierung.
 - GPO: Bereich (Verknüpfungen, Sicherheitsfilterung, WMI-Filter), Details (Versionen AD/SYSVOL), Einstellungen, Delegierung.
-- Objekte: Eigenschaften (Allgemein, Mitglied von, Mitglieder, Attribut-Editor).
+- Objekte: Eigenschaften zum Bearbeiten wie in ADUC: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren,
+  Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation, Verwaltet von, Mitglied von, Mitglieder, Objekt (Löschschutz) und
+  **Attribut-Editor** mit Schreibzugriff (Syntaxprüfung, nur was das eigene Konto schreiben darf).
+- Neu anlegen: Organisationseinheit, Benutzer, Gruppe, **Computer** (wer beitreten darf, Prä-Windows 2000, Vorab-Bereitstellung mit GUID/UUID oder MAC für WDS).
+- Umbenennen, Verschieben, Löschen, Aktivieren/Deaktivieren, Kennwort zurücksetzen, Mitgliedschaften, Löschschutz.
+- **Gespeicherte Abfragen**: Vorlagen oder eigener LDAP-Filter, `{TAGE:n}` für „vor n Tagen“, Export/Import; gespeichert in `%APPDATA%\ADUGPC\abfragen.json`.
+- GPOs: erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, Kommentar, WMI- und Sicherheitsfilter, kopieren, löschen,
+  Sicherung und Wiederherstellung, Administrative Vorlagen bearbeiten.
 - **Neues Fenster von hier**: Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe, im Baum, in Listen und in Suchergebnissen.
   Bei einem Objekt wird sein Container die Wurzel und das Objekt markiert.
 - Suche (Strg+F), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
@@ -22,7 +29,7 @@ Hersteller: **Software.Solutions.ForYou.at**
 ## Voraussetzungen
 
 - Windows 10/11 oder Windows Server mit .NET Framework 4.8 (in Windows enthalten). Keine Installation, kein RSAT.
-- Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUGPC fragt und speichert keine Kennwörter.
+- Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUGPC speichert keine Kennwörter (nur „Kennwort zurücksetzen“ fragt das neue Kennwort ab).
 - Der Tab „Einstellungen“ (HTML-Bericht) braucht die installierte Gruppenrichtlinienverwaltung (GPMC); ohne sie erscheint ein Hinweis.
 
 ## Start
@@ -53,7 +60,10 @@ Prüfhilfe ohne Bedienung: `ADUGPC.exe /demo /snapshot bild.png /select "ADUGPC>
 | `src/LdapDirectory.cs` | Active Directory über LDAP/ADSI, GPMC-Bericht über COM (optional) |
 | `src/MockDirectory.cs`, `src/Demo-Domain.json` | Testdomäne corp.test |
 | `src/MainWindow.cs` | Hauptfenster, Baum, Tabs, neue Fenster |
-| `src/Windows.cs` | Inhaltsliste, Eigenschaften, Suche |
+| `src/AdProperties.cs` | Eigenschaften bearbeiten, Attribut-Editor, Anmeldezeiten |
+| `src/AdActions.cs`, `src/AdWriter.cs` | Schreibende AD-Aktionen (LDAP), neue Objekte |
+| `src/Queries.cs`, `src/LdapFilter.cs` | Gespeicherte Abfragen, LDAP-Filter |
+| `src/Windows.cs` | Inhaltsliste, Suche, Kurzanleitung |
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
 | `tests/Tests.cs` | Logiktests |
 

@@ -47,7 +47,51 @@ namespace Adugpc
                 neu.Items.Add(Lists.Mi("Organisationseinheit …", null, (s, e) => NewOu(parentDn)));
             neu.Items.Add(Lists.Mi("Benutzer …", null, (s, e) => NewUser(parentDn)));
             neu.Items.Add(Lists.Mi("Gruppe …", null, (s, e) => NewGroup(parentDn)));
+            neu.Items.Add(Lists.Mi("Computer …", null, (s, e) => NewComputer(parentDn)));
             return neu;
+        }
+
+        // Wie ADUC „Neues Objekt – Computer“, dazu die Vorab-Bereitstellung (WDS) mit GUID/UUID oder MAC-Adresse.
+        void NewComputer(string parentDn)
+        {
+            TextBox name = new TextBox(), sam = new TextBox(), netboot = new TextBox();
+            bool samTouched = false;
+            name.TextChanged += (s, e) => { if (!samTouched) sam.Text = name.Text.Trim().ToUpperInvariant(); };
+            sam.PreviewTextInput += (s, e) => samTouched = true;
+            AdObject joiner = null;
+            var joinName = new TextBlock { Text = "Domänen-Admins (Standard)", VerticalAlignment = VerticalAlignment.Center };
+            var joinBtn = new Button { Content = "Ändern …", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(joinBtn, "Benutzer oder Gruppe für den Domänenbeitritt ändern");
+            joinBtn.Click += (s, e) =>
+            {
+                AdObject pick = FindObject("Benutzer oder Gruppe", "Wer darf diesen Computer in die Domäne aufnehmen", x => Cls(x) == "user" || Cls(x) == "inetorgperson" || Cls(x) == "group");
+                if (pick == null) return;
+                if (pick.Attr("objectSid") == null) { Msg.Show(this, "Für „" + pick.Name + "“ ist keine SID lesbar.", "ADUGPC"); return; }
+                joiner = pick; joinName.Text = pick.Name + " (" + Ad.Canonical(Ad.Parent(pick.Dn) ?? pick.Dn) + ")";
+            };
+            var join = new DockPanel();
+            DockPanel.SetDock(joinBtn, Dock.Right);
+            join.Children.Add(joinBtn); join.Children.Add(joinName);
+            var pre = new CheckBox { Content = "Als Prä-Windows 2000-Computer zuweisen" };
+            var hint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
+            if (!Form.Ask(this, "Neuer Computer", "Erstellen in: " + Ad.Canonical(parentDn) + "\nVorab-Bereitstellung: Mit GUID/UUID oder MAC-Adresse findet die Windows-Bereitstellung (WDS) das Konto beim ersten Start.",
+                new[] { Form.Row("Computername:", name), Form.Row("Name (Prä-Windows 2000):", sam), Form.Row("Beitreten darf:", join), Form.Row(null, pre),
+                        Form.Row("GUID/UUID oder MAC (optional):", netboot), Form.Row(null, hint) },
+                () =>
+                {
+                    hint.Text = AdWriter.CheckComputerName(name.Text) ?? AdWriter.CheckComputerName(sam.Text) ?? "";
+                    if (hint.Text.Length == 0 && netboot.Text.Trim().Length > 0)
+                        try { AdWriter.NetbootBytes(netboot.Text); } catch (FormatException ex) { hint.Text = ex.Message; }
+                    return hint.Text.Length == 0;
+                })) return;
+            string n = name.Text.Trim(), s2 = AdWriter.ComputerSam(sam.Text), nb = netboot.Text.Trim();
+            bool p = pre.IsChecked == true;
+            string sid = joiner == null ? null : joiner.Attr("objectSid");
+            var lines = new List<string> { "In: " + Ad.Canonical(parentDn), "Name: " + n + " (" + s2 + ")",
+                "Beitreten darf: " + (joiner == null ? "Domänen-Admins (Standard)" : joiner.Name + " – erhält: Kennwort zurücksetzen, Kontoeinschränkungen schreiben, DNS-Hostname und SPN schreiben") };
+            if (p) lines.Add("Prä-Windows 2000: ja (Kennwort = Computername in Kleinbuchstaben, wie ADUC)");
+            if (nb.Length > 0) lines.Add("Vorab-Bereitstellung (netbootGUID): " + new Guid(AdWriter.NetbootBytes(nb)).ToString("B").ToUpperInvariant());
+            Change("Computer erstellen", lines, null, x => dir.AdWriter.CreateComputer(parentDn, n, s2, sid, p, nb.Length > 0 ? nb : null), null);
         }
 
         // Einträge für ein AD-Objekt; node != null, wenn es im Baum gewählt ist (OU-Knoten).
@@ -129,7 +173,7 @@ namespace Adugpc
         }
 
         // Objekt per Namenssuche in der Domäne wählen.
-        AdObject FindObject(string title, string prompt, Func<AdObject, bool> filter)
+        internal AdObject FindObject(string title, string prompt, Func<AdObject, bool> filter)
         {
             string text = InputBox.Ask(this, title, prompt + "\nName oder Anmeldename (Teil genügt):");
             if (string.IsNullOrWhiteSpace(text)) return null;

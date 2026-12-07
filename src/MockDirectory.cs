@@ -173,6 +173,47 @@ namespace Adugpc
                       .Select(e => e.O).ToList();
         }
 
+        public override List<AdObject> Query(string baseDn, string filter, bool subtree)
+        {
+            LdapFilter f = LdapFilter.Parse(filter);
+            return all.Where(e => !e.NamingContext && (subtree ? Ad.IsUnder(e.O.Dn, baseDn) && !Ad.SameDn(e.O.Dn, baseDn) : Ad.SameDn(Ad.Parent(e.O.Dn), baseDn)) && f.Match(e.O))
+                      .Select(e => e.O).ToList();
+        }
+
+        // Kleines Schema für die Testdomäne: übliche Attribute mit Syntax; System-Attribute sind nicht schreibbar.
+        static Dictionary<string, AttrDef> mockSchema;
+        static readonly string[] SystemAttrs = { "distinguishedName", "objectGUID", "objectSid", "whenCreated", "whenChanged", "uSNCreated", "uSNChanged", "memberOf", "name", "cn", "objectClass", "objectCategory", "lastLogonTimestamp", "lastLogon", "badPasswordTime", "badPwdCount", "logonCount", "primaryGroupID" };
+
+        public override Dictionary<string, AttrDef> Schema()
+        {
+            if (mockSchema != null) return mockSchema;
+            var d = new Dictionary<string, AttrDef>(StringComparer.OrdinalIgnoreCase);
+            Action<string, string, bool> add = (syntax, names, single) => { foreach (string n in names.Split(' ')) d[n] = new AttrDef { Name = n, Syntax = syntax, Single = single, SystemOnly = SystemAttrs.Contains(n, StringComparer.OrdinalIgnoreCase) }; };
+            add("2.5.5.12", "cn name displayName givenName sn initials description physicalDeliveryOfficeName telephoneNumber mail wWWHomePage streetAddress postOfficeBox l st postalCode co title department company homePhone pager mobile facsimileTelephoneNumber ipPhone info sAMAccountName userPrincipalName profilePath scriptPath homeDirectory homeDrive userWorkstations dNSHostName operatingSystem operatingSystemVersion location employeeID employeeNumber extensionAttribute1 extensionAttribute2", true);
+            add("2.5.5.12", "otherTelephone otherMobile url servicePrincipalName", false);
+            d["description"].Single = false;
+            add("2.5.5.3", "c", true);
+            add("2.5.5.9", "countryCode userAccountControl groupType flags primaryGroupID badPwdCount logonCount", true);
+            add("2.5.5.16", "accountExpires pwdLastSet lockoutTime lastLogonTimestamp lastLogon badPasswordTime uSNCreated uSNChanged", true);
+            add("2.5.5.11", "whenCreated whenChanged", true);
+            add("2.5.5.10", "logonHours netbootGUID objectGUID", true);
+            add("2.5.5.17", "objectSid", true);
+            add("2.5.5.1", "manager managedBy distinguishedName objectCategory", true);
+            add("2.5.5.1", "member memberOf directReports", false);
+            add("2.5.5.8", "showInAdvancedViewOnly", true);
+            add("2.5.5.2", "objectClass", false);
+            return mockSchema = d;
+        }
+
+        public override List<string> AllowedAttributes(string dn, out HashSet<string> writable)
+        {
+            Dictionary<string, AttrDef> s = Schema();
+            AdObject o = Get(dn);
+            List<string> all = s.Keys.Concat(o == null ? Enumerable.Empty<string>() : o.Attrs.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            writable = new HashSet<string>(all.Where(a => { AttrDef d; return !s.TryGetValue(a, out d) || !d.SystemOnly; }), StringComparer.OrdinalIgnoreCase);
+            return all;
+        }
+
         public override string GpoReportHtml(GpoInfo g, out string hint)
         {
             Entry e;
@@ -359,6 +400,43 @@ namespace Adugpc
                 Set(dn, "pwdLastSet", mustChange ? "Nie" : DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture));
                 if (unlock) Set(dn, "lockoutTime", null);
             }
+
+            readonly HashSet<string> noPwChange = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public override void Modify(string dn, IDictionary<string, List<object>> changes)
+            {
+                Entry e = m.Need(dn);
+                foreach (string a in changes.Keys)
+                {
+                    AttrDef d;
+                    if (m.Schema().TryGetValue(a, out d) && d.SystemOnly)
+                        throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (UnwillingToPerform): " + a + " lässt sich so nicht ändern.");
+                }
+                foreach (KeyValuePair<string, List<object>> kv in changes)
+                {
+                    if (kv.Value.Count == 0) e.O.Attrs.Remove(kv.Key);
+                    else e.O.Attrs[kv.Key] = kv.Value.Select(v => AttrFormat.FromWire(kv.Key, v)).ToList();
+                }
+                m.Put(e);
+            }
+
+            public override string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot)
+            {
+                byte[] guid = string.IsNullOrWhiteSpace(netboot) ? null : NetbootBytes(netboot);
+                string dn = Add(parentDn, "CN=" + EscapeRdn(name.Trim()), "computer", "sAMAccountName", sam,
+                    "userAccountControl", (UacWorkstation | UacPasswdNotReqd).ToString(CultureInfo.InvariantCulture), "netbootGUID", guid == null ? null : AttrFormat.Hex(guid),
+                    "pwdLastSet", preWin2000 ? DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture) : "Nie");
+                Entry e = m.Need(dn);
+                e.O.Attrs["objectClass"] = new List<string> { "top", "person", "organizationalPerson", "user", "computer" };
+                if (!string.IsNullOrEmpty(joinSid))
+                    e.Acl = new AclInfo { Aces = { new AceInfo { Trustee = joinSid, Type = "Zulassen", Rights = "Lesen, Kennwort zurücksetzen, Kontoeinschränkungen schreiben, DNS-Hostname und SPN schreiben (überprüft)", Inherited = "Nein", AppliesTo = "Nur dieses Objekt" } } };
+                m.Put(e);
+                return dn;
+            }
+
+            public override bool CannotChangePassword(string dn) { return noPwChange.Contains(m.Need(dn).O.Dn); }
+
+            public override void SetCannotChangePassword(string dn, bool on) { string d = m.Need(dn).O.Dn; if (on) noPwChange.Add(d); else noPwChange.Remove(d); }
 
             public override bool IsProtected(string dn) { return protectedDns.Contains(dn); }
 

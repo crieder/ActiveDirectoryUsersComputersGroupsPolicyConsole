@@ -22,6 +22,8 @@ namespace Adugpc
             Gpo = "", Link = "", Wmi = "", Site = "", User = "", Group = "",
             Computer = "", Contact = "", Printer = "", Other = "", Lock = "", Info = "";
 
+        public const string Search = "";
+
         static readonly List<Tuple<SolidColorBrush, Color, Color>> themed = new List<Tuple<SolidColorBrush, Color, Color>>();
         // Symbolfarben hell | dunkel; die Pinsel bleiben dieselben, Theme.Apply tauscht nur die Farbe.
         public static readonly SolidColorBrush Gold = Make("#C4912B", "#E0B050"), Blue = Make("#2F6FBF", "#6FA8E8"), Green = Make("#3C8D3C", "#6CC26C"),

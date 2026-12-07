@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 namespace Adugpc
 {
-    public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site }
+    public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site, QueriesFolder, Query }
 
     public class Node
     {
@@ -24,12 +24,14 @@ namespace Adugpc
         public bool Logo;   // Stammknoten „ADUGPC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
+        public SavedQuery Query;   // bei gespeicherten Abfragen
 
         public bool IsAd { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Container; } }
 
         public bool Same(Node o)
         {
-            return o != null && o.Kind == Kind && o.Title == Title && string.Equals(o.Dn ?? "", Dn ?? "", StringComparison.OrdinalIgnoreCase);
+            return o != null && o.Kind == Kind && o.Title == Title && string.Equals(o.Dn ?? "", Dn ?? "", StringComparison.OrdinalIgnoreCase)
+                && (o.Query == null ? Query == null : Query != null && o.Query.Id == Query.Id);
         }
     }
 
@@ -110,6 +112,7 @@ namespace Adugpc
                 foreach (MenuItem mi in design.Items) mi.IsChecked = (ThemeMode)mi.Tag == Theme.Mode;
             };
             var help = new MenuItem { Header = "_Hilfe" };
+            help.Items.Add(Lists.Mi("Kurzanleitung", "F1", (s, e) => HelpWindow.Show(this)));
             help.Items.Add(Lists.Mi("Info über ADUGPC", null, (s, e) => About()));
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
 
@@ -198,6 +201,7 @@ namespace Adugpc
             bind(Key.N, ModifierKeys.Control, NewWindowFromFocus);
             bind(Key.F, ModifierKeys.Control, SearchDialog);
             bind(Key.F5, ModifierKeys.None, RefreshCurrent);
+            bind(Key.F1, ModifierKeys.None, () => HelpWindow.Show(this));
         }
 
         // ---------- Baum ----------
@@ -234,13 +238,14 @@ namespace Adugpc
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
             if (n.Dn != null) cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
+            if (n.Kind == NodeKind.QueriesFolder || n.Kind == NodeKind.Query) AddQueryItems(cm, n);
             AttachWriteMenu(cm, () => n);
             return cm;
         }
 
         static bool HasChildren(Node n)
         {
-            return !(n.Kind == NodeKind.GpoLink || n.Kind == NodeKind.Gpo || n.Kind == NodeKind.WmiFilter);
+            return !(n.Kind == NodeKind.GpoLink || n.Kind == NodeKind.Gpo || n.Kind == NodeKind.WmiFilter || n.Kind == NodeKind.Query);
         }
 
         void LoadChildren(TreeViewItem item)
@@ -263,6 +268,11 @@ namespace Adugpc
             {
                 case NodeKind.Root:
                     list.Add(new Node { Kind = NodeKind.Forest, Title = "Gesamtstruktur: " + dir.ForestName, Glyph = Glyphs.Forest, Brush = Glyphs.Blue });
+                    list.Add(new Node { Kind = NodeKind.QueriesFolder, Title = "Gespeicherte Abfragen", Glyph = Glyphs.Folder, Brush = Glyphs.Gold });
+                    break;
+                case NodeKind.QueriesFolder:
+                    foreach (SavedQuery q in QueryStore.All().OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
+                        list.Add(new Node { Kind = NodeKind.Query, Title = q.Name, Query = q, Glyph = Glyphs.Search, Brush = Glyphs.Blue });
                     break;
                 case NodeKind.Forest:
                     list.Add(new Node { Kind = NodeKind.DomainsFolder, Title = "Domänen", Glyph = Glyphs.Folder, Brush = Glyphs.Gold });
@@ -423,6 +433,9 @@ namespace Adugpc
                 case NodeKind.WmiFilter:
                     yield return Tab("Allgemein", () => WmiTab(n));
                     break;
+                case NodeKind.Query:
+                    yield return Tab("Ergebnis", () => new QueryResultView(this, dir, n.Query));
+                    yield break;
                 case NodeKind.GposFolder:
                     yield return Tab("Inhalt", () => new GpoListView(this, dir, n, null));
                     if (n.Domain != null)
@@ -483,6 +496,8 @@ namespace Adugpc
                 case NodeKind.Domain: return "Domäne";
                 case NodeKind.Site: return "Standort";
                 case NodeKind.WmiFilter: return "WMI-Filter";
+                case NodeKind.QueriesFolder: return "Abfragen";
+                case NodeKind.Query: return "Gespeicherte Abfrage";
                 default: return "Ordner";
             }
         }
@@ -806,7 +821,7 @@ namespace Adugpc
             {
                 AdObject o = dir.Get(dn);
                 if (o == null) { Msg.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
-                new PropertiesWindow(o, this).Show();
+                new PropertiesWindow(o, this, dir).Show();
             }
             catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
@@ -818,6 +833,8 @@ namespace Adugpc
             var item = tree.SelectedItem as TreeViewItem;
             if (item != null && item.Tag is Node) OpenWindow((Node)item.Tag, null);
         }
+
+        public void RefreshView() { RefreshCurrent(); }
 
         void RefreshCurrent()
         {

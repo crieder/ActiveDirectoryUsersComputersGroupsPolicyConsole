@@ -99,6 +99,179 @@ namespace Adugpc
         public List<AceInfo> Aces = new List<AceInfo>();
     }
 
+    // Attribut aus dem Schema: LDAP-Name, Syntax (2.5.5.x), einwertig, nur vom System gesetzt.
+    public class AttrDef
+    {
+        public string Name, Syntax;
+        public bool Single, SystemOnly;
+
+        static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+        {
+            { "2.5.5.1", "Distinguished Name" }, { "2.5.5.2", "OID" }, { "2.5.5.3", "Zeichenfolge (Groß/klein)" }, { "2.5.5.4", "Zeichenfolge" },
+            { "2.5.5.5", "Zeichenfolge (IA5)" }, { "2.5.5.6", "Ziffernfolge" }, { "2.5.5.7", "DN mit Binärwert" }, { "2.5.5.8", "Boolesch" },
+            { "2.5.5.9", "Ganzzahl" }, { "2.5.5.10", "Oktettzeichenfolge" }, { "2.5.5.11", "Zeitpunkt" }, { "2.5.5.12", "Unicode-Zeichenfolge" },
+            { "2.5.5.13", "Präsentationsadresse" }, { "2.5.5.14", "DN mit Zeichenfolge" }, { "2.5.5.15", "Sicherheitsbeschreibung" },
+            { "2.5.5.16", "Große Ganzzahl / Intervall" }, { "2.5.5.17", "SID" }
+        };
+
+        public string SyntaxName { get { string n; return Syntax != null && Names.TryGetValue(Syntax, out n) ? n : Syntax ?? "unbekannt"; } }
+
+        // Syntaxen, die der Attribut-Editor schreiben kann.
+        public bool Editable
+        {
+            get { return Syntax != null && "2.5.5.1 2.5.5.2 2.5.5.3 2.5.5.4 2.5.5.5 2.5.5.6 2.5.5.8 2.5.5.9 2.5.5.10 2.5.5.11 2.5.5.12 2.5.5.16".Split(' ').Contains(Syntax); }
+        }
+    }
+
+    // Anzeige von Attributwerten und Umwandlung von Eingaben in LDAP-Werte (Zeichenfolge oder byte[]).
+    public static class AttrFormat
+    {
+        public const string DateFormat = "dd.MM.yyyy HH:mm:ss";
+        const int HexShown = 64;
+
+        public static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "lastLogonTimestamp", "lastLogon", "lastLogoff", "pwdLastSet", "accountExpires", "badPasswordTime", "lockoutTime"
+        };
+
+        public static string Display(string prop, object v)
+        {
+            if (v == null) return "";
+            var bytes = v as byte[];
+            if (bytes != null)
+            {
+                if (bytes.Length == 16 && prop.EndsWith("guid", StringComparison.OrdinalIgnoreCase)) return new Guid(bytes).ToString("B").ToUpperInvariant();
+                if (prop.IndexOf("sid", StringComparison.OrdinalIgnoreCase) >= 0)
+                    try { return new System.Security.Principal.SecurityIdentifier(bytes, 0).Value; } catch (ArgumentException) { }
+                string hex = Hex(bytes.Take(HexShown).ToArray());
+                return bytes.Length > HexShown ? hex + " … (" + bytes.Length + " Byte)" : hex;
+            }
+            if (v is DateTime) return ((DateTime)v).ToLocalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
+            if (v is long && FileTimeAttrs.Contains(prop)) return FileTime((long)v);
+            return Convert.ToString(v, CultureInfo.InvariantCulture);
+        }
+
+        public static string FileTime(long ft)
+        {
+            if (ft <= 0 || ft == long.MaxValue) return "Nie";
+            try { return DateTime.FromFileTime(ft).ToString(DateFormat, CultureInfo.InvariantCulture); }
+            catch (ArgumentOutOfRangeException) { return ft.ToString(CultureInfo.InvariantCulture); }
+        }
+
+        // Anzeige eines geschriebenen LDAP-Werts (für die Testdomäne).
+        public static string FromWire(string attr, object wire)
+        {
+            var b = wire as byte[];
+            if (b != null) return Display(attr, b);
+            string s = Convert.ToString(wire, CultureInfo.InvariantCulture);
+            long n;
+            if (FileTimeAttrs.Contains(attr) && long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+                return n == -1 ? DateTime.Now.ToString(DateFormat, CultureInfo.InvariantCulture) : FileTime(n);   // pwdLastSet = -1: „jetzt“
+            DateTime d;
+            if (Regex.IsMatch(s, @"^\d{14}\.0Z$") && DateTime.TryParseExact(s, "yyyyMMddHHmmss.0Z", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d))
+                return d.ToLocalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
+            return s;
+        }
+
+        public static string Hex(byte[] b) { return BitConverter.ToString(b).Replace("-", " "); }
+
+        public static byte[] ParseHex(string text)
+        {
+            string t = Regex.Replace(text ?? "", @"[\s\-:]", "");
+            if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) t = t.Substring(2);
+            if (t.Length % 2 != 0 || !Regex.IsMatch(t, "^[0-9A-Fa-f]*$")) throw new FormatException("Bitte Hex-Bytes eingeben, z. B. „0A 1B FF“.");
+            var b = new byte[t.Length / 2];
+            for (int i = 0; i < b.Length; i++) b[i] = byte.Parse(t.Substring(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return b;
+        }
+
+        // Eingabe im Attribut-Editor → Wert für LDAP. Wirft FormatException mit Hinweis.
+        public static object ToWire(AttrDef d, string text)
+        {
+            string t = (text ?? "").Trim();
+            switch (d.Syntax)
+            {
+                case "2.5.5.8":
+                    if (Regex.IsMatch(t, "^(true|wahr|ja|1)$", RegexOptions.IgnoreCase)) return "TRUE";
+                    if (Regex.IsMatch(t, "^(false|falsch|nein|0)$", RegexOptions.IgnoreCase)) return "FALSE";
+                    throw new FormatException("Bitte TRUE oder FALSE eingeben.");
+                case "2.5.5.9":
+                    int i;
+                    if (!int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out i)) throw new FormatException("Bitte eine ganze Zahl eingeben (−2147483648 bis 2147483647).");
+                    return i.ToString(CultureInfo.InvariantCulture);
+                case "2.5.5.16":
+                    long n;
+                    if (long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return n.ToString(CultureInfo.InvariantCulture);
+                    if (FileTimeAttrs.Contains(d.Name))
+                    {
+                        if (string.Equals(t, "Nie", StringComparison.OrdinalIgnoreCase)) return "0";
+                        DateTime dt;
+                        if (DateTime.TryParseExact(t, new[] { DateFormat, "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt))
+                            return dt.ToFileTime().ToString(CultureInfo.InvariantCulture);
+                        throw new FormatException("Bitte eine Zahl, „Nie“ oder ein Datum (TT.MM.JJJJ HH:MM:SS) eingeben.");
+                    }
+                    throw new FormatException("Bitte eine ganze Zahl eingeben.");
+                case "2.5.5.11":
+                    DateTime g;
+                    if (!DateTime.TryParseExact(t, new[] { DateFormat, "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out g))
+                        throw new FormatException("Bitte ein Datum im Format TT.MM.JJJJ HH:MM:SS eingeben.");
+                    return g.ToUniversalTime().ToString("yyyyMMddHHmmss.0Z", CultureInfo.InvariantCulture);
+                case "2.5.5.10":
+                    if (t.Contains("…")) throw new FormatException("Der Wert ist gekürzt angezeigt und lässt sich hier nicht bearbeiten.");
+                    return ParseHex(t);
+                case "2.5.5.6":
+                    if (!Regex.IsMatch(t, "^[0-9 ]*$")) throw new FormatException("Bitte nur Ziffern und Leerzeichen eingeben.");
+                    return t;
+                case "2.5.5.1":
+                    if (Ad.Split(t).Any(p => p.IndexOf('=') <= 0)) throw new FormatException("Bitte einen Distinguished Name eingeben, z. B. CN=Name,OU=Ort,DC=firma,DC=local.");
+                    return t;
+                case "2.5.5.2": case "2.5.5.3": case "2.5.5.4": case "2.5.5.5": case "2.5.5.12":
+                    if (t.Length == 0) throw new FormatException("Bitte einen Wert eingeben; zum Leeren „Löschen“ verwenden.");
+                    return text;
+            }
+            throw new FormatException("Attribute mit der Syntax „" + d.SyntaxName + "“ lassen sich in ADUGPC nicht bearbeiten.");
+        }
+
+        // Anmeldezeiten (logonHours): 21 Byte, Bit 0 von Byte 0 = Sonntag 00–01 Uhr UTC. Das Raster ist in Ortszeit,
+        // Index 0 = Montag 00–01 Uhr. offsetHours = Abstand der Ortszeit zu UTC (Mitteleuropa: +1).
+        public static bool[] LogonHoursToGrid(byte[] data, int offsetHours)
+        {
+            var grid = new bool[168];
+            for (int local = 0; local < 168; local++)
+            {
+                if (data == null || data.Length < 21) { grid[local] = true; continue; }
+                int utc = Utc(local, offsetHours);
+                grid[local] = (data[utc / 8] & (1 << (utc % 8))) != 0;
+            }
+            return grid;
+        }
+
+        public static byte[] GridToLogonHours(bool[] grid, int offsetHours)
+        {
+            var data = new byte[21];
+            for (int local = 0; local < 168; local++)
+                if (grid[local]) { int utc = Utc(local, offsetHours); data[utc / 8] |= (byte)(1 << (utc % 8)); }
+            return data;
+        }
+
+        // Ortszeit-Stunde ab Montag 00:00 → UTC-Stunde ab Sonntag 00:00.
+        static int Utc(int localFromMonday, int offsetHours) { return (((localFromMonday + 24 - offsetHours) % 168) + 168) % 168; }
+
+        // „Konto läuft ab: Ende von TT.MM.JJJJ“ wie ADUC: gespeichert wird der Beginn des Folgetags (Ortszeit).
+        public static DateTime? ExpiryDay(string accountExpires)
+        {
+            DateTime d;
+            if (string.IsNullOrEmpty(accountExpires) || accountExpires == "Nie") return null;
+            if (!DateTime.TryParseExact(accountExpires, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out d)) return null;
+            return d.TimeOfDay == TimeSpan.Zero ? d.Date.AddDays(-1) : d.Date;
+        }
+
+        public static string ExpiryWire(DateTime? endOfDay)
+        {
+            return endOfDay == null ? "0" : endOfDay.Value.Date.AddDays(1).ToFileTime().ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
     public class InheritEntry
     {
         public int Precedence;
@@ -140,6 +313,12 @@ namespace Adugpc
             return counts;
         }
         public abstract List<AdObject> Search(string baseDn, string text);
+        // Eigene LDAP-Abfrage (gespeicherte Abfragen); filter ist bereits mit LdapFilter.Parse geprüft.
+        public abstract List<AdObject> Query(string baseDn, string filter, bool subtree);
+
+        // Schema (alle Attribute) und die für ein Objekt möglichen bzw. für das eigene Konto schreibbaren Attribute.
+        public abstract Dictionary<string, AttrDef> Schema();
+        public abstract List<string> AllowedAttributes(string dn, out HashSet<string> writable);
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
         {

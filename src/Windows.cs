@@ -1,4 +1,4 @@
-// ADUGPC - Inhaltsliste (Tab „Inhalt“), Eigenschaften, Suche, Eingabedialog.
+// ADUGPC - Inhaltsliste (Tab „Inhalt“), Suche, Eingabedialog.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -102,90 +102,6 @@ namespace Adugpc
         }
     }
 
-    // Eigenschaften eines Objekts, nur lesend.
-    public class PropertiesWindow : Window
-    {
-        static readonly string[][] UserFields =
-        {
-            new[] { "Vorname", "givenName" }, new[] { "Nachname", "sn" }, new[] { "Anzeigename", "displayName" },
-            new[] { "Beschreibung", "description" }, new[] { "Büro", "physicalDeliveryOfficeName" }, new[] { "Rufnummer", "telephoneNumber" },
-            new[] { "E-Mail", "mail" }, new[] { "Position", "title" }, new[] { "Abteilung", "department" },
-            new[] { "Benutzeranmeldename", "userPrincipalName" }, new[] { "Anmeldename (Prä-Windows 2000)", "sAMAccountName" },
-            new[] { "Letzte Anmeldung (ungefähr)", "lastLogonTimestamp" }, new[] { "Kennwort zuletzt gesetzt", "pwdLastSet" }, new[] { "Konto läuft ab", "accountExpires" }
-        };
-        static readonly string[][] ComputerFields =
-        {
-            new[] { "Computername (Prä-Windows 2000)", "sAMAccountName" }, new[] { "DNS-Name", "dNSHostName" }, new[] { "Beschreibung", "description" },
-            new[] { "Betriebssystem", "operatingSystem" }, new[] { "Version", "operatingSystemVersion" }, new[] { "Letzte Anmeldung (ungefähr)", "lastLogonTimestamp" }
-        };
-        static readonly string[][] GroupFields =
-        {
-            new[] { "Gruppenname (Prä-Windows 2000)", "sAMAccountName" }, new[] { "Beschreibung", "description" }, new[] { "E-Mail", "mail" }
-        };
-        static readonly string[][] CommonFields =
-        {
-            new[] { "Erstellt", "whenCreated" }, new[] { "Geändert", "whenChanged" }, new[] { "Objekt-GUID", "objectGUID" }, new[] { "SID", "objectSid" }
-        };
-
-        readonly MainWindow main;
-
-        public PropertiesWindow(AdObject o, MainWindow owner)
-        {
-            main = owner;
-            Owner = owner;
-            Title = "Eigenschaften von " + o.Name;
-            Width = 560; Height = 600;
-            Icon = Glyphs.AppIcon;
-            FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            ShowInTaskbar = false;
-            var tabs = new TabControl { Margin = new Thickness(8) };
-
-            var general = new List<KeyValuePair<string, string>>
-            {
-                Lists.F("Name", o.Name), Lists.F("Typ", Ad.TypeName(o)), Lists.F("Ordner", Ad.Canonical(Ad.Parent(o.Dn) ?? o.Dn))
-            };
-            string cls = (o.Class ?? "").ToLowerInvariant();
-            string[][] specific = cls == "computer" ? ComputerFields : cls == "group" ? GroupFields : cls == "user" || cls == "inetorgperson" ? UserFields : new[] { new[] { "Beschreibung", "description" } };
-            foreach (string[] f in specific.Concat(CommonFields))
-            {
-                string v = o.Attr(f[1]);
-                if (v != null) general.Add(Lists.F(f[0], v));
-            }
-            if (cls == "user" || cls == "computer" || cls == "inetorgperson")
-                general.Add(Lists.F("Konto deaktiviert", Ad.YesNo(Ad.IsDisabled(o))));
-            general.Add(Lists.F("Distinguished Name", o.Dn));
-            tabs.Items.Add(new TabItem { Header = "Allgemein", Content = Lists.Fields(general) });
-
-            if (o.Attrs.ContainsKey("memberOf") || cls == "user" || cls == "computer" || cls == "group")
-                tabs.Items.Add(new TabItem { Header = "Mitglied von", Content = DnList(o.AttrList("memberOf")) });
-            if (cls == "group")
-                tabs.Items.Add(new TabItem { Header = "Mitglieder", Content = DnList(o.AttrList("member")) });
-
-            var attrs = o.Attrs.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-                .SelectMany(kv => kv.Value.Select(v => new Row { Name = kv.Key, Value = v })).ToList();
-            tabs.Items.Add(new TabItem { Header = "Attribut-Editor", Content = Lists.Make(attrs, new Col("Attribut", "Name", 190), new Col("Wert", "Value", 320)) });
-
-            var close = new Button { Content = "Schließen", Width = 90, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true, IsDefault = true };
-            close.Click += (s, e) => Close();
-            var dock = new DockPanel();
-            DockPanel.SetDock(close, Dock.Bottom);
-            dock.Children.Add(close);
-            dock.Children.Add(tabs);
-            Content = dock;
-        }
-
-        FrameworkElement DnList(List<string> dns)
-        {
-            if (dns.Count == 0) return Lists.Note("Keine Einträge.");
-            var rows = dns.Select(dn => new Row { Name = Ad.RdnValue(dn), Path = Ad.Canonical(Ad.Parent(dn) ?? dn), Value = dn, Glyph = Glyphs.Group, GlyphBrush = Glyphs.Person })
-                .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            ListView lv = Lists.Make(rows, new Col("Name", "Name", 200, true), new Col("Active Directory-Ordner", "Path", 300));
-            lv.MouseDoubleClick += (s, e) => { var r = lv.SelectedItem as Row; if (r != null) main.ShowProperties(r.Value); };
-            return lv;
-        }
-    }
-
     public class SearchWindow : Window
     {
         public SearchWindow(DirectoryBase dir, MainWindow owner, string baseDn, string text)
@@ -211,6 +127,45 @@ namespace Adugpc
                 cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { var r = lv.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
                 return lv;
             });
+        }
+    }
+
+    // Kurzanleitung (Hilfe → Kurzanleitung, F1): was wo geht.
+    public static class HelpWindow
+    {
+        static readonly string[][] Topics =
+        {
+            new[] { "Baum und Fenster", "Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert, Strg+F sucht." },
+            new[] { "Änderungen", "Jede Änderung zeigt vorher alle alten und neuen Werte und läuft erst nach „OK“. Alles wird protokolliert (" + GpoWriter.LogFile + "). Fehlen Ihrem Konto die Rechte, meldet ADUGPC das und ändert nichts." },
+            new[] { "Neu anlegen", "Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Computer. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS)." },
+            new[] { "Eigenschaften", "Doppelklick auf ein Objekt. Benutzer: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren, Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation. Gruppen, Computer und OUs: Allgemein und „Verwaltet von“. Änderungen mit „Übernehmen“ oder „OK“." },
+            new[] { "Attribut-Editor", "Im Eigenschaften-Fenster: alle Attribute des Objekts, auf Wunsch nur die mit Werten. Doppelklick bearbeitet; ADUGPC prüft das Format (Zahl, Datum, Hex, DN …). Was Ihr Konto nicht schreiben darf, bleibt gesperrt." },
+            new[] { "Gespeicherte Abfragen", "Im Baum unter „Gespeicherte Abfragen“: Rechtsklick → Neue Abfrage. Vorlagen (z. B. deaktivierte Konten, seit 90 Tagen nicht angemeldet) oder ein eigener LDAP-Filter. {TAGE:n} steht beim Ausführen für „vor n Tagen“. Export und Import als Datei; gespeichert wird nur auf diesem PC." },
+            new[] { "Gruppenrichtlinien", "GPOs erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, WMI- und Sicherheitsfilter, Sicherung und Wiederherstellung, Administrative Vorlagen. Vor jeder Änderung an einem GPO legt ADUGPC eine Sicherung an. „Bearbeiten …“ öffnet den Gruppenrichtlinienverwaltungs-Editor (RSAT)." },
+            new[] { "Design", "Ansicht → Design: Hell, Dunkel oder wie Windows." }
+        };
+
+        public static void Show(Window owner)
+        {
+            var w = new Window
+            {
+                Title = "ADUGPC – Kurzanleitung", Owner = owner, Width = 640, Height = 560, Icon = Glyphs.AppIcon, ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
+            };
+            var p = new StackPanel { Margin = new Thickness(16) };
+            foreach (string[] t in Topics)
+            {
+                p.Children.Add(new TextBlock { Text = t[0], FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 6, 0, 2) });
+                p.Children.Add(new TextBlock { Text = t[1], TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            }
+            var close = new Button { Content = "Schließen", Width = 90, IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8) };
+            close.Click += (s, e) => w.Close();
+            var dock = new DockPanel();
+            DockPanel.SetDock(close, Dock.Bottom);
+            dock.Children.Add(close);
+            dock.Children.Add(new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            w.Content = dock;
+            w.Show();
         }
     }
 

@@ -89,6 +89,12 @@
     <Setter Property="SelectionBrush" Value="{StaticResource B.Accent}"/>
     <Setter Property="Template" Value="{StaticResource T.Input}"/>
   </Style>
+  <Style TargetType="DatePickerTextBox" BasedOn="{StaticResource {x:Type TextBox}}"/>
+  <Style TargetType="DatePicker">
+    <Setter Property="Foreground" Value="{StaticResource B.Text}"/>
+    <Setter Property="Background" Value="{StaticResource B.Control}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource B.Border}"/>
+  </Style>
   <Style TargetType="PasswordBox">
     <Setter Property="Background" Value="{StaticResource B.Control}"/>
     <Setter Property="Foreground" Value="{StaticResource B.Text}"/>
