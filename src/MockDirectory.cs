@@ -263,11 +263,12 @@ namespace Adugpc
                 return newDn;
             }
 
-            public override string Rename(string dn, string newName) { return Relocate(dn, NewDn(dn, newName)); }
+            public override string Rename(string dn, string newName) { NotProtected(dn, "umbenennen"); return Relocate(dn, NewDn(dn, newName)); }
 
             public override string Move(string dn, string newParentDn)
             {
                 m.Need(newParentDn);
+                NotProtected(dn, "verschieben");
                 if (Ad.IsUnder(newParentDn, dn)) throw new InvalidOperationException("Ein Container kann nicht in sich selbst verschoben werden.");
                 return Relocate(dn, dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn);
             }

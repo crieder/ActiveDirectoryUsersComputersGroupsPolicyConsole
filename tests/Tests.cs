@@ -205,7 +205,15 @@ namespace Adugpc
             Check(m.Get(usr).AttrList("memberOf").Contains(grp), "Mitglied hinzugefügt");
             aw.SetDescription(usr, "Beschreibung 1");
             Eq("Beschreibung 1", m.Get(usr).Attr("description"), "Beschreibung gesetzt");
+            threw = false;
+            try { aw.Rename(ou, "Test-OU 2"); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "geschützte OU nicht umbenennbar");
+            threw = false;
+            try { aw.Move(ou, vertrieb); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "geschützte OU nicht verschiebbar");
+            aw.SetProtected(ou, false);
             string ou2 = aw.Rename(ou, "Test-OU 2");
+            aw.SetProtected(ou2, true);
             string usr2 = "CN=Max Muster," + ou2, grp2 = "CN=GG-Neu," + ou2;
             Check(m.Get(ou) == null && m.Get(usr2) != null && aw.IsProtected(ou2), "OU umbenannt samt Inhalt und Schutz");
             Check(m.Get(grp2).AttrList("member").Contains(usr2) && m.Get(usr2).AttrList("memberOf").Contains(grp2), "Mitgliedschaft nachgezogen");

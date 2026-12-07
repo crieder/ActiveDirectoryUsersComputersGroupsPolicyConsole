@@ -30,6 +30,12 @@ namespace Adugpc
 
         public const int UacDisabled = 2, UacNormal = 0x200;
 
+        // Geschützte Objekte lassen sich weder umbenennen noch verschieben (Verschieben sperrt zusätzlich AD selbst).
+        protected void NotProtected(string dn, string what)
+        {
+            if (IsProtected(dn)) throw new InvalidOperationException("Das Objekt ist vor versehentlichem Löschen geschützt und lässt sich nicht " + what + ". Bitte zuerst den Schutz aufheben.");
+        }
+
         // RDN-Wert maskieren (RFC 4514): , + " \ < > ; = sowie # am Anfang und Leerzeichen am Rand.
         public static string EscapeRdn(string v)
         {
@@ -109,12 +115,14 @@ namespace Adugpc
 
         public override string Rename(string dn, string newName)
         {
+            NotProtected(dn, "umbenennen");
             using (DirectoryEntry e = entry(dn)) e.Rename(RdnPrefix(dn) + "=" + EscapeRdn(newName));
             return NewDn(dn, newName);
         }
 
         public override string Move(string dn, string newParentDn)
         {
+            NotProtected(dn, "verschieben");
             using (DirectoryEntry e = entry(dn))
             using (DirectoryEntry p = entry(newParentDn)) e.MoveTo(p);
             return dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn;
@@ -165,13 +173,21 @@ namespace Adugpc
                     .Any(r => r.AccessControlType == AccessControlType.Deny && r.IdentityReference.Equals(Everyone) && (r.ActiveDirectoryRights & ActiveDirectoryRights.Delete) != 0);
         }
 
-        // Wie „Objekt vor zufälligem Löschen schützen“ in ADUC: Jeder – Löschen und Teilstruktur löschen verweigert.
+        // Wie „Objekt vor zufälligem Löschen schützen“ in ADUC: Jeder – Löschen und Teilstruktur löschen verweigert,
+        // am übergeordneten Objekt zusätzlich „Untergeordnete Objekte löschen“ verweigert (sonst lässt sich das Objekt
+        // verschieben und AD meldet den Schutz nicht). Beim Aufheben bleibt die Regel am übergeordneten Objekt wie in ADUC.
         public override void SetProtected(string dn, bool on)
+        {
+            Deny(dn, ActiveDirectoryRights.Delete | ActiveDirectoryRights.DeleteTree, on);
+            if (on) Deny(Ad.Parent(dn), ActiveDirectoryRights.DeleteChild, true);
+        }
+
+        void Deny(string dn, ActiveDirectoryRights rights, bool on)
         {
             using (DirectoryEntry e = entry(dn))
             {
                 e.Options.SecurityMasks = SecurityMasks.Dacl;   // nur die DACL zurückschreiben
-                var rule = new ActiveDirectoryAccessRule(Everyone, ActiveDirectoryRights.Delete | ActiveDirectoryRights.DeleteTree, AccessControlType.Deny);
+                var rule = new ActiveDirectoryAccessRule(Everyone, rights, AccessControlType.Deny);
                 if (on) e.ObjectSecurity.AddAccessRule(rule); else e.ObjectSecurity.RemoveAccessRule(rule);
                 e.CommitChanges();
             }
