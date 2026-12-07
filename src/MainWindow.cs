@@ -163,7 +163,7 @@ namespace Adugpc
                 var t = tabs.SelectedItem as TabItem;
                 var build = t == null ? null : t.Tag as Func<FrameworkElement>;
                 if (build != null && t.Content == null) t.Content = build();
-                var cv = t == null ? null : t.Content as ContentView;
+                var cv = t == null ? null : t.Content as CountedPanel;
                 count.Text = cv != null ? cv.CountText : "";
             };
             return dock;
@@ -404,7 +404,9 @@ namespace Adugpc
                     yield return Tab("Allgemein", () => WmiTab(n));
                     break;
                 case NodeKind.GposFolder:
-                    yield return Tab("Inhalt", () => NodeListTab(n));
+                    yield return Tab("Inhalt", () => new GpoListView(this, dir, n, null));
+                    if (n.Domain != null)
+                        foreach (GpoFilter f in FilterStore.For(n.Domain.Dns)) yield return FilterTab(n, f);
                     break;
                 default:
                     yield return Tab("Inhalt", () => NodeListTab(n));
@@ -440,30 +442,14 @@ namespace Adugpc
         {
             return Async(() => ChildrenOf(n), nodes =>
             {
-                ListView lv;
-                if (n.Kind == NodeKind.GposFolder)
+                var rows = nodes.Select(c =>
                 {
-                    var rows = nodes.Select(c =>
-                    {
-                        GpoInfo g = dir.GetGpo(c.Dn);
-                        Row r = Row.ForNode(c, "Gruppenrichtlinienobjekt");
-                        r.Status = g.Status; r.Wmi = dir.WmiName(g); r.Changed = g.Changed; r.Created = g.Created;
-                        return r;
-                    }).ToList();
-                    lv = Lists.Make(rows, new Col("Name", "Name", 260, true), new Col("GPO-Status", "Status", 260), new Col("WMI-Filter", "Wmi", 140),
-                        new Col("Geändert", "Changed", 130), new Col("Erstellt", "Created", 130));
-                }
-                else
-                {
-                    var rows = nodes.Select(c =>
-                    {
-                        Row r = Row.ForNode(c, KindName(c.Kind));
-                        if (c.Kind == NodeKind.WmiFilter) { WmiFilterInfo f = dir.WmiFilters(c.Domain).FirstOrDefault(x => x.Dn == c.Dn); r.Description = f == null ? null : f.Description; }
-                        if (c.Kind == NodeKind.Site) { AdObject s = dir.Get(c.Dn); r.Description = s == null ? null : s.Description; }
-                        return r;
-                    }).ToList();
-                    lv = Lists.Make(rows, new Col("Name", "Name", 300, true), new Col("Typ", "Type", 200), new Col("Beschreibung", "Description", 360));
-                }
+                    Row r = Row.ForNode(c, KindName(c.Kind));
+                    if (c.Kind == NodeKind.WmiFilter) { WmiFilterInfo f = dir.WmiFilters(c.Domain).FirstOrDefault(x => x.Dn == c.Dn); r.Description = f == null ? null : f.Description; }
+                    if (c.Kind == NodeKind.Site) { AdObject s = dir.Get(c.Dn); r.Description = s == null ? null : s.Description; }
+                    return r;
+                }).ToList();
+                ListView lv = Lists.Make(rows, new Col("Name", "Name", 300, true), new Col("Typ", "Type", 200), new Col("Beschreibung", "Description", 360));
                 WireNodeList(lv);
                 return lv;
             });
@@ -481,7 +467,7 @@ namespace Adugpc
             }
         }
 
-        void WireNodeList(ListView lv)
+        public void WireNodeList(ListView lv)
         {
             Lists.WireOpen(lv, shift =>
             {
@@ -490,6 +476,114 @@ namespace Adugpc
                 if (shift) OpenWindow(r.Node, null);
                 else SelectChild(x => x.Same(r.Node));
             });
+        }
+
+        // ---------- gespeicherte Filteransichten (Gruppenrichtlinienobjekte) ----------
+
+        TabItem FilterTab(Node n, GpoFilter f)
+        {
+            var t = new TabItem { Padding = new Thickness(8, 3, 8, 3), Uid = f.Id };
+            t.Tag = new Func<FrameworkElement>(() => new GpoListView(this, dir, n, f));
+            StyleFilterTab(t, f);
+            var cm = new ContextMenu();
+            cm.Items.Add(Lists.Mi("Umbenennen …", null, (s, e) =>
+            {
+                string name = InputBox.Ask(this, "Tab umbenennen", "Neuer Name:", f.Name);
+                if (string.IsNullOrWhiteSpace(name)) return;
+                f.Name = name.Trim();
+                StoreFilter(f, t);
+            }));
+            var color = new MenuItem { Header = "Farbe" };
+            foreach (string[] c in TabColors.All)
+            {
+                string hex = c[1];
+                var mi = Lists.Mi(c[0], null, (s, e) => { f.Color = hex; StoreFilter(f, t); });
+                mi.Tag = hex;
+                mi.Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = TabColors.Brush(hex) };
+                color.Items.Add(mi);
+            }
+            color.SubmenuOpened += (s, e) => { foreach (MenuItem mi in color.Items) mi.IsChecked = string.Equals((string)mi.Tag, f.Color, StringComparison.OrdinalIgnoreCase); };
+            cm.Items.Add(color);
+            cm.Items.Add(new Separator());
+            cm.Items.Add(Lists.Mi("Nach links", null, (s, e) => MoveFilterTab(t, -1)));
+            cm.Items.Add(Lists.Mi("Nach rechts", null, (s, e) => MoveFilterTab(t, +1)));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(Lists.Mi("Tab löschen …", null, (s, e) =>
+            {
+                if (MessageBox.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUGPC",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                try { FilterStore.Remove(f.Id); }
+                catch (Exception ex) { MessageBox.Show(this, "Löschen fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+                if (t.IsSelected) tabs.SelectedIndex = 0;
+                tabs.Items.Remove(t);
+            }));
+            t.ContextMenu = cm;
+            return t;
+        }
+
+        static void StyleFilterTab(TabItem t, GpoFilter f)
+        {
+            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            head.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = TabColors.Brush(f.Color), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center });
+            t.Header = new Border { Child = head, BorderBrush = TabColors.Brush(f.Color), BorderThickness = new Thickness(0, 0, 0, 3), Padding = new Thickness(0, 0, 0, 1) };
+            t.Background = TabColors.Brush(f.Color, 0x38);
+            t.ToolTip = "Gespeicherte Ansicht – " + f.Describe();
+            System.Windows.Automation.AutomationProperties.SetName(t, f.Name);
+        }
+
+        void StoreFilter(GpoFilter f, TabItem t)
+        {
+            try { FilterStore.Put(f); }
+            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            if (t != null) StyleFilterTab(t, f);
+        }
+
+        void MoveFilterTab(TabItem t, int step)
+        {
+            List<TabItem> mine = tabs.Items.OfType<TabItem>().Where(x => !string.IsNullOrEmpty(x.Uid)).ToList();
+            int i = mine.IndexOf(t), j = i + step;
+            if (i < 0 || j < 0 || j >= mine.Count) return;
+            List<string> ids = mine.Select(x => x.Uid).ToList();
+            ids[i] = mine[j].Uid; ids[j] = t.Uid;
+            try { FilterStore.Reorder(ids); }
+            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            bool sel = t.IsSelected;
+            int at = tabs.Items.IndexOf(mine[j]);
+            tabs.Items.Remove(t);
+            tabs.Items.Insert(at, t);
+            if (sel) t.IsSelected = true;
+        }
+
+        // Aus dem Tab „Inhalt“ oder einer Ansicht: aktuellen Filter als neuen Tab speichern.
+        public void SaveFilterAsTab(Node n, GpoFilter f)
+        {
+            if (n.Domain == null) return;
+            f.Domain = n.Domain.Dns;
+            f.Color = TabColors.All[FilterStore.For(f.Domain).Count % TabColors.All.Length][1];
+            if (!FilterTabDialog.Ask(this, "Gefilterte Ansicht als Tab speichern", f)) return;
+            try { FilterStore.Put(f); }
+            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            TabItem t = FilterTab(n, f);
+            int at = tabs.Items.Count;
+            for (int i = 0; i < tabs.Items.Count; i++) if (HeaderText((TabItem)tabs.Items[i]) == "Delegierung") { at = i; break; }
+            tabs.Items.Insert(at, t);
+            t.IsSelected = true;
+        }
+
+        // Geänderten Filter in einer gespeicherten Ansicht übernehmen.
+        public void UpdateFilterTab(GpoListView view, GpoFilter f)
+        {
+            try { FilterStore.Put(f); }
+            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            view.MarkSaved(f);
+            var t = view.Parent as TabItem;
+            if (t != null) StyleFilterTab(t, view.Saved);
+        }
+
+        static string HeaderText(TabItem t)
+        {
+            return t.Header as string ?? System.Windows.Automation.AutomationProperties.GetName(t);
         }
 
         FrameworkElement LinkedTab(Node n)
@@ -722,7 +816,7 @@ namespace Adugpc
             var t = tabs.SelectedItem as TabItem;
             ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
             if (lv == null) { MessageBox.Show(this, "Dieser Tab enthält keine Liste.", "ADUGPC"); return; }
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + t.Header + ".csv" };
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + HeaderText(t) + ".csv" };
             if (dlg.ShowDialog(this) != true) return;
             try { Lists.ExportCsv(lv, dlg.FileName); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -806,7 +900,7 @@ namespace Adugpc
         void SelectTab(string tab)
         {
             if (tab == null) return;
-            foreach (TabItem t in tabs.Items) if ((string)t.Header == tab) { t.IsSelected = true; return; }
+            foreach (TabItem t in tabs.Items) if (HeaderText(t) == tab) { t.IsSelected = true; return; }
         }
 
         void Render(string png)

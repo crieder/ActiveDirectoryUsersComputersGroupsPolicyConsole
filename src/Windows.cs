@@ -11,9 +11,8 @@ namespace Adugpc
 {
     // Objektliste wie in ADUC (erweiterte Ansicht). Doppelklick auf einen Container öffnet ihn,
     // auf ein Objekt die Eigenschaften; Umschalt öffnet ein neues Fenster ab dieser Stelle.
-    public class ContentView : DockPanel
+    public class ContentView : CountedPanel
     {
-        readonly MainWindow owner;
         readonly DirectoryBase dir;
         readonly Node node;
         readonly ListView list;
@@ -21,9 +20,9 @@ namespace Adugpc
         readonly Button up;
         string listDn, focusDn;
 
-        public ContentView(MainWindow owner, DirectoryBase dir, Node node, string focusDn)
+        public ContentView(MainWindow owner, DirectoryBase dir, Node node, string focusDn) : base(owner)
         {
-            this.owner = owner; this.dir = dir; this.node = node; this.focusDn = focusDn;
+            this.dir = dir; this.node = node; this.focusDn = focusDn;
             var bar = new DockPanel { Margin = new Thickness(4, 4, 4, 2) };
             up = new Button
             {
@@ -41,15 +40,6 @@ namespace Adugpc
             Children.Add(list);
             Wire();
             Load(node.Dn);
-        }
-
-        public string CountText { get; private set; }
-
-        void SetCount(string text)
-        {
-            CountText = text;
-            var t = Parent as TabItem;
-            if (t == null || t.IsSelected) owner.SetCount(text);
         }
 
         public AdObject SelectedObject
@@ -225,14 +215,14 @@ namespace Adugpc
 
     public static class InputBox
     {
-        public static string Ask(Window owner, string title, string prompt)
+        public static string Ask(Window owner, string title, string prompt, string value = null)
         {
             var w = new Window
             {
                 Title = title, Owner = owner, SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
             };
-            var box = new TextBox { Width = 320, Margin = new Thickness(0, 8, 0, 12) };
+            var box = new TextBox { Width = 320, Margin = new Thickness(0, 8, 0, 12), Text = value ?? "" };
             var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
             var cancel = new Button { Content = "Abbrechen", Width = 80, IsCancel = true };
             ok.Click += (s, e) => w.DialogResult = true;
@@ -243,7 +233,7 @@ namespace Adugpc
             panel.Children.Add(box);
             panel.Children.Add(buttons);
             w.Content = panel;
-            w.Loaded += (s, e) => box.Focus();
+            w.Loaded += (s, e) => { box.Focus(); box.SelectAll(); };
             return w.ShowDialog() == true ? box.Text : null;
         }
     }

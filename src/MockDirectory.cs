@@ -138,7 +138,7 @@ namespace Adugpc
 
         public override List<AdObject> FindGpLinks(string guid)
         {
-            return all.Where(e => (e.O.Attr("gPLink") ?? "").IndexOf(guid, StringComparison.OrdinalIgnoreCase) >= 0)
+            return all.Where(e => { string l = e.O.Attr("gPLink") ?? ""; return guid == null ? l.Length > 0 : l.IndexOf(guid, StringComparison.OrdinalIgnoreCase) >= 0; })
                       .Select(e => e.O).ToList();
         }
 

@@ -114,6 +114,7 @@ namespace Adugpc
         public string Location { get; set; }
         public string Path { get; set; }
         public int Order { get; set; }
+        public int Links { get; set; }
         public string Enforced { get; set; }
         public string Enabled { get; set; }
         public string Value { get; set; }

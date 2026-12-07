@@ -228,7 +228,7 @@ namespace Adugpc
         public override List<AdObject> FindGpLinks(string guid)
         {
             var list = new List<AdObject>();
-            string filter = "(gPLink=*" + Escape(guid) + "*)";
+            string filter = guid == null ? "(gPLink=*)" : "(gPLink=*" + Escape(guid) + "*)";
             var bases = Domains().Select(d => d.Nc).ToList();
             bases.Add("CN=Sites," + configNc);
             foreach (string b in bases)

@@ -87,6 +87,47 @@ namespace Adugpc
             Check(Ad.IsDisabled(d.Get("CN=Bernd Huber,OU=Vertrieb,OU=Firma," + dom)), "deaktiviertes Konto");
             Check(!d.Get("CN=Users," + dom).AdvancedOnly && d.Get("CN=Users," + dom).IsContainer, "CN=Users ist Container");
 
+            // Verknüpfungen je GPO mit einer Suche
+            Dictionary<string, int> lc = d.GpoLinkCounts();
+            Func<string, int> linkCount = n => { int c; return lc.TryGetValue(gpos.First(g => g.Name == n).Guid, out c) ? c : 0; };
+            Eq(1, linkCount("Default Domain Policy"), "Verknüpfungen Default Domain Policy");
+            Eq(1, linkCount("Standort-Proxy"), "Verknüpfungen Standort-Proxy");
+            Eq(0, linkCount("Kiosk-Sperre"), "Verknüpfungen Kiosk-Sperre");
+
+            // GPO-Filter
+            var rowsF = gpos.Select(g => new Row { Name = g.Name, Status = g.Status, Wmi = d.WmiName(g), Links = linkCount(g.Name) }).ToList();
+            Func<GpoFilter, string> hits = f => string.Join("|", rowsF.Where(f.Matches).Select(r => r.Name));
+            Eq(9, rowsF.Count(new GpoFilter().Matches), "leerer Filter zeigt alles");
+            Eq("Client-Basis|Sicherheits-Basis", hits(new GpoFilter { Text = "basis" }), "Text ohne Groß-/Kleinschreibung");
+            Eq("Client-Basis", hits(new GpoFilter { Text = "basis -sicher" }), "Ausschluss mit -");
+            Eq("Default Domain Controllers Policy|Default Domain Policy", hits(new GpoFilter { Text = "def*policy" }), "Platzhalter *");
+            Eq("Kiosk-Sperre", hits(new GpoFilter { Linked = GpoFilter.LinkedNo }), "nicht verknüpft");
+            Eq("Client-Basis", hits(new GpoFilter { Wmi = "windows 11" }), "WMI-Filter");
+            Eq("Kiosk-Sperre", hits(new GpoFilter { Status = "Alle Einstellungen deaktiviert" }), "GPO-Status");
+            Eq("Client-Basis|Server-Härtung", hits(new GpoFilter { Text = "Benutzerkonfiguration" }), "Text sucht auch im Status");
+            Check(new GpoFilter { Text = " a ", Status = null }.SameCriteria(new GpoFilter { Text = "a", Status = GpoFilter.All }), "SameCriteria mit Leerwerten");
+
+            // Gespeicherte Ansichten
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-" + Guid.NewGuid().ToString("N"), "gpo-filter.json");
+            FilterStore.FilePath = tmp;
+            Eq(0, FilterStore.For("corp.test").Count, "noch keine Ansichten");
+            var fa = new GpoFilter { Domain = "corp.test", Name = "Basis", Color = "#C0504D", Text = "basis" };
+            var fb = new GpoFilter { Domain = "corp.test", Name = "Ohne Link", Linked = GpoFilter.LinkedNo };
+            FilterStore.Put(fa); FilterStore.Put(fb); FilterStore.Put(new GpoFilter { Domain = "andere.test", Name = "X" });
+            Check(!string.IsNullOrEmpty(fa.Id), "Id vergeben");
+            Eq("Basis|Ohne Link", string.Join("|", FilterStore.For("CORP.test").Select(f => f.Name)), "Ansichten je Domäne");
+            fa.Text = "kiosk"; fa.Name = "Kiosk"; FilterStore.Put(fa);
+            List<GpoFilter> back = FilterStore.For("corp.test");
+            Check(back.Count == 2 && back[0].Name == "Kiosk" && back[0].Text == "kiosk" && back[0].Color == "#C0504D", "Ansicht geändert, Reihenfolge bleibt");
+            FilterStore.Reorder(new List<string> { fb.Id, fa.Id });
+            Eq("Ohne Link|Kiosk", string.Join("|", FilterStore.For("corp.test").Select(f => f.Name)), "Reihenfolge geändert");
+            Eq(1, FilterStore.For("andere.test").Count, "andere Domäne unberührt");
+            FilterStore.Remove(fb.Id);
+            Eq("Kiosk", string.Join("|", FilterStore.For("corp.test").Select(f => f.Name)), "Ansicht gelöscht");
+            System.IO.File.WriteAllText(tmp, "kaputt{");
+            Eq(0, FilterStore.For("corp.test").Count, "beschädigte Datei wird ignoriert");
+            System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(tmp), true);
+
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;
         }

@@ -124,7 +124,21 @@ namespace Adugpc
         public abstract AdObject Get(string dn);
         public abstract AclInfo Acl(string dn);
         // Alle Domänen, OUs und Standorte, deren gPLink die GPO-GUID enthält.
-        public abstract List<AdObject> FindGpLinks(string guid);
+        public abstract List<AdObject> FindGpLinks(string guid);   // guid == null: alle Objekte mit gPLink
+
+        // Anzahl der Verknüpfungen je GPO-GUID (Domänen, OUs, Standorte), mit einer einzigen Suche.
+        public Dictionary<string, int> GpoLinkCounts()
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (AdObject o in FindGpLinks(null))
+                foreach (LinkInfo l in Links(o))
+                {
+                    int n;
+                    counts.TryGetValue(l.Guid ?? "", out n);
+                    counts[l.Guid ?? ""] = n + 1;
+                }
+            return counts;
+        }
         public abstract List<AdObject> Search(string baseDn, string text);
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
