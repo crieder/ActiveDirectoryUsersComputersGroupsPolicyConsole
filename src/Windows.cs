@@ -98,6 +98,7 @@ namespace Adugpc
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => { if (SelectedObject != null) MainWindow.CopyText(SelectedObject.Dn); }));
             cm.Opened += (s, e) => { bool any = SelectedObject != null; foreach (MenuItem m in cm.Items.OfType<MenuItem>()) m.IsEnabled = any; };
+            owner.AttachObjectMenu(cm, () => SelectedObject, () => listDn);
         }
     }
 

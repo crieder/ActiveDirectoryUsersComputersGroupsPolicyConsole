@@ -55,6 +55,15 @@ namespace Adugpc
                         blocked ? "Vererbung wieder aktivieren" : "Vererbung deaktivieren",
                         new[] { "Container: " + Ad.Canonical(n.Dn), "Vererbung deaktiviert: " + Ad.YesNo(blocked) + " → " + Ad.YesNo(!blocked) },
                         null, w => w.BlockInheritance(n.Dn, !blocked), n)));
+                    AdObject self = dir.Get(n.Dn);
+                    if (dir.AdWriter != null && self != null)
+                    {
+                        if (n.Kind == NodeKind.Ou) list.AddRange(ObjectItems(self, n));
+                        else list.Add(NewMenu(n.Dn, self));
+                    }
+                    break;
+                case NodeKind.Container:
+                    if (dir.AdWriter != null) list.Add(NewMenu(n.Dn, dir.Get(n.Dn)));
                     break;
                 case NodeKind.GpoLink:
                     if (n.Som == null) break;

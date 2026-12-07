@@ -38,6 +38,15 @@ namespace Adugpc
         GpoWriter writer;
 
         public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server)); } }
+        AdWriter adWriter;
+        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry)); } }
+
+        public override List<AdObject> Containers(string domainNc)
+        {
+            List<AdObject> list = FindAll(domainNc, "(|(objectClass=organizationalUnit)(&(objectClass=container)(!(showInAdvancedViewOnly=TRUE)))(objectClass=domainDNS))", SearchScope.Subtree, 0);
+            list.Sort((a, b) => string.Compare(Ad.Canonical(a.Dn), Ad.Canonical(b.Dn), StringComparison.CurrentCultureIgnoreCase));
+            return list;
+        }
 
         public LdapDirectory(string server)
         {

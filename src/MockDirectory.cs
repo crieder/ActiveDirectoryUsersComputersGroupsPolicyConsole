@@ -193,6 +193,144 @@ namespace Adugpc
             return c;
         }
 
+        MockAdWriter adWriter;
+        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new MockAdWriter(this)); } }
+
+        class MockAdWriter : AdWriter
+        {
+            readonly MockDirectory m;
+            readonly HashSet<string> protectedDns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public MockAdWriter(MockDirectory m) { this.m = m; }
+
+            string Add(string parentDn, string rdn, string cls, params string[] attrs)
+            {
+                m.Need(parentDn);
+                string dn = rdn + "," + parentDn;
+                if (m.Get(dn) != null) throw new InvalidOperationException("Ein Objekt mit diesem Namen gibt es hier schon.");
+                var e = new Entry { O = new AdObject { Dn = dn } };
+                e.O.Attrs["objectClass"] = new List<string> { "top", cls };
+                for (int i = 0; i + 1 < attrs.Length; i += 2) if (!string.IsNullOrEmpty(attrs[i + 1])) e.O.Attrs[attrs[i]] = new List<string> { attrs[i + 1] };
+                m.Put(e);
+                return dn;
+            }
+
+            void Set(string dn, string attr, string value)
+            {
+                Entry e = m.Need(dn);
+                if (value == null) e.O.Attrs.Remove(attr); else e.O.Attrs[attr] = new List<string> { value };
+                m.Put(e);
+            }
+
+            public override string CreateOu(string parentDn, string name, bool protect)
+            {
+                string dn = Add(parentDn, "OU=" + EscapeRdn(name), "organizationalUnit");
+                if (protect) protectedDns.Add(dn);
+                return dn;
+            }
+
+            public override string CreateUser(string parentDn, string givenName, string surname, string cn, string sam, string upn)
+            {
+                return Add(parentDn, "CN=" + EscapeRdn(cn), "user", "sAMAccountName", sam, "userPrincipalName", upn, "givenName", givenName, "sn", surname,
+                    "displayName", cn, "userAccountControl", (UacNormal | UacDisabled).ToString(CultureInfo.InvariantCulture));
+            }
+
+            public override string CreateGroup(string parentDn, string name, string sam, GroupScope scope, bool security)
+            {
+                return Add(parentDn, "CN=" + EscapeRdn(name), "group", "sAMAccountName", sam, "groupType", GroupType(scope, security).ToString(CultureInfo.InvariantCulture));
+            }
+
+            // DN eines Objekts samt Unterobjekten ändern und Verweise (member/memberOf) nachziehen.
+            string Relocate(string dn, string newDn)
+            {
+                if (m.Get(newDn) != null) throw new InvalidOperationException("Ein Objekt mit diesem Namen gibt es dort schon.");
+                Entry root = m.Need(dn);
+                string oldDn = root.O.Dn;
+                foreach (Entry e in m.all.Where(x => Ad.IsUnder(x.O.Dn, oldDn)).ToList())
+                {
+                    m.byDn.Remove(e.O.Dn);
+                    e.O.Dn = e.O.Dn.Substring(0, e.O.Dn.Length - oldDn.Length) + newDn;
+                    m.byDn[e.O.Dn] = e;
+                }
+                foreach (Entry e in m.all)
+                    foreach (string a in new[] { "member", "memberOf" })
+                    {
+                        List<string> v = e.O.AttrList(a);
+                        for (int i = 0; i < v.Count; i++) if (Ad.IsUnder(v[i], oldDn)) v[i] = v[i].Substring(0, v[i].Length - oldDn.Length) + newDn;
+                    }
+                if (protectedDns.Remove(oldDn)) protectedDns.Add(newDn);
+                root.O.Attrs["name"] = new List<string> { Ad.RdnValue(newDn) };
+                m.Put(root);
+                return newDn;
+            }
+
+            public override string Rename(string dn, string newName) { return Relocate(dn, NewDn(dn, newName)); }
+
+            public override string Move(string dn, string newParentDn)
+            {
+                m.Need(newParentDn);
+                if (Ad.IsUnder(newParentDn, dn)) throw new InvalidOperationException("Ein Container kann nicht in sich selbst verschoben werden.");
+                return Relocate(dn, dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn);
+            }
+
+            public override void Delete(string dn)
+            {
+                Entry e = m.Need(dn);
+                if (protectedDns.Contains(e.O.Dn)) throw new UnauthorizedAccessException("Das Objekt ist vor versehentlichem Löschen geschützt.");
+                if (m.Children(e.O.Dn).Count > 0) throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen.");
+                foreach (string g in e.O.AttrList("memberOf").ToList()) RemoveMember(g, e.O.Dn);
+                foreach (string mem in e.O.AttrList("member").ToList()) RemoveMember(e.O.Dn, mem);
+                m.all.Remove(e);
+                m.byDn.Remove(e.O.Dn);
+                m.ClearCache();
+            }
+
+            public override void SetEnabled(string dn, bool enabled)
+            {
+                int uac;
+                int.TryParse(m.Need(dn).O.Attr("userAccountControl"), out uac);
+                Set(dn, "userAccountControl", (enabled ? uac & ~UacDisabled : uac | UacDisabled).ToString(CultureInfo.InvariantCulture));
+            }
+
+            public override void SetDescription(string dn, string text) { Set(dn, "description", string.IsNullOrEmpty(text) ? null : text); }
+
+            static void Edit(Entry e, string attr, string value, bool add)
+            {
+                List<string> v = e.O.AttrList(attr);
+                if (!e.O.Attrs.ContainsKey(attr)) e.O.Attrs[attr] = v;
+                v.RemoveAll(x => Ad.SameDn(x, value));
+                if (add) v.Add(value);
+                if (v.Count == 0) e.O.Attrs.Remove(attr);
+            }
+
+            public override void AddMember(string groupDn, string memberDn)
+            {
+                Entry g = m.Need(groupDn), mem = m.Need(memberDn);
+                if (g.O.AttrList("member").Any(x => Ad.SameDn(x, memberDn))) throw new InvalidOperationException("Das Objekt ist bereits Mitglied dieser Gruppe.");
+                Edit(g, "member", mem.O.Dn, true); Edit(mem, "memberOf", g.O.Dn, true);
+                m.Put(g); m.Put(mem);
+            }
+
+            public override void RemoveMember(string groupDn, string memberDn)
+            {
+                Entry g = m.Need(groupDn);
+                Edit(g, "member", memberDn, false);
+                Entry mem;
+                if (m.byDn.TryGetValue(memberDn, out mem)) { Edit(mem, "memberOf", g.O.Dn, false); m.Put(mem); }
+                m.Put(g);
+            }
+
+            public override void ResetPassword(string dn, string password, bool mustChange, bool unlock)
+            {
+                if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("Das Kennwort darf nicht leer sein.");
+                Set(dn, "pwdLastSet", mustChange ? "Nie" : DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture));
+                if (unlock) Set(dn, "lockoutTime", null);
+            }
+
+            public override bool IsProtected(string dn) { return protectedDns.Contains(dn); }
+
+            public override void SetProtected(string dn, bool on) { m.Need(dn); if (on) protectedDns.Add(dn); else protectedDns.Remove(dn); }
+        }
+
         class MockWriter : GpoWriter
         {
             readonly MockDirectory m;

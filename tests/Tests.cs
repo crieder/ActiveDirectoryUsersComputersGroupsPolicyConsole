@@ -189,6 +189,46 @@ namespace Adugpc
             Check(!GpoWriter.IsAccessDenied(new InvalidOperationException("x")), "anderer Fehler ist keine Rechtefrage");
             System.IO.Directory.Delete(GpoWriter.DataFolder, true);
 
+            // Schreiben wie ADUC (Testdomäne)
+            Eq("CN=\\#a\\,b\\ ", "CN=" + AdWriter.EscapeRdn("#a,b "), "RDN maskiert");
+            Eq(unchecked((int)0x80000002), AdWriter.GroupType(GroupScope.Global, true), "Gruppentyp global, Sicherheit");
+            AdWriter aw = m.AdWriter;
+            string firma = "OU=Firma," + dom;
+            string ou = aw.CreateOu(firma, "Test-OU", true);
+            Check(m.Get(ou) != null && aw.IsProtected(ou), "OU angelegt und geschützt");
+            string usr = aw.CreateUser(ou, "Max", "Muster", "Max Muster", "mmuster", "mmuster@corp.test");
+            Check(Ad.IsDisabled(m.Get(usr)) && m.Get(usr).Attr("sAMAccountName") == "mmuster", "Benutzer deaktiviert angelegt");
+            aw.SetEnabled(usr, true);
+            Check(!Ad.IsDisabled(m.Get(usr)), "Benutzer aktiviert");
+            string grp = aw.CreateGroup(ou, "GG-Neu", "GG-Neu", GroupScope.Global, true);
+            aw.AddMember(grp, usr);
+            Check(m.Get(usr).AttrList("memberOf").Contains(grp), "Mitglied hinzugefügt");
+            aw.SetDescription(usr, "Beschreibung 1");
+            Eq("Beschreibung 1", m.Get(usr).Attr("description"), "Beschreibung gesetzt");
+            string ou2 = aw.Rename(ou, "Test-OU 2");
+            string usr2 = "CN=Max Muster," + ou2, grp2 = "CN=GG-Neu," + ou2;
+            Check(m.Get(ou) == null && m.Get(usr2) != null && aw.IsProtected(ou2), "OU umbenannt samt Inhalt und Schutz");
+            Check(m.Get(grp2).AttrList("member").Contains(usr2) && m.Get(usr2).AttrList("memberOf").Contains(grp2), "Mitgliedschaft nachgezogen");
+            string usr3 = aw.Move(usr2, vertrieb);
+            Check(m.Get(usr3) != null && m.Get(grp2).AttrList("member").Contains(usr3), "Benutzer verschoben");
+            threw = false;
+            try { aw.Move(ou2, ou2); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "OU nicht in sich selbst verschiebbar");
+            threw = false;
+            try { aw.Delete(ou2); } catch (UnauthorizedAccessException) { threw = true; }
+            Check(threw, "geschützte OU nicht löschbar");
+            aw.SetProtected(ou2, false);
+            threw = false;
+            try { aw.Delete(ou2); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "nicht leere OU nicht löschbar");
+            aw.ResetPassword(usr3, "x", true, true);
+            Eq("Nie", m.Get(usr3).Attr("pwdLastSet"), "Kennwort muss geändert werden");
+            aw.RemoveMember(grp2, usr3);
+            Check(!m.Get(usr3).AttrList("memberOf").Any(), "Mitglied entfernt");
+            aw.Delete(usr3); aw.Delete(grp2); aw.Delete(ou2);
+            Check(m.Get(usr3) == null && m.Get(ou2) == null, "Objekte gelöscht");
+            Check(m.Containers(dom).Any(c => Ad.SameDn(c.Dn, vertrieb)) && !m.Containers(dom).Any(c => c.AdvancedOnly), "Zielcontainer ohne erweiterte");
+
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;
         }

@@ -151,6 +151,25 @@ namespace Adugpc
 
         // Schreibzugriff (null: diese Quelle kann nicht schreiben).
         public virtual GpoWriter Writer { get { return null; } }
+        public virtual AdWriter AdWriter { get { return null; } }
+
+        // Domäne, OUs und Container einer Domäne (Ziele für „Verschieben“), sortiert nach Pfad.
+        public virtual List<AdObject> Containers(string domainNc)
+        {
+            var list = new List<AdObject>();
+            var todo = new Queue<string>();
+            todo.Enqueue(domainNc);
+            while (todo.Count > 0)
+            {
+                string dn = todo.Dequeue();
+                AdObject o = Get(dn);
+                if (o != null) list.Add(o);
+                foreach (AdObject c in Children(dn))
+                    if (Ad.IsOu(c) || (c.IsContainer && !c.AdvancedOnly)) todo.Enqueue(c.Dn);
+            }
+            list.Sort((a, b) => string.Compare(Ad.Canonical(a.Dn), Ad.Canonical(b.Dn), StringComparison.CurrentCultureIgnoreCase));
+            return list;
+        }
 
         public virtual string GpoComment(GpoInfo g)
         {
