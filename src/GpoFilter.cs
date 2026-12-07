@@ -326,7 +326,7 @@ namespace Adugpc
     // Dialog „Gefilterte Ansicht als Tab speichern“: Name und Farbe.
     public static class FilterTabDialog
     {
-        public static bool Ask(Window owner, string title, GpoFilter f, bool askName = true)
+        public static bool Ask(Window owner, string title, GpoFilter f)
         {
             var w = new Window
             {
@@ -335,11 +335,8 @@ namespace Adugpc
             };
             var panel = new StackPanel { Margin = new Thickness(14) };
             var box = new TextBox { Width = 320, Margin = new Thickness(0, 4, 0, 12), Text = f.Name ?? "" };
-            if (askName)
-            {
-                panel.Children.Add(new TextBlock { Text = "Name des Tabs:" });
-                panel.Children.Add(box);
-            }
+            panel.Children.Add(new TextBlock { Text = "Name des Tabs:" });
+            panel.Children.Add(box);
             panel.Children.Add(new TextBlock { Text = "Farbe:" });
             var colors = new WrapPanel { Margin = new Thickness(0, 4, 0, 8), Width = 330 };
             string chosen = f.Color ?? TabColors.All[0][1];
@@ -360,16 +357,16 @@ namespace Adugpc
             var cancel = new Button { Content = "Abbrechen", Width = 80, IsCancel = true };
             ok.Click += (s, e) =>
             {
-                if (askName && box.Text.Trim().Length == 0) { box.Focus(); return; }
+                if (box.Text.Trim().Length == 0) { box.Focus(); return; }
                 w.DialogResult = true;
             };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             buttons.Children.Add(ok); buttons.Children.Add(cancel);
             panel.Children.Add(buttons);
             w.Content = panel;
-            w.Loaded += (s, e) => { if (askName) { box.Focus(); box.SelectAll(); } };
+            w.Loaded += (s, e) => { box.Focus(); box.SelectAll(); };
             if (w.ShowDialog() != true) return false;
-            if (askName) f.Name = box.Text.Trim();
+            f.Name = box.Text.Trim();
             f.Color = chosen;
             return true;
         }

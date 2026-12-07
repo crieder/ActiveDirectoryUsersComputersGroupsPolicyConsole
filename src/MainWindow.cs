@@ -512,8 +512,7 @@ namespace Adugpc
             {
                 if (MessageBox.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUGPC",
                     MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                try { FilterStore.Remove(f.Id); }
-                catch (Exception ex) { MessageBox.Show(this, "Löschen fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+                if (!TrySave(() => FilterStore.Remove(f.Id))) return;
                 if (t.IsSelected) tabs.SelectedIndex = 0;
                 tabs.Items.Remove(t);
             }));
@@ -534,8 +533,7 @@ namespace Adugpc
 
         void StoreFilter(GpoFilter f, TabItem t)
         {
-            try { FilterStore.Put(f); }
-            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            if (!TrySave(() => FilterStore.Put(f))) return;
             if (t != null) StyleFilterTab(t, f);
         }
 
@@ -546,8 +544,7 @@ namespace Adugpc
             if (i < 0 || j < 0 || j >= mine.Count) return;
             List<string> ids = mine.Select(x => x.Uid).ToList();
             ids[i] = mine[j].Uid; ids[j] = t.Uid;
-            try { FilterStore.Reorder(ids); }
-            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            if (!TrySave(() => FilterStore.Reorder(ids))) return;
             bool sel = t.IsSelected;
             int at = tabs.Items.IndexOf(mine[j]);
             tabs.Items.Remove(t);
@@ -562,8 +559,7 @@ namespace Adugpc
             f.Domain = n.Domain.Dns;
             f.Color = TabColors.All[FilterStore.For(f.Domain).Count % TabColors.All.Length][1];
             if (!FilterTabDialog.Ask(this, "Gefilterte Ansicht als Tab speichern", f)) return;
-            try { FilterStore.Put(f); }
-            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            if (!TrySave(() => FilterStore.Put(f))) return;
             TabItem t = FilterTab(n, f);
             int at = tabs.Items.Count;
             for (int i = 0; i < tabs.Items.Count; i++) if (HeaderText((TabItem)tabs.Items[i]) == "Delegierung") { at = i; break; }
@@ -574,11 +570,17 @@ namespace Adugpc
         // Geänderten Filter in einer gespeicherten Ansicht übernehmen.
         public void UpdateFilterTab(GpoListView view, GpoFilter f)
         {
-            try { FilterStore.Put(f); }
-            catch (Exception ex) { MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            if (!TrySave(() => FilterStore.Put(f))) return;
             view.MarkSaved(f);
             var t = view.Parent as TabItem;
             if (t != null) StyleFilterTab(t, view.Saved);
+        }
+
+        // Gespeicherte Ansichten schreiben; Fehler (z. B. kein Schreibrecht im Profil) als Meldung statt Absturz.
+        bool TrySave(Action save)
+        {
+            try { save(); return true; }
+            catch (Exception ex) { MessageBox.Show(this, "Die Ansicht konnte nicht gespeichert werden: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         }
 
         static string HeaderText(TabItem t)
