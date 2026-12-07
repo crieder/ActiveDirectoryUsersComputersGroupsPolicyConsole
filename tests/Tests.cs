@@ -199,6 +199,16 @@ namespace Adugpc
             string usr = aw.CreateUser(ou, "Max", "Muster", "Max Muster", "mmuster", "mmuster@corp.test");
             Check(Ad.IsDisabled(m.Get(usr)) && m.Get(usr).Attr("sAMAccountName") == "mmuster", "Benutzer deaktiviert angelegt");
             Check(MainWindow.NoPassword(m.Get(usr)), "neuer Benutzer ohne Kennwort erkannt (Warnung beim Aktivieren)");
+            string oldStore = Connections.Store;
+            Connections.Store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-verbindungen-" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                for (int i = 1; i <= 12; i++) Connections.Remember("dc" + i + ".firma.local");
+                Connections.Remember("DC3.firma.local");
+                List<string> rec = Connections.Recent();
+                Check(rec.Count == 10 && rec[0] == "DC3.firma.local" && rec[1] == "dc12.firma.local" && rec.Count(x => x.Equals("dc3.firma.local", StringComparison.OrdinalIgnoreCase)) == 1, "Verbindungen: zuletzt verwendete zuerst, ohne Doppelte, höchstens 10");
+            }
+            finally { System.IO.File.Delete(Connections.Store); Connections.Store = oldStore; }
             Check(!m.Children(firma).Concat(m.Children(dom)).Any(x => MainWindow.NoPassword(x) && x.Dn != usr), "vorhandene Demo-Benutzer gelten als mit Kennwort");
             aw.SetEnabled(usr, true);
             Check(!Ad.IsDisabled(m.Get(usr)), "Benutzer aktiviert");

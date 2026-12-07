@@ -8,6 +8,7 @@
 using System;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -63,6 +64,7 @@ namespace Adugpc
             try
             {
                 dir = demo ? MockDirectory.FromResource() : mock != null ? MockDirectory.FromFile(mock) : (DirectoryBase)new LdapDirectory(server);
+                if (!demo && mock == null) Connections.Remember(server);
             }
             catch (Exception ex)
             {
@@ -97,7 +99,11 @@ namespace Adugpc
                     Title = "ADUGPC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                     WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, Icon = Glyphs.AppIcon
                 };
-                var box = new TextBox { Width = 340, Margin = new Thickness(0, 4, 0, 12), Text = server ?? "" };
+                // Bearbeitbares Auswahlfeld: zuletzt verwendet, aktuelle Domäne, gefundene DCs; freie Eingabe bleibt möglich.
+                // Die aufgeklappte Liste ist mindestens so breit wie das Feld und wächst mit dem längsten Eintrag (kein Abschneiden).
+                var box = new ComboBox { Width = 340, Margin = new Thickness(0, 4, 0, 12), IsEditable = true, IsTextSearchEnabled = false, ItemsSource = Connections.Known(), Text = server ?? "" };
+                AutomationProperties.SetName(box, "Domäne oder Domänencontroller");
+                Connections.FindDcs(box);
                 string choice = null;
                 var connect = new Button { Content = "Verbinden", Width = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
                 var demoBtn = new Button { Content = "Testdomäne öffnen", Width = 130, Margin = new Thickness(0, 0, 8, 0) };
@@ -118,7 +124,7 @@ namespace Adugpc
                 if (choice == "demo") return MockDirectory.FromResource();
                 if (choice != "connect") return null;
                 server = box.Text.Trim();
-                try { return new LdapDirectory(server); }
+                try { var d = new LdapDirectory(server); Connections.Remember(server); return d; }
                 catch (Exception ex) { error = ex.Message; }
             }
         }
