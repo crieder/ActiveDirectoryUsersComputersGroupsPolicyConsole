@@ -1,0 +1,18 @@
+# Änderungen
+
+## 1.1.0
+
+- **Lokale Sicherheitsrichtlinie** (wie secpol.msc), lokal oder per WinRM auf einem anderen Computer: Kontorichtlinien, Überwachung, Benutzerrechte und Sicherheitsoptionen anzeigen und ändern.
+  - Werte aus GPOs sind gesperrt. Ein lokal überschriebener GPO-Wert wird gekennzeichnet, weil er nur bis zum nächsten Anwenden der Domänenrichtlinie gilt. `gpupdate /force` gibt es per Knopf.
+  - Domänencontroller werden nur gelesen.
+  - Sperren schützen gegen Aussperren. Vor jeder Änderung wird gesichert, auf Konflikte geprüft und nach der Änderung nachgeprüft. Aus einer Sicherung lässt sich wiederherstellen.
+  - Vorlagen: Werte speichern und auf Knopfdruck anwenden.
+- **Erweiterte Überwachungsrichtlinie** auf Computern: Der Tab „Überwachung“ schaltet zwischen klassischen Kategorien und den 60 Unterkategorien (auditpol) um, mit Sicherung und Wiederherstellen.
+- **GPO-Tab „Sicherheit“**: Sicherheitseinstellungen im GPO bearbeiten (`GptTmpl.inf`).
+  - Enthalten sind Kontorichtlinien mit Kerberos, Überwachung, Benutzerrechte und Sicherheitsoptionen, dazu die erweiterte Überwachung (`audit.csv`).
+  - Jede Änderung ist zeilengenau, erhöht die GPO-Version, sichert vorher, prüft auf Konflikte und hat dieselben Sperren gegen Aussperren wie die lokale Richtlinie.
+- Namen für vordefinierte Gruppen, die es nur auf Domänencontrollern gibt (etwa Server-Operatoren), und für Sicherheitsoptionen, deren Text in Windows fehlt (Windows 11 25H2: „Keine LAN Manager-Hashwerte … speichern“).
+
+## 1.0.0 (2026-12-08)
+
+- Erste Version: Active Directory-Benutzer und -Computer und die Gruppenrichtlinienverwaltung in einem Fenster. Einzelne EXE ohne Installation, Testdomäne mit `/demo`.

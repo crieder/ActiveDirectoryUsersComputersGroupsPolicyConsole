@@ -326,7 +326,9 @@ namespace Aducgpc
                     if (!strings.TryGetValue(k, out v)) return k;
                 }
                 if (v.StartsWith("@", StringComparison.Ordinal) && resolveString != null) { string r = resolveString(v); if (!string.IsNullOrEmpty(r)) return r; }
-                return v.StartsWith("@", StringComparison.Ordinal) ? t.Trim('%') : v;
+                string fb;
+                if (v.StartsWith("@", StringComparison.Ordinal)) return OptionNames.TryGetValue(t.Trim('%'), out fb) ? fb : t.Trim('%');
+                return v;
             };
             foreach (string line in lines)
             {
@@ -401,8 +403,22 @@ namespace Aducgpc
             string sid = entry.StartsWith("*", StringComparison.Ordinal) ? entry.Substring(1) : null;
             string n;
             if (sid == null) return entry;
-            return names != null && names.TryGetValue(sid, out n) && !string.IsNullOrEmpty(n) ? n : sid;
+            if (names != null && names.TryGetValue(sid, out n) && !string.IsNullOrEmpty(n)) return n;
+            return BuiltinNames.TryGetValue(sid, out n) ? n : sid;
         }
+
+        // Vordefinierte Gruppen, die es nur auf Domänencontrollern gibt; Clients können sie nicht auflösen.
+        static readonly Dictionary<string, string> BuiltinNames = new Dictionary<string, string>
+        {
+            { "S-1-5-32-548", @"VORDEFINIERT\Konten-Operatoren" }, { "S-1-5-32-549", @"VORDEFINIERT\Server-Operatoren" },
+            { "S-1-5-32-550", @"VORDEFINIERT\Druck-Operatoren" }, { "S-1-5-32-554", @"VORDEFINIERT\Prä-Windows 2000 kompatibler Zugriff" },
+        };
+
+        // Optionsnamen, deren Text in wsecedit.dll fehlen kann (Windows 11 25H2: NoLMHash, -59058).
+        static readonly Dictionary<string, string> OptionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "NoLMHash", "Netzwerksicherheit: Keine LAN Manager-Hashwerte für nächste Kennwortänderung speichern" },
+        };
 
         public static string Display(SecSetting s, string raw, IDictionary<string, string> names)
         {

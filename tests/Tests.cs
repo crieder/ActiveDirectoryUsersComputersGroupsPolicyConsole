@@ -72,6 +72,9 @@ namespace Aducgpc
             Check(SecPol.GpoBlockReason(right("SeDenyRemoteInteractiveLogonRight"), @"CORP\Domain Admins") != null, "GPO: Domänen-Admins per Name verweigern gesperrt");
             Check(SecPol.GpoBlockReason(right("SeDenyNetworkLogonRight"), "*S-1-5-9") != null, "GPO: Domänencontroller der Organisation verweigern gesperrt");
             Eq("(keine Konten)", SecPol.Display(right("SeBatchLogonRight"), "", null), "Leeres Recht angezeigt");
+            Eq(@"S-1-5-32-599, VORDEFINIERT\Server-Operatoren", SecPol.Display(right("SeBatchLogonRight"), "*S-1-5-32-549,*S-1-5-32-599", null), "Nur-DC-Gruppen ohne Auflösung benannt");
+            List<SecSetting> fb = SecPol.RegistryOptions("[Register Registry Values]\r\nMACHINE\\System\\CurrentControlSet\\Control\\Lsa\\NoLMHash,4,%NoLMHash%,0\r\n[Strings]\r\nNoLMHash = \"@wsecedit.dll,-59058\"\r\n", x => null);
+            Eq("Netzwerksicherheit: Keine LAN Manager-Hashwerte für nächste Kennwortänderung speichern", fb[0].Name, "Fehlender Optionstext ersetzt");
             Func<string, SecSetting> kerb = k => gs.First(x => x.Section == SecInf.Kerberos && x.Key == k);
             Check(SecPol.Validate(kerb("MaxServiceAge"), "5") != null && SecPol.Validate(kerb("MaxServiceAge"), "0") == null && SecPol.Validate(kerb("MaxServiceAge"), "60") == null, "Kerberos: Dienstticket 0 oder ab 10");
             Check(SecPol.CheckLockout(gs, new List<SecChange> { new SecChange(kerb("MaxServiceAge"), "700") }) != null, "Kerberos: Dienstticket länger als Benutzerticket abgelehnt");
