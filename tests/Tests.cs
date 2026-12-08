@@ -190,15 +190,34 @@ namespace Adugpc
             Eq("neuer", m.Get(admin.Dn).Attr("info"), "passender Altwert ersetzt");
             string gA = "[LDAP://cn={AAAAAAAA-0000-0000-0000-000000000001},cn=policies,cn=system,DC=x;1]", gB = "[LDAP://cn={BBBBBBBB-0000-0000-0000-000000000002},cn=policies,cn=system,DC=x;0]",
                 gC = "[LDAP://cn={CCCCCCCC-0000-0000-0000-000000000003},cn=policies,cn=system,DC=x;2]";
-            Eq(gB + gC + gA, GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 1), "gPLink: A auf Reihenfolge 1 (ans Ende), Optionen gleich");
-            Eq(gC + gA + gB, GpoWriter.GpLinkMove(gA + gB + gC, "cccccccc-0000-0000-0000-000000000003", 3), "gPLink: C auf Reihenfolge 3 (an den Anfang)");
-            Eq(gA + gB + gC, GpoWriter.GpLinkMove(gA + gB + gC, "{BBBBBBBB-0000-0000-0000-000000000002}", 2), "gPLink: gleiche Stelle unverändert");
-            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB, "{DDDDDDDD-0000-0000-0000-000000000004}", 1)), "gPLink: fremdes GPO abgelehnt");
-            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "x" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 1)), "gPLink: unerwartetes Format abgelehnt");
+            Eq(gB + gC + gA, GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 3, 1), "gPLink: A auf Reihenfolge 1 (ans Ende), Optionen gleich");
+            Eq(gC + gA + gB, GpoWriter.GpLinkMove(gA + gB + gC, "cccccccc-0000-0000-0000-000000000003", 1, 3), "gPLink: C auf Reihenfolge 3 (an den Anfang)");
+            Eq(gA + gB + gC, GpoWriter.GpLinkMove(gA + gB + gC, "{BBBBBBBB-0000-0000-0000-000000000002}", 2, 2), "gPLink: gleiche Stelle unverändert");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB, "{DDDDDDDD-0000-0000-0000-000000000004}", 1, 1)), "gPLink: fremdes GPO abgelehnt");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "x" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 2, 1)), "gPLink: unerwartetes Format abgelehnt");
             var rodc = new AdObject { Dn = "CN=RODC1,OU=Domain Controllers," + dom }; rodc.Attrs["userAccountControl"] = new List<string> { "83890176" };
             var krb2 = new AdObject { Dn = "CN=krbtgt_12345,CN=Users," + dom }; krb2.Attrs["sAMAccountName"] = new List<string> { "krbtgt_12345" };
             Check(Ad.CriticalReason(rodc) != null && Ad.CriticalReason(krb2) != null, "RODC und krbtgt_NNNNN erkannt");
             Check(AdWriter.UacWarnings(512, 512 | 0x20 | 0x80000).Count == 2 && AdWriter.UacWarnings(512 | 0x20, 512 | 0x20).Count == 0, "Warnungen für unsichere UAC-Bits");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 2, 1)), "gPLink: veraltete Reihenfolge abgelehnt");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "[kaputt]" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 3, 1)), "gPLink: kaputter Eintrag abgelehnt");
+            var azure = new AdObject { Dn = "CN=krbtgt_AzureAD,CN=Users," + dom }; azure.Attrs["sAMAccountName"] = new List<string> { "krbtgt_AzureAD" };
+            Check(Ad.CriticalReason(azure) != null, "krbtgt_AzureAD erkannt");
+            var pc0 = new AdObject { Dn = "CN=PC0," + dom }; pc0.Attrs["userAccountControl"] = new List<string> { "4096" };
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(pc0, "userAccountControl", new object[] { "8192" })), "Computer nicht per UAC zum DC");
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(pc0, "userAccountControl", new object[] { "67113984" })), "Computer nicht per UAC zum RODC");
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(pc0, "primaryGroupID", new object[] { "516" })), "primaryGroupID 516 gesperrt");
+            AdWriter.GuardAttrChange(pc0, "userAccountControl", new object[] { "4098" });
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(dc, "accountExpires", new object[] { "0" })) && Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(rodc, "managedBy", new object[] { "CN=x" })), "DC/RODC: nur Positivliste");
+            AdWriter.GuardAttrChange(dc, "description", new object[] { "DC" });
+            var adm = new AdObject { Dn = "CN=Administrator,CN=Users," + dom }; adm.Attrs["isCriticalSystemObject"] = new List<string> { "True" }; adm.Attrs["userAccountControl"] = new List<string> { "512" };
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(adm, "userAccountControl", new object[] { "514" })), "Administrator nicht per Editor deaktivieren");
+            AdWriter.GuardAttrChange(adm, "userAccountControl", new object[] { "66048" });
+            string bak = AttributeEditor.SaveValues("CN=x", "userCertificate", new List<object> { new byte[100], "a\nb", "klar" });
+            string bak2 = AttributeEditor.SaveValues("CN=x", "userCertificate", new List<object> { "y" });
+            string[] bl = System.IO.File.ReadAllLines(bak);
+            Check(bak != bak2 && bl.Length == 5 && bl[2] == "base64:" + Convert.ToBase64String(new byte[100]) && bl[3].StartsWith("base64:") && bl[4] == "klar", "Wertesicherung: Rohwerte ungekürzt, keine Überschreibung");
+            System.IO.File.Delete(bak); System.IO.File.Delete(bak2);
             Check(AdWriter.CheckSam(new string('g', 40), false, true) == null && AdWriter.CheckSam(new string('g', 65), false, true) != null, "Gruppen-sAM bis 64 Zeichen");
         }
 
@@ -329,7 +348,8 @@ namespace Adugpc
             Check(m.Gpos(md).Any(g => g.Name == "Test-GPO" && g.Status == "Aktiviert"), "GPO erstellt");
             w.Link(vertrieb, neu);
             Eq("1 Vertrieb-Laufwerke|2 Drucker-Test (aus)|3 Test-GPO", linkNames(vertrieb), "neue Verknüpfung am Ende");
-            w.MoveLink(vertrieb, neu.Guid, 1);
+            Check(Throws<InvalidOperationException>(() => w.MoveLink(vertrieb, neu.Guid, 2, 1)), "Verknüpfung: veraltete Reihenfolge abgelehnt");
+            w.MoveLink(vertrieb, neu.Guid, 3, 1);
             Eq("1 Test-GPO|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "Verknüpfung nach oben");
             w.SetLink(vertrieb, neu.Guid, false, true);
             Eq("1 Test-GPO (aus) (erz)|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "deaktiviert und erzwungen");

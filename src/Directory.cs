@@ -187,6 +187,19 @@ namespace Adugpc
 
         public static string Hex(byte[] b) { return BitConverter.ToString(b).Replace("-", " "); }
 
+        // Rohwert vom Server (DirectorySearcher) → LDAP-Wert wie gespeichert: Bytes bleiben Bytes, sonst Text.
+        public static object Wire(object v)
+        {
+            if (v is byte[]) return v;
+            if (v is bool) return (bool)v ? "TRUE" : "FALSE";
+            if (v is DateTime)
+            {
+                var d = (DateTime)v;
+                return (d.Kind == DateTimeKind.Local ? d.ToUniversalTime() : d).ToString("yyyyMMddHHmmss.0Z", CultureInfo.InvariantCulture);
+            }
+            return Convert.ToString(v, CultureInfo.InvariantCulture);
+        }
+
         public static byte[] ParseHex(string text)
         {
             string t = Regex.Replace(text ?? "", @"[\s\-:]", "");
@@ -341,6 +354,13 @@ namespace Adugpc
         // Schema (alle Attribute) und die für ein Objekt möglichen bzw. für das eigene Konto schreibbaren Attribute.
         public abstract Dictionary<string, AttrDef> Schema();
         public abstract List<string> AllowedAttributes(string dn, out HashSet<string> writable);
+
+        // Alle Werte eines Attributs ungekürzt als LDAP-Wert (string oder byte[]), z. B. zum Sichern vor dem Leeren.
+        public virtual List<object> RawValues(string dn, string attr)
+        {
+            AdObject o = Get(dn);
+            return o == null ? new List<object>() : o.AttrList(attr).Cast<object>().ToList();
+        }
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
         {
@@ -792,6 +812,8 @@ namespace Adugpc
 
         // Systemkritische Objekte (Domänencontroller, krbtgt, isCriticalSystemObject): Löschen, Verschieben und
         // Deaktivieren sperrt ADUGPC. Liefert den Grund oder null.
+        public const string CriticalObject = "systemkritisches Objekt";
+
         public static string CriticalReason(AdObject o)
         {
             if (o == null) return null;
@@ -799,8 +821,8 @@ namespace Adugpc
             if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x2000) != 0) return "Domänencontroller";
             if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x04000000) != 0) return "schreibgeschützter Domänencontroller (RODC)";
             string sam = o.Attr("sAMAccountName") ?? "";
-            if (string.Equals(sam, "krbtgt", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(sam, @"^krbtgt_\d+$", RegexOptions.IgnoreCase)) return "Kerberos-Konto krbtgt";
-            if (string.Equals(o.Attr("isCriticalSystemObject"), "True", StringComparison.OrdinalIgnoreCase)) return "systemkritisches Objekt";
+            if (Regex.IsMatch(sam, @"^krbtgt(_\w+)?$", RegexOptions.IgnoreCase)) return "Kerberos-Konto krbtgt";   // auch krbtgt_12345 (RODC), krbtgt_AzureAD
+            if (string.Equals(o.Attr("isCriticalSystemObject"), "True", StringComparison.OrdinalIgnoreCase)) return CriticalObject;
             return null;
         }
 

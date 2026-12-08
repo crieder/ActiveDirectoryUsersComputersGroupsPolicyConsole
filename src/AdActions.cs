@@ -121,7 +121,7 @@ namespace Adugpc
                 list.Add(Lists.Mi("Mitglied hinzufügen …", null, (s, e) =>
                 {
                     AdObject m = FindObject("Mitglied hinzufügen", "Mitglied für „" + o.Name + "“", x => x.Dn != o.Dn && (IsUserLike(x) || Cls(x) == "group" || Cls(x) == "contact"));
-                    if (m != null) Change("Mitglied hinzufügen", new[] { "Gruppe: " + what, "Neues Mitglied: " + Ad.TypeName(m) + " „" + m.Name + "“ (" + Ad.Canonical(m.Dn) + ")" }, null, x => dir.AdWriter.AddMember(o.Dn, m.Dn), node);
+                    if (m != null) Change("Mitglied hinzufügen", WithAdminHint(o, "Gruppe: " + what, "Neues Mitglied: " + Ad.TypeName(m) + " „" + m.Name + "“ (" + Ad.Canonical(m.Dn) + ")"), null, x => dir.AdWriter.AddMember(o.Dn, m.Dn), node);
                 }));
                 var remove = new MenuItem { Header = "Mitglied entfernen" };
                 AdObject full = dir.Get(o.Dn);   // die Liste der Inhaltsansicht enthält member nicht
@@ -138,7 +138,7 @@ namespace Adugpc
                 list.Add(Lists.Mi("Zu Gruppe hinzufügen …", null, (s, e) =>
                 {
                     AdObject g = FindObject("Zu Gruppe hinzufügen", "Gruppe für „" + o.Name + "“", x => Cls(x) == "group" && x.Dn != o.Dn);
-                    if (g != null) Change("Zu Gruppe hinzufügen", new[] { what, "Neu Mitglied von: " + g.Name + " (" + Ad.Canonical(g.Dn) + ")" }, null, x => dir.AdWriter.AddMember(g.Dn, o.Dn), node);
+                    if (g != null) Change("Zu Gruppe hinzufügen", WithAdminHint(g, what, "Neu Mitglied von: " + g.Name + " (" + Ad.Canonical(g.Dn) + ")"), null, x => dir.AdWriter.AddMember(g.Dn, o.Dn), node);
                 }));
             if (o.AttrList("description").Count > 1) list.Add(new MenuItem { Header = "Beschreibung: mehrere Werte (Attribut-Editor)", IsEnabled = false });
             else list.Add(Lists.Mi("Beschreibung …", null, (s, e) =>
@@ -180,6 +180,13 @@ namespace Adugpc
                 Change("Löschen", lines, null, x => dir.AdWriter.Delete(o.Dn), node, true);
             }));
             return list;
+        }
+
+        // Geschützte Gruppe (adminCount=1, z. B. Domänen-Admins): Hinweis in der Bestätigung.
+        static string[] WithAdminHint(AdObject group, params string[] lines)
+        {
+            if (!Ad.IsAdminProtected(group)) return lines;
+            return lines.Concat(new[] { "⚠ Geschützte Gruppe (adminCount=1): Mitglieder erhalten weitreichende Rechte in der Domäne." }).ToArray();
         }
 
         // Objekt per Namenssuche in der Domäne wählen.

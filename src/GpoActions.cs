@@ -79,10 +79,10 @@ namespace Adugpc
                         new[] { where, "Verknüpfung aktiviert: " + Ad.YesNo(l.Enabled) + " → " + Ad.YesNo(!l.Enabled) }, null, w => w.SetLink(n.Som, g.Guid, !l.Enabled, l.Enforced), n)));
                     int count = DirectoryBase.Links(dir.Get(n.Som)).Count;
                     var up = Lists.Mi(l.Order > 1 ? "Nach oben (Reihenfolge " + (l.Order - 1) + ")" : "Nach oben", null, (s, e) => Change("Verknüpfungsreihenfolge ändern",
-                        new[] { where, "Verknüpfungsreihenfolge: " + l.Order + " → " + (l.Order - 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order - 1), n));
+                        new[] { where, "Verknüpfungsreihenfolge: " + l.Order + " → " + (l.Order - 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order - 1), n));
                     up.IsEnabled = l.Order > 1;
                     var down = Lists.Mi(l.Order < count ? "Nach unten (Reihenfolge " + (l.Order + 1) + ")" : "Nach unten", null, (s, e) => Change("Verknüpfungsreihenfolge ändern",
-                        new[] { where, "Verknüpfungsreihenfolge: " + l.Order + " → " + (l.Order + 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order + 1), n));
+                        new[] { where, "Verknüpfungsreihenfolge: " + l.Order + " → " + (l.Order + 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order + 1), n));
                     down.IsEnabled = l.Order < count;
                     list.Add(up); list.Add(down);
                     list.Add(Lists.Mi("Verknüpfung löschen …", null, (s, e) => Change("Verknüpfung löschen",

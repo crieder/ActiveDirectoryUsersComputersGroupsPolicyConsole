@@ -139,6 +139,30 @@ namespace Adugpc
             }
         }
 
+        public override List<object> RawValues(string dn, string attr)
+        {
+            var values = new List<object>();
+            int start = 0;
+            for (int guard = 0; guard < 100000; guard++)
+            {
+                using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.Base, new[] { start == 0 ? attr : attr + ";range=" + start + "-*" }))
+                using (s.SearchRoot)
+                {
+                    SearchResult r = s.FindOne();
+                    if (r == null) throw new InvalidOperationException("Das Objekt wurde nicht gefunden.");
+                    string key = r.Properties.PropertyNames.Cast<string>().FirstOrDefault(n => string.Equals(n, attr, StringComparison.OrdinalIgnoreCase) || n.StartsWith(attr + ";range=", StringComparison.OrdinalIgnoreCase));
+                    if (key == null) return values;
+                    foreach (object v in r.Properties[key]) values.Add(AttrFormat.Wire(v));
+                    if (key.IndexOf(";range=", StringComparison.OrdinalIgnoreCase) < 0 || key.EndsWith("-*", StringComparison.Ordinal)) return values;
+                    int last;
+                    if (!int.TryParse(key.Substring(key.LastIndexOf('-') + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out last) || last < start)
+                        throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen.");
+                    start = last + 1;
+                }
+            }
+            throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen.");
+        }
+
         // Mehr als 1500 Werte (z. B. member großer Gruppen) liefert AD nur in Teilen („member;range=0-1499“).
         // Die übrigen Teile hier nachladen; ohne sie fehlte das Attribut und ein Speichern könnte Werte verlieren.
         void RangedRest(string dn, AdObject o, string key)

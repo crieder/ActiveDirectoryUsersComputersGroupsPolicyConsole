@@ -643,7 +643,12 @@ namespace Adugpc
                 if (r.Values.Count > 1 && Msg.Show(owner, "Wirklich alle " + r.Values.Count + " Werte von „" + r.Name + "“ entfernen?\nDie alten Werte werden vorher in eine Datei gesichert.",
                         "ADUGPC – Leeren bestätigen", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 string saved;
-                try { saved = SaveValues(o.Dn, r.Name, r.Values); }
+                try
+                {
+                    List<object> raw = dir.RawValues(o.Dn, r.Name);   // ungekürzt, auch Binärwerte
+                    if (raw.Count != r.Values.Count) throw new InvalidOperationException("auf dem Server stehen jetzt " + raw.Count + " statt " + r.Values.Count + " Werte; bitte neu laden");
+                    saved = SaveValues(o.Dn, r.Name, raw);
+                }
                 catch (Exception ex) { Msg.Show(owner, "Die alten Werte ließen sich nicht sichern (" + ex.Message + "). Es wurde nichts geändert.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
                 lines.Add("Alt: " + (r.Values.Count > 1 ? "alle " + r.Values.Count + " Werte" : r.Values[0]) + " – gesichert in " + saved);
@@ -655,8 +660,14 @@ namespace Adugpc
                 // Einwertig: alten Wert entfernen und neuen hinzufügen (atomar); geht das nicht genau, ersetzen.
                 var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
                 Dictionary<string, string> expected = null;
-                try { var wire = AttrFormat.ToWire(r.Def, r.Values[0]) as string; if (wire != null) expected = new Dictionary<string, string> { { r.Name, wire } }; }
-                catch (FormatException) { }
+                try
+                {
+                    // Altwert so, wie er auf dem Server steht (nicht aus der Anzeige: „Nie“ ist z. B. 0 oder 9223372036854775807).
+                    List<object> raw = dir.RawValues(o.Dn, r.Name);
+                    var wire = raw.Count == 1 ? raw[0] as string : null;
+                    if (wire != null) expected = new Dictionary<string, string> { { r.Name, wire } };
+                }
+                catch (Exception) { }
                 lines.Add("Alt: " + r.Values[0]);
                 lines.Add("Neu: " + string.Join("; ", shown));
                 write = w => w.Modify(o.Dn, changes, expected);
@@ -667,7 +678,11 @@ namespace Adugpc
                 var removed = r.Values.Where(v => !shown.Contains(v, StringComparer.Ordinal)).ToList();
                 var addIdx = Enumerable.Range(0, shown.Count).Where(i => !r.Values.Contains(shown[i], StringComparer.Ordinal)).ToList();
                 List<object> remove;
-                try { remove = removed.Select(v => AttrFormat.ToWire(r.Def, v)).ToList(); }
+                // Zu entfernende Werte als Rohwerte vom Server (auch lange Binärwerte, die die Anzeige kürzt).
+                var rawByShown = new Dictionary<string, object>(StringComparer.Ordinal);
+                try { foreach (object v in dir.RawValues(o.Dn, r.Name)) rawByShown[AttrFormat.Display(r.Name, v)] = v; }
+                catch (Exception) { }
+                try { remove = removed.Select(v => rawByShown.ContainsKey(v) ? rawByShown[v] : AttrFormat.ToWire(r.Def, v)).ToList(); }
                 catch (FormatException ex) { Msg.Show(owner, "Ein zu entfernender Wert lässt sich nicht genau bestimmen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 List<object> add = addIdx.Select(i => values[i]).ToList();
                 lines.Add("Bisher: " + r.Values.Count + " Werte, danach: " + (r.Values.Count - removed.Count + add.Count) + " Werte");
@@ -688,15 +703,32 @@ namespace Adugpc
     public partial class AttributeEditor
     {
         // Alte Werte vor dem Leeren sichern: %LOCALAPPDATA%\ADUGPC\Wertesicherung\JJJJMMTT-HHMMSS-Attribut.txt
-        static string SaveValues(string dn, string attr, List<string> values)
+        // Je Wert eine Zeile: Text wie gespeichert, Binärwerte und mehrzeiliger Text als „base64:…“. Nie überschreiben.
+        internal static string SaveValues(string dn, string attr, List<object> values)
         {
             string dir = System.IO.Path.Combine(GpoWriter.DataFolder, "Wertesicherung");
             System.IO.Directory.CreateDirectory(dir);
-            string file = System.IO.Path.Combine(dir, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + string.Concat(attr.Where(char.IsLetterOrDigit)) + ".txt");
-            var lines = new List<string> { "# " + dn, "# " + attr + ", " + values.Count + " Werte, gesichert " + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture) + " von " + GpoWriter.CurrentUser };
-            lines.AddRange(values);
-            System.IO.File.WriteAllLines(file, lines, new System.Text.UTF8Encoding(false));
-            return file;
+            var lines = new List<string> { "# " + dn, "# " + attr + ", " + values.Count + " Werte (LDAP-Rohwerte; base64: = Bytes bzw. mehrzeiliger UTF-8-Text), gesichert "
+                + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture) + " von " + GpoWriter.CurrentUser };
+            foreach (object v in values)
+            {
+                var b = v as byte[];
+                string s = v as string ?? "";
+                lines.Add(b != null ? "base64:" + Convert.ToBase64String(b) : s.IndexOfAny(new[] { '\r', '\n' }) >= 0 || s.StartsWith("base64:", StringComparison.Ordinal) ? "base64:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)) : s);
+            }
+            string stem = System.IO.Path.Combine(dir, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-" + string.Concat(attr.Where(char.IsLetterOrDigit)));
+            for (int i = 0; ; i++)
+            {
+                string file = stem + (i == 0 ? "" : "-" + i) + ".txt";
+                try
+                {
+                    using (var fs = new System.IO.FileStream(file, System.IO.FileMode.CreateNew))
+                    using (var w = new System.IO.StreamWriter(fs, new System.Text.UTF8Encoding(false)))
+                        foreach (string l in lines) w.WriteLine(l);
+                    return file;
+                }
+                catch (System.IO.IOException) { if (i > 50 || !System.IO.File.Exists(file)) throw; }
+            }
         }
     }
 

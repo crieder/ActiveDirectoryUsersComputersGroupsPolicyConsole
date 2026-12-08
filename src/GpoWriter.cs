@@ -46,7 +46,8 @@ namespace Adugpc
         public abstract void Link(string somDn, GpoInfo g);
         public abstract void Unlink(string somDn, string gpoGuid);
         public abstract void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced);
-        public abstract void MoveLink(string somDn, string gpoGuid, int newOrder);
+        // fromOrder: die Reihenfolge, die der Benutzer gesehen und bestätigt hat; weicht der Stand ab, wird nichts geändert.
+        public abstract void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder);
         public abstract void BlockInheritance(string somDn, bool block);
 
         // ---- GPOs ----
@@ -168,14 +169,18 @@ namespace Adugpc
 
         // gPLink: „[LDAP://cn={GUID},…;Optionen]“ hintereinander; der letzte Eintrag hat die Verknüpfungsreihenfolge 1.
         // Liefert gPLink mit der Verknüpfung des GPO an der neuen Reihenfolge; alle anderen Einträge bleiben Zeichen für Zeichen gleich.
-        public static string GpLinkMove(string raw, string gpoGuid, int newOrder)
+        public static string GpLinkMove(string raw, string gpoGuid, int fromOrder, int newOrder)
         {
             List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
-            if (string.Concat(items) != raw) throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUGPC ändert es nicht.");
+            // Jeder Eintrag muss genau „[LDAP://…;Zahl]“ sein (wie DirectoryBase.Links zählt); sonst stimmt die Reihenfolge nicht.
+            if (string.Concat(items) != raw || items.Any(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^\[LDAP://[^;\]\[]+;\d+\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUGPC ändert es nicht.");
             string g = gpoGuid.Trim('{', '}');
             List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf("{" + g + "}", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (hits.Count != 1) throw new InvalidOperationException(hits.Count == 0 ? "Die Verknüpfung wurde nicht gefunden." : "Das GPO ist hier mehrfach verknüpft; ADUGPC ändert die Reihenfolge nicht.");
             if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", "Die Reihenfolge muss zwischen 1 und " + items.Count + " liegen.");
+            if (items.Count - hits[0] != fromOrder)
+                throw new InvalidOperationException("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt " + (items.Count - hits[0]) + " statt " + fromOrder + "); es wurde nichts geändert. Bitte die Ansicht aktualisieren.");
             string item = items[hits[0]];
             items.RemoveAt(hits[0]);
             items.Insert(items.Count + 1 - newOrder, item);
@@ -392,14 +397,19 @@ namespace Adugpc
 
         // Reihenfolge ändern mit einer einzigen LDAP-Änderung an gPLink (alten Wert entfernen, neuen hinzufügen): atomar,
         // Optionen (deaktiviert, erzwungen) bleiben unverändert, und hat jemand gPLink inzwischen geändert, lehnt der Server ab.
-        public override void MoveLink(string somDn, string gpoGuid, int newOrder)
+        public override void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder)
         {
             AdObject som = dir.Get(somDn);
             string raw = som == null ? null : som.Attr("gPLink");
             if (string.IsNullOrEmpty(raw)) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
-            string moved = GpLinkMove(raw, gpoGuid, newOrder);
+            string moved = GpLinkMove(raw, gpoGuid, fromOrder, newOrder);
             if (moved == raw) return;
-            dir.AdWriter.ModifyValues(somDn, "gPLink", new object[] { moved }, new object[] { raw });
+            try { dir.AdWriter.ModifyValues(somDn, "gPLink", new object[] { moved }, new object[] { raw }); }
+            catch (InvalidOperationException ex)
+            {
+                if (ex.Message.IndexOf("NoSuchAttribute", StringComparison.OrdinalIgnoreCase) < 0) throw;
+                throw new InvalidOperationException("Die Verknüpfungen (gPLink) wurden gerade an anderer Stelle geändert; es wurde nichts geändert. Bitte die Ansicht aktualisieren.", ex);
+            }
         }
 
         public override void BlockInheritance(string somDn, bool block)

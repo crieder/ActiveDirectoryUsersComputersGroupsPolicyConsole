@@ -106,19 +106,48 @@ namespace Adugpc
 
         public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false, true)); }
 
-        // Attribute, die bei systemkritischen Objekten (DC, krbtgt …) nicht geändert werden dürfen.
-        public static readonly HashSet<string> CriticalAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        // Positivliste: Nur diese Attribute lassen sich bei DCs, RODCs und krbtgt ändern; alles andere sperrt ADUGPC.
+        public static readonly HashSet<string> CriticalSafeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "userAccountControl", "sAMAccountName", "primaryGroupID", "servicePrincipalName", "dNSHostName", "msDS-AllowedToDelegateTo",
-            "msDS-AllowedToActOnBehalfOfOtherIdentity", "userPrincipalName", "objectClass", "isCriticalSystemObject", "systemFlags"
+            "description", "info", "location", "displayName", "comment", "adminDescription"
         };
+
+        public const int UacServerTrust = 0x2000, UacPartialSecrets = 0x04000000;
+
+        // Jede Attributänderung gegen den aktuellen Stand (cur) und den Zielwert prüfen:
+        // – DC, RODC, krbtgt: nur Attribute der Positivliste;
+        // – kein Konto wird per Attribut zum (RODC-)Domänencontroller (UAC 0x2000/0x04000000, primaryGroupID 516/521);
+        // – systemkritische Konten (z. B. Administrator) lassen sich auch hier nicht aktivieren oder deaktivieren.
+        public static void GuardAttrChange(AdObject cur, string attr, IEnumerable<object> newValues)
+        {
+            string why = Ad.CriticalReason(cur);
+            string name = "„" + Ad.RdnValue(cur.Dn) + "“";
+            if (why != null && why != Ad.CriticalObject && !CriticalSafeAttrs.Contains(attr))
+                throw new InvalidOperationException(name + " ist ein " + why + "; ADUGPC ändert dort nur " + string.Join(", ", CriticalSafeAttrs) + " (nicht „" + attr + "“).");
+            foreach (object v in newValues ?? new object[0])
+            {
+                string s = v as string;
+                long n;
+                if (s == null || !long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out n)) continue;
+                if (string.Equals(attr, "userAccountControl", StringComparison.OrdinalIgnoreCase))
+                {
+                    if ((n & (UacServerTrust | UacPartialSecrets)) != 0 && why == null)
+                        throw new InvalidOperationException("ADUGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“.");
+                    long old;
+                    if (why != null && long.TryParse(cur.Attr("userAccountControl"), out old) && ((old ^ n) & UacDisabled) != 0)
+                        throw new InvalidOperationException(name + " ist ein " + why + "; ADUGPC aktiviert oder deaktiviert es nicht.");
+                }
+                if (string.Equals(attr, "primaryGroupID", StringComparison.OrdinalIgnoreCase) && (n == 516 || n == 521))
+                    throw new InvalidOperationException("ADUGPC setzt die primäre Gruppe nicht auf „Domänencontroller“ (516) oder „Schreibgeschützte Domänencontroller“ (521).");
+            }
+        }
 
         // Sperre für systemkritische Objekte. strictOnly: nur DCs und krbtgt (z. B. beim Umbenennen).
         protected void GuardCritical(AdObject o, string what, bool strictOnly)
         {
             string why = Ad.CriticalReason(o);
             if (why == null) return;
-            if (strictOnly && why == "systemkritisches Objekt") return;
+            if (strictOnly && why == Ad.CriticalObject) return;
             throw new InvalidOperationException("„" + Ad.RdnValue(o.Dn) + "“ ist ein " + why + "; ADUGPC lässt es nicht " + what + ".");
         }
 
@@ -211,7 +240,8 @@ namespace Adugpc
         public override void Modify(string dn, IDictionary<string, List<object>> changes, IDictionary<string, string> expected = null)
         {
             if (changes.Count == 0) return;
-            if (changes.Keys.Any(CriticalAttrs.Contains)) NotCritical(dn, "so ändern (" + string.Join(", ", changes.Keys.Where(CriticalAttrs.Contains)) + ")", true);
+            AdObject cur = ReadGuard(dn);
+            foreach (KeyValuePair<string, List<object>> kv in changes) GuardAttrChange(cur, kv.Key, kv.Value);
             var req = new P.ModifyRequest { DistinguishedName = dn };
             foreach (KeyValuePair<string, List<object>> kv in changes)
             {
@@ -228,7 +258,7 @@ namespace Adugpc
 
         public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
         {
-            if (CriticalAttrs.Contains(attr)) NotCritical(dn, "so ändern (" + attr + ")", true);
+            GuardAttrChange(ReadGuard(dn), attr, add);
             var req = new P.ModifyRequest { DistinguishedName = dn };
             if (remove != null && remove.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Delete, remove));
             if (add != null && add.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Add, add));
@@ -423,7 +453,10 @@ namespace Adugpc
         }
 
         // Domänencontroller, krbtgt und systemkritische Objekte: Löschen, Verschieben, (De-)Aktivieren sperrt ADUGPC.
-        void NotCritical(string dn, string what, bool strictOnly = false)
+        void NotCritical(string dn, string what, bool strictOnly = false) { GuardCritical(ReadGuard(dn), what, strictOnly); }
+
+        // Die für die Sperren nötigen Attribute frisch vom Server lesen.
+        AdObject ReadGuard(string dn)
         {
             var o = new AdObject { Dn = dn };
             using (DirectoryEntry e = entry(dn))
@@ -432,7 +465,7 @@ namespace Adugpc
                 foreach (string a in new[] { "isCriticalSystemObject", "userAccountControl", "sAMAccountName" })
                     if (e.Properties[a].Value != null) o.Attrs[a] = new List<string> { Convert.ToString(e.Properties[a].Value, System.Globalization.CultureInfo.InvariantCulture) };
             }
-            GuardCritical(o, what, strictOnly);
+            return o;
         }
 
         public override string Move(string dn, string newParentDn)

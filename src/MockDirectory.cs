@@ -412,7 +412,7 @@ namespace Adugpc
             public override void Modify(string dn, IDictionary<string, List<object>> changes, IDictionary<string, string> expected = null)
             {
                 Entry e = m.Need(dn);
-                if (changes.Keys.Any(CriticalAttrs.Contains)) GuardCritical(e.O, "so ändern", true);
+                foreach (KeyValuePair<string, List<object>> kv in changes) GuardAttrChange(e.O, kv.Key, kv.Value);
                 if (expected != null)
                     foreach (KeyValuePair<string, string> kv in expected)
                         if (kv.Value != null && !string.Equals(e.O.Attr(kv.Key), AttrFormat.FromWire(kv.Key, kv.Value), StringComparison.OrdinalIgnoreCase))
@@ -434,7 +434,7 @@ namespace Adugpc
             public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
             {
                 Entry e = m.Need(dn);
-                if (CriticalAttrs.Contains(attr)) GuardCritical(e.O, "so ändern", true);
+                GuardAttrChange(e.O, attr, add);
                 List<string> v = e.O.AttrList(attr);
                 foreach (object x in remove ?? new object[0])
                 {
@@ -521,7 +521,14 @@ namespace Adugpc
                 SetLinks(somDn, links => { LinkInfo l = Find(links, gpoGuid); l.Enabled = enabled; l.Enforced = enforced; return links; });
             }
 
-            public override void MoveLink(string somDn, string gpoGuid, int newOrder) { SetLinks(somDn, links => Move(links, gpoGuid, newOrder)); }
+            public override void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder)
+            {
+                SetLinks(somDn, links =>
+                {
+                    if (Find(links, gpoGuid).Order != fromOrder) throw new InvalidOperationException("Die Verknüpfungen wurden inzwischen geändert; es wurde nichts geändert.");
+                    return Move(links, gpoGuid, newOrder);
+                });
+            }
 
             public override void BlockInheritance(string somDn, bool block)
             {
