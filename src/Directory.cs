@@ -140,7 +140,8 @@ namespace Adugpc
             "unicodePwd", "userPassword", "dBCSPwd", "ntPwdHistory", "lmPwdHistory", "supplementalCredentials", "ms-Mcs-AdmPwd",
             "msLAPS-Password", "msLAPS-EncryptedPassword", "msLAPS-EncryptedPasswordHistory", "msLAPS-EncryptedDSRMPassword",
             "msLAPS-EncryptedDSRMPasswordHistory", "msDS-ManagedPassword", "msFVE-RecoveryPassword", "msFVE-KeyPackage",
-            "msTPM-OwnerInformation", "msTPM-OwnerInformationTemp", "msDS-KeyCredentialLink", "unixUserPassword", "msSFU30Password"
+            "msTPM-OwnerInformation", "msTPM-OwnerInformationTemp", "msDS-KeyCredentialLink", "unixUserPassword", "msSFU30Password",
+            "msPKIAccountCredentials", "msPKIDPAPIMasterKeys"
         };
 
         public const string SecretShown = "<geheim, wird nicht angezeigt>";

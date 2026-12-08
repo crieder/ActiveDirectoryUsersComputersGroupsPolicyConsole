@@ -131,7 +131,7 @@ namespace Adugpc
                 if (s == null || !long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out n)) continue;
                 if (string.Equals(attr, "userAccountControl", StringComparison.OrdinalIgnoreCase))
                 {
-                    if ((n & (UacServerTrust | UacPartialSecrets)) != 0 && why == null)
+                    if ((n & (UacServerTrust | UacPartialSecrets)) != 0 && (why == null || why == Ad.CriticalObject))
                         throw new InvalidOperationException("ADUGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“.");
                     long old;
                     if (why != null && long.TryParse(cur.Attr("userAccountControl"), out old) && ((old ^ n) & UacDisabled) != 0)
@@ -157,7 +157,8 @@ namespace Adugpc
             var names = new Dictionary<int, string>
             {
                 { 0x20, "Kennwort nicht erforderlich" }, { 0x80, "Kennwort mit umkehrbarer Verschlüsselung" }, { 0x80000, "Für Delegierungen vertraut (uneingeschränkt)" },
-                { 0x1000000, "Für Delegierung an beliebige Authentifizierung vertraut" }, { 0x200000, "Kerberos-DES" }, { 0x400000, "Keine Kerberos-Präauthentifizierung" }
+                { 0x1000000, "Für Delegierung an beliebige Authentifizierung vertraut" }, { 0x200000, "Kerberos-DES" }, { 0x400000, "Keine Kerberos-Präauthentifizierung" },
+                { UacServerTrust, "Domänencontroller-Konto (wird abgelehnt)" }, { UacPartialSecrets, "RODC-Konto (wird abgelehnt)" }
             };
             var list = new List<string>();
             foreach (KeyValuePair<int, string> kv in names)

@@ -198,7 +198,7 @@ namespace Adugpc
             var rodc = new AdObject { Dn = "CN=RODC1,OU=Domain Controllers," + dom }; rodc.Attrs["userAccountControl"] = new List<string> { "83890176" };
             var krb2 = new AdObject { Dn = "CN=krbtgt_12345,CN=Users," + dom }; krb2.Attrs["sAMAccountName"] = new List<string> { "krbtgt_12345" };
             Check(Ad.CriticalReason(rodc) != null && Ad.CriticalReason(krb2) != null, "RODC und krbtgt_NNNNN erkannt");
-            Check(AdWriter.UacWarnings(512, 512 | 0x20 | 0x80000).Count == 2 && AdWriter.UacWarnings(512 | 0x20, 512 | 0x20).Count == 0, "Warnungen für unsichere UAC-Bits");
+            Check(AdWriter.UacWarnings(512, 512 | 0x20 | 0x80000).Count == 2 && AdWriter.UacWarnings(512 | 0x20, 512 | 0x20).Count == 0 && AdWriter.UacWarnings(4096, 4096 | 0x2000 | 0x04000000).Count == 2, "Warnungen für unsichere UAC-Bits");
             Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 2, 1)), "gPLink: veraltete Reihenfolge abgelehnt");
             Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "[kaputt]" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 3, 1)), "gPLink: kaputter Eintrag abgelehnt");
             var azure = new AdObject { Dn = "CN=krbtgt_AzureAD,CN=Users," + dom }; azure.Attrs["sAMAccountName"] = new List<string> { "krbtgt_AzureAD" };
@@ -213,6 +213,8 @@ namespace Adugpc
             var adm = new AdObject { Dn = "CN=Administrator,CN=Users," + dom }; adm.Attrs["isCriticalSystemObject"] = new List<string> { "True" }; adm.Attrs["userAccountControl"] = new List<string> { "512" };
             Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(adm, "userAccountControl", new object[] { "514" })), "Administrator nicht per Editor deaktivieren");
             AdWriter.GuardAttrChange(adm, "userAccountControl", new object[] { "66048" });
+            Check(Throws<InvalidOperationException>(() => AdWriter.GuardAttrChange(adm, "userAccountControl", new object[] { "8704" })), "Administrator nicht per UAC zum DC");
+            Check(AttrFormat.SecretAttrs.Contains("msPKIAccountCredentials") && AttrFormat.SecretAttrs.Contains("msPKIDPAPIMasterKeys"), "Roaming-Credentials geheim");
             string bak = AttributeEditor.SaveValues("CN=x", "userCertificate", new List<object> { new byte[100], "a\nb", "klar" });
             string bak2 = AttributeEditor.SaveValues("CN=x", "userCertificate", new List<object> { "y" });
             string[] bl = System.IO.File.ReadAllLines(bak);
