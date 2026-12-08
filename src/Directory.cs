@@ -134,8 +134,20 @@ namespace Adugpc
             "lastLogonTimestamp", "lastLogon", "lastLogoff", "pwdLastSet", "accountExpires", "badPasswordTime", "lockoutTime"
         };
 
+        // Geheime Attribute (Kennwörter, LAPS, BitLocker): nie anzeigen, nie protokollieren, nicht im Attribut-Editor bearbeiten.
+        public static readonly HashSet<string> SecretAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "unicodePwd", "userPassword", "dBCSPwd", "ntPwdHistory", "lmPwdHistory", "supplementalCredentials", "ms-Mcs-AdmPwd",
+            "msLAPS-Password", "msLAPS-EncryptedPassword", "msLAPS-EncryptedPasswordHistory", "msLAPS-EncryptedDSRMPassword",
+            "msLAPS-EncryptedDSRMPasswordHistory", "msDS-ManagedPassword", "msFVE-RecoveryPassword", "msFVE-KeyPackage",
+            "msTPM-OwnerInformation", "msTPM-OwnerInformationTemp", "msDS-KeyCredentialLink", "unixUserPassword", "msSFU30Password"
+        };
+
+        public const string SecretShown = "<geheim, wird nicht angezeigt>";
+
         public static string Display(string prop, object v)
         {
+            if (SecretAttrs.Contains(prop)) return SecretShown;
             if (v == null) return "";
             var bytes = v as byte[];
             if (bytes != null)
@@ -201,9 +213,19 @@ namespace Adugpc
                     return i.ToString(CultureInfo.InvariantCulture);
                 case "2.5.5.16":
                     long n;
-                    if (long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return n.ToString(CultureInfo.InvariantCulture);
+                    if (long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+                    {
+                        if (string.Equals(d.Name, "pwdLastSet", StringComparison.OrdinalIgnoreCase) && n != 0 && n != -1)
+                            throw new FormatException("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren.");
+                        return n.ToString(CultureInfo.InvariantCulture);
+                    }
                     if (FileTimeAttrs.Contains(d.Name))
                     {
+                        if (string.Equals(d.Name, "pwdLastSet", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Nur 0 (Kennwort bei nächster Anmeldung ändern) und -1 (jetzt) sind erlaubt; „Nie“ wäre missverständlich.
+                            throw new FormatException("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren.");
+                        }
                         if (string.Equals(t, "Nie", StringComparison.OrdinalIgnoreCase)) return "0";
                         DateTime dt;
                         if (DateTime.TryParseExact(t, new[] { DateFormat, "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt))
@@ -767,5 +789,22 @@ namespace Adugpc
             long uac;
             return long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 2) != 0;
         }
+
+        // Systemkritische Objekte (Domänencontroller, krbtgt, isCriticalSystemObject): Löschen, Verschieben und
+        // Deaktivieren sperrt ADUGPC. Liefert den Grund oder null.
+        public static string CriticalReason(AdObject o)
+        {
+            if (o == null) return null;
+            long uac;
+            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x2000) != 0) return "Domänencontroller";
+            if (string.Equals(o.Attr("sAMAccountName"), "krbtgt", StringComparison.OrdinalIgnoreCase)) return "Kerberos-Konto krbtgt";
+            if (string.Equals(o.Attr("isCriticalSystemObject"), "True", StringComparison.OrdinalIgnoreCase)) return "systemkritisches Objekt";
+            return null;
+        }
+
+        // adminCount=1: von AdminSDHolder geschützt; SDProp setzt Berechtigungen etwa stündlich zurück.
+        public static bool IsAdminProtected(AdObject o) { return o != null && o.Attr("adminCount") == "1"; }
+
+        public const string AdminCountHint = "⚠ Geschütztes Konto (adminCount=1): Änderungen an Berechtigungen setzt AdminSDHolder etwa stündlich zurück.";
     }
 }

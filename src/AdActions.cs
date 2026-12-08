@@ -79,7 +79,7 @@ namespace Adugpc
                         Form.Row("GUID/UUID oder MAC (optional):", netboot), Form.Row(null, hint) },
                 () =>
                 {
-                    hint.Text = AdWriter.CheckComputerName(name.Text) ?? AdWriter.CheckComputerName(sam.Text) ?? "";
+                    hint.Text = AdWriter.CheckComputerName(name.Text) ?? AdWriter.CheckComputerName(sam.Text) ?? AdWriter.CheckSam(AdWriter.ComputerSam(sam.Text), true) ?? "";
                     if (hint.Text.Length == 0 && netboot.Text.Trim().Length > 0)
                         try { AdWriter.NetbootBytes(netboot.Text); } catch (FormatException ex) { hint.Text = ex.Message; }
                     return hint.Text.Length == 0;
@@ -89,7 +89,8 @@ namespace Adugpc
             string sid = joiner == null ? null : joiner.Attr("objectSid");
             var lines = new List<string> { "In: " + Ad.Canonical(parentDn), "Name: " + n + " (" + s2 + ")",
                 "Beitreten darf: " + (joiner == null ? "Domänen-Admins (Standard)" : joiner.Name + " – erhält: Kennwort zurücksetzen, Kontoeinschränkungen schreiben, DNS-Hostname und SPN schreiben") };
-            if (p) lines.Add("Prä-Windows 2000: ja (Kennwort = Computername in Kleinbuchstaben, wie ADUC)");
+            lines.Add(p ? "⚠ Prä-Windows 2000: ja – Kennwort = Computername in Kleinbuchstaben (wie ADUC, leicht zu erraten); nur für sehr alte Systeme."
+                        : "Kennwort: zufällig (nirgends angezeigt); der Computer setzt beim Domänenbeitritt sein eigenes.");
             if (nb.Length > 0) lines.Add("Vorab-Bereitstellung (netbootGUID): " + new Guid(AdWriter.NetbootBytes(nb)).ToString("B").ToUpperInvariant());
             Change("Computer erstellen", lines, null, x => dir.AdWriter.CreateComputer(parentDn, n, s2, sid, p, nb.Length > 0 ? nb : null), null);
         }
@@ -101,7 +102,10 @@ namespace Adugpc
             AdWriter w = dir.AdWriter;
             string what = Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")";
             if (o.IsContainer) list.Add(NewMenu(o.Dn, o));
-            if (IsUserLike(o))
+            string crit = Ad.CriticalReason(o);
+            if (IsUserLike(o) && crit != null)
+                list.Add(new MenuItem { Header = "Aktivieren/Deaktivieren gesperrt (" + crit + ")", IsEnabled = false });
+            else if (IsUserLike(o))
             {
                 bool off = Ad.IsDisabled(o);
                 var lines = new List<string> { what, "Konto deaktiviert: " + Ad.YesNo(off) + " → " + Ad.YesNo(!off) };
@@ -120,7 +124,8 @@ namespace Adugpc
                     if (m != null) Change("Mitglied hinzufügen", new[] { "Gruppe: " + what, "Neues Mitglied: " + Ad.TypeName(m) + " „" + m.Name + "“ (" + Ad.Canonical(m.Dn) + ")" }, null, x => dir.AdWriter.AddMember(o.Dn, m.Dn), node);
                 }));
                 var remove = new MenuItem { Header = "Mitglied entfernen" };
-                foreach (string mdn in o.AttrList("member").OrderBy(Ad.RdnValue, StringComparer.CurrentCultureIgnoreCase))
+                AdObject full = dir.Get(o.Dn);   // die Liste der Inhaltsansicht enthält member nicht
+                foreach (string mdn in (full ?? o).AttrList("member").OrderBy(Ad.RdnValue, StringComparer.CurrentCultureIgnoreCase))
                 {
                     string memberDn = mdn;
                     remove.Items.Add(Lists.Mi(Ad.RdnValue(memberDn) + "  (" + Ad.Canonical(Ad.Parent(memberDn) ?? memberDn) + ")", null, (s, e) => Change("Mitglied entfernen",
@@ -147,7 +152,8 @@ namespace Adugpc
                 if (name != null && name != o.Name)
                     Change("Umbenennen", new[] { what, "Name: " + o.Name + " → " + name, "Neuer DN: " + AdWriter.NewDn(o.Dn, name) }, null, x => dir.AdWriter.Rename(o.Dn, name), node, true);
             }));
-            list.Add(Lists.Mi("Verschieben …", null, (s, e) =>
+            if (crit != null) list.Add(new MenuItem { Header = "Verschieben gesperrt (" + crit + ")", IsEnabled = false });
+            else list.Add(Lists.Mi("Verschieben …", null, (s, e) =>
             {
                 DomainInfo d = dir.DomainOf(o.Dn);
                 List<AdObject> targets = dir.Containers(d.Nc).Where(c => !Ad.IsUnder(c.Dn, o.Dn) && !Ad.SameDn(c.Dn, Ad.Parent(o.Dn))).ToList();
@@ -159,13 +165,15 @@ namespace Adugpc
             {
                 bool prot = w.IsProtected(o.Dn);
                 list.Add(Check("Vor versehentlichem Löschen schützen", prot, (s, e) => Change(prot ? "Löschschutz aufheben" : "Löschschutz setzen",
-                    new[] { what, "Geschützt: " + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot) }, null, x => dir.AdWriter.SetProtected(o.Dn, !prot), node)));
+                    Ad.IsAdminProtected(o) ? new[] { what, "Geschützt: " + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot), Ad.AdminCountHint } : new[] { what, "Geschützt: " + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot) }, null, x => dir.AdWriter.SetProtected(o.Dn, !prot), node)));
             }
-            list.Add(Lists.Mi("Löschen …", null, (s, e) =>
+            if (crit != null) list.Add(new MenuItem { Header = "Löschen gesperrt (" + crit + ")", IsEnabled = false });
+            else list.Add(Lists.Mi("Löschen …", null, (s, e) =>
             {
                 var lines = new List<string> { what };
                 if (o.IsContainer) lines.Add("Nur leere Container lassen sich löschen.");
                 if (Ad.IsOu(o) && w.IsProtected(o.Dn)) lines.Add("Achtung: Die OU ist vor versehentlichem Löschen geschützt; zuerst den Schutz aufheben.");
+                if (Ad.IsAdminProtected(o)) lines.Add("⚠ Geschütztes Konto oder geschützte Gruppe (adminCount=1).");
                 lines.Add("Ohne AD-Papierkorb lässt sich das nicht rückgängig machen.");
                 Change("Löschen", lines, null, x => dir.AdWriter.Delete(o.Dn), node, true);
             }));
@@ -189,7 +197,9 @@ namespace Adugpc
         {
             var name = new TextBox();
             var prot = new CheckBox { Content = "Vor versehentlichem Löschen schützen", IsChecked = true };
-            if (!Form.Ask(this, "Neue Organisationseinheit", "Erstellen in: " + Ad.Canonical(parentDn), new[] { Form.Row("Name:", name), Form.Row(null, prot) }, () => name.Text.Trim().Length > 0)) return;
+            var hint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
+            if (!Form.Ask(this, "Neue Organisationseinheit", "Erstellen in: " + Ad.Canonical(parentDn), new[] { Form.Row("Name:", name), Form.Row(null, prot), Form.Row(null, hint) },
+                () => (hint.Text = AdWriter.CheckName(name.Text) ?? "").Length == 0)) return;
             string n = name.Text.Trim();
             bool p = prot.IsChecked == true;
             Change("Organisationseinheit erstellen", new[] { "In: " + Ad.Canonical(parentDn), "Name: " + n, "Neuer DN: OU=" + AdWriter.EscapeRdn(n) + "," + parentDn, "Löschschutz: " + Ad.YesNo(p) },
@@ -210,9 +220,10 @@ namespace Adugpc
             sn.TextChanged += (s, e) => auto();
             full.PreviewTextInput += (s, e) => fullTouched = true;
             sam.PreviewTextInput += (s, e) => samTouched = true;
+            var uhint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
             if (!Form.Ask(this, "Neuer Benutzer", "Erstellen in: " + Ad.Canonical(parentDn) + "\nDas Konto wird deaktiviert und ohne Kennwort angelegt; danach „Kennwort zurücksetzen“ und „Konto aktivieren“.",
-                new[] { Form.Row("Vorname:", given), Form.Row("Nachname:", sn), Form.Row("Vollständiger Name:", full), Form.Row("Anmeldename:", sam), Form.Row(null, new TextBlock { Text = "Anmeldename auch als " + "Name@" + d.Dns, Foreground = Glyphs.Dark }) },
-                () => full.Text.Trim().Length > 0 && sam.Text.Trim().Length > 0 && sam.Text.Trim().Length <= 20)) return;
+                new[] { Form.Row("Vorname:", given), Form.Row("Nachname:", sn), Form.Row("Vollständiger Name:", full), Form.Row("Anmeldename:", sam), Form.Row(null, new TextBlock { Text = "Anmeldename auch als " + "Name@" + d.Dns, Foreground = Glyphs.Dark }), Form.Row(null, uhint) },
+                () => (uhint.Text = AdWriter.CheckName(full.Text) ?? AdWriter.CheckSam(sam.Text.Trim(), false) ?? AdWriter.CheckUpn(sam.Text.Trim() + "@" + d.Dns) ?? "").Length == 0)) return;
             string g = given.Text.Trim(), s2 = sn.Text.Trim(), cn = full.Text.Trim(), login = sam.Text.Trim(), upn = login + "@" + d.Dns;
             Change("Benutzer erstellen", new[] { "In: " + Ad.Canonical(parentDn), "Name: " + cn, "Anmeldename: " + login + " / " + upn, "Konto: deaktiviert, ohne Kennwort" },
                 null, x => dir.AdWriter.CreateUser(parentDn, g, s2, cn, login, upn), null);
@@ -226,9 +237,10 @@ namespace Adugpc
             sam.PreviewTextInput += (s, e) => samTouched = true;
             var scope = new ComboBox { ItemsSource = new[] { "Global", "Lokal (in Domäne)", "Universal" }, SelectedIndex = 0 };
             var type = new ComboBox { ItemsSource = new[] { "Sicherheit", "Verteilung" }, SelectedIndex = 0 };
+            var ghint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
             if (!Form.Ask(this, "Neue Gruppe", "Erstellen in: " + Ad.Canonical(parentDn),
-                new[] { Form.Row("Gruppenname:", name), Form.Row("Name (Prä-Windows 2000):", sam), Form.Row("Gruppenbereich:", scope), Form.Row("Gruppentyp:", type) },
-                () => name.Text.Trim().Length > 0 && sam.Text.Trim().Length > 0)) return;
+                new[] { Form.Row("Gruppenname:", name), Form.Row("Name (Prä-Windows 2000):", sam), Form.Row("Gruppenbereich:", scope), Form.Row("Gruppentyp:", type), Form.Row(null, ghint) },
+                () => (ghint.Text = AdWriter.CheckName(name.Text) ?? AdWriter.CheckSam(sam.Text.Trim(), false) ?? "").Length == 0)) return;
             string n = name.Text.Trim(), s3 = sam.Text.Trim();
             GroupScope gs = scope.SelectedIndex == 1 ? GroupScope.DomainLocal : scope.SelectedIndex == 2 ? GroupScope.Universal : GroupScope.Global;
             bool sec = type.SelectedIndex == 0;

@@ -184,10 +184,23 @@ namespace Adugpc
             string old = o.Attr(attr) ?? "";
             var tb = new TextBox { Text = old, IsReadOnly = readOnly };
             if (multiline) { tb.AcceptsReturn = true; tb.TextWrapping = TextWrapping.Wrap; tb.Height = 64; tb.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
+            if (o.AttrList(attr).Count > 1)
+            {
+                // Mehrere Werte: ein Textfeld würde beim Speichern alle anderen ersetzen. Bearbeiten nur im Attribut-Editor.
+                tb.Text = string.Join("; ", o.AttrList(attr));
+                tb.IsReadOnly = true;
+                tb.ToolTip = "„" + attr + "“ hat mehrere Werte; bitte im Attribut-Editor bearbeiten.";
+                return tb;
+            }
             pending.Add(() =>
             {
                 string v = tb.Text.Trim();
-                return v == old.Trim() ? null : Set(label, attr, old, v);
+                if (v == old.Trim()) return null;
+                string problem = attr == "sAMAccountName" ? AdWriter.CheckSam(v, Cls(o) == "computer") : attr == "userPrincipalName" ? AdWriter.CheckUpn(v) : null;
+                if (problem != null) throw new FormatException(problem);
+                Change c = Set(label, attr, old, v);
+                if (attr == "userPrincipalName" && v.Length == 0) c.Line += "\n⚠ Ohne Benutzeranmeldename kann sich der Benutzer nur noch mit dem Prä-Windows 2000-Namen anmelden.";
+                return c;
             });
             return tb;
         }
@@ -339,7 +352,7 @@ namespace Adugpc
             {
                 if (!cannotKnown || (cannotBox.IsChecked == true) == cannot) return null;
                 bool on = cannotBox.IsChecked == true;
-                return new Change { Line = "Benutzer kann Kennwort nicht ändern: " + Ad.YesNo(cannot) + " → " + Ad.YesNo(on), Extra = x => x.SetCannotChangePassword(dn, on) };
+                return new Change { Line = "Benutzer kann Kennwort nicht ändern: " + Ad.YesNo(cannot) + " → " + Ad.YesNo(on) + (Ad.IsAdminProtected(o) ? "\n" + Ad.AdminCountHint : ""), Extra = x => x.SetCannotChangePassword(dn, on) };
             });
             var boxes = new List<KeyValuePair<int, CheckBox>>();
             foreach (object[] opt in UacOptions)
@@ -361,6 +374,12 @@ namespace Adugpc
                     lines.Add((string)b.Value.Content + ": " + Ad.YesNo(was) + " → " + Ad.YesNo(now));
                 }
                 if (nu == uac) return null;
+                string crit = Ad.CriticalReason(o);
+                if (crit != null && ((nu ^ uac) & AdWriter.UacDisabled) != 0)
+                    throw new FormatException("„" + o.Name + "“ ist ein " + crit + ". ADUGPC aktiviert oder deaktiviert solche Konten nicht.");
+                foreach (int risky in new[] { 0x80, 0x200000, 0x400000 })
+                    if ((nu & risky) != 0 && (uac & risky) == 0)
+                        lines.Add("⚠ Unsicher: „" + (string)UacOptions.First(x => (int)x[0] == risky)[1] + "“ schwächt den Schutz des Kontos (z. B. Kennwort-Angriffe ohne Anmeldung). Nur setzen, wenn es wirklich nötig ist.");
                 if ((uac & AdWriter.UacDisabled) != 0 && (nu & AdWriter.UacDisabled) == 0 && MainWindow.NoPassword(o) && must.IsChecked == true)
                     lines.Add("⚠ Achtung: Für dieses Konto ist noch kein Kennwort gesetzt. Je nach Kennwortrichtlinie lässt es sich dann ohne Kennwort verwenden. Besser zuerst „Kennwort zurücksetzen …“.");
                 var c = new Change { Line = string.Join("\n", lines) };
@@ -423,7 +442,7 @@ namespace Adugpc
                 {
                     if (!known || (cb.IsChecked == true) == prot) return null;
                     bool on = cb.IsChecked == true;
-                    return new Change { Line = "Vor zufälligem Löschen schützen: " + Ad.YesNo(prot) + " → " + Ad.YesNo(on), Extra = x => x.SetProtected(dn, on) };
+                    return new Change { Line = "Vor zufälligem Löschen schützen: " + Ad.YesNo(prot) + " → " + Ad.YesNo(on) + (Ad.IsAdminProtected(o) ? "\n" + Ad.AdminCountHint : ""), Extra = x => x.SetProtected(dn, on) };
                 });
                 rows.Add(R(null, cb));
             }
@@ -450,25 +469,48 @@ namespace Adugpc
             if (list.Count == 0) return true;
             var attrs = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
             foreach (Change c in list) foreach (KeyValuePair<string, List<object>> kv in c.Attrs) attrs[kv.Key] = kv.Value;
-            List<Action<AdWriter>> extras = list.Where(c => c.Extra != null).Select(c => c.Extra).ToList();
             var lines = new List<string> { Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")" };
             lines.AddRange(list.Select(c => c.Line));
+            List<Change> extraChanges = list.Where(c => c.Extra != null).ToList();
+            bool wrote = false, stale = false;
             bool? done = main.Execute(this, "Eigenschaften ändern", lines, null, log =>
             {
                 AdWriter w = dir.AdWriter;
-                if (attrs.Count > 0) w.Modify(dn, attrs);
-                foreach (Action<AdWriter> x in extras) x(w);
+                try { EnsureUnchanged(dir, o); } catch (InvalidOperationException) { stale = true; throw; }
+                var steps = new List<string>();
+                if (attrs.Count > 0) { w.Modify(dn, attrs); wrote = true; steps.Add("Attribute " + string.Join(", ", attrs.Keys)); }
+                for (int i = 0; i < extraChanges.Count; i++)
+                {
+                    try { extraChanges[i].Extra(w); wrote = true; steps.Add(extraChanges[i].Line.Split('\n')[0]); }
+                    catch (Exception ex)
+                    {
+                        if (steps.Count == 0) throw;
+                        throw new PartialChangeException("Bereits geschrieben: " + string.Join("; ", steps) + ".\nNicht ausgeführt: "
+                            + string.Join("; ", extraChanges.Skip(i).Select(c => c.Line.Split('\n')[0])) + " (" + ex.Message.Trim() + ").", ex);
+                    }
+                }
             });
-            if (done != true) return false;
-            Reload();
-            return true;
+            if (done == true || wrote || stale) Reload();   // nach Teilerfolg oder fremder Änderung den echten Stand zeigen
+            return done == true;
+        }
+
+        // Vor dem Schreiben frisch lesen: Hat jemand das Objekt inzwischen geändert (uSNChanged), wird nichts geschrieben.
+        // So überschreibt ADUGPC nie Werte (z. B. userAccountControl, Mehrfachwerte) mit einem veralteten Stand.
+        internal static void EnsureUnchanged(DirectoryBase dir, AdObject seen)
+        {
+            AdObject fresh = dir.Get(seen.Dn);
+            if (fresh == null) throw new InvalidOperationException("Das Objekt gibt es nicht mehr. Es wurde nichts geändert.");
+            if (!string.Equals(fresh.Attr("uSNChanged"), seen.Attr("uSNChanged"), StringComparison.Ordinal))
+                throw new InvalidOperationException("Das Objekt wurde inzwischen an anderer Stelle geändert. Es wurde nichts geändert; die Ansicht zeigt jetzt den aktuellen Stand. Bitte die Änderung dort erneut vornehmen.");
         }
 
         // Nach einer Änderung (auch aus dem Attribut-Editor) neu lesen und die Ansicht im Hauptfenster auffrischen.
         void Reload()
         {
             dir.ClearCache();
-            AdObject fresh = dir.Get(dn);
+            AdObject fresh;
+            try { fresh = dir.Get(dn); }
+            catch (Exception ex) { Msg.Show(this, "Neu lesen fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             main.RefreshView();
             if (fresh == null) { Close(); return; }
             o = fresh;
@@ -545,7 +587,7 @@ namespace Adugpc
             return new AttrRow
             {
                 Name = name, Def = d, Writable = writable, Values = v,
-                Value = v.Count == 0 ? "<nicht festgelegt>" : string.Join("; ", v),
+                Value = v.Count == 0 ? "<nicht festgelegt>" : v.Count > 20 ? v.Count + " Werte: " + string.Join("; ", v.Take(20)) + "; …" : string.Join("; ", v),
                 Syntax = d == null ? "" : d.SyntaxName
             };
         }
@@ -561,6 +603,11 @@ namespace Adugpc
                 Msg.Show(owner, "„" + r.Name + "“ (" + (r.Def == null ? "Syntax unbekannt" : r.Def.SyntaxName) + ") lässt sich in ADUGPC nicht bearbeiten.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            if (AttrFormat.SecretAttrs.Contains(r.Name))
+            {
+                Msg.Show(owner, "„" + r.Name + "“ enthält geheime Daten (Kennwort, LAPS, BitLocker); ADUGPC zeigt und ändert es nicht.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             if (!r.Writable || r.Def.SystemOnly)
             {
                 Msg.Show(owner, "„" + r.Name + "“ kann Ihr Konto nicht ändern (keine Berechtigung, oder das System verwaltet das Attribut selbst).", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -570,15 +617,37 @@ namespace Adugpc
             if (values == null) return;
             List<string> shown = values.Select(v => AttrFormat.FromWire(r.Name, v)).ToList();
             if (shown.SequenceEqual(r.Values)) return;
-            var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
-            bool? done = main.Execute(owner, "Attribut ändern", new[]
+            var lines = new List<string> { Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")", "Attribut: " + r.Name + " (" + r.Def.SyntaxName + ")" };
+            Action<AdWriter> write;
+            if (r.Def.Single || shown.Count == 0 || r.Values.Count == 0)
             {
-                Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")",
-                "Attribut: " + r.Name + " (" + r.Def.SyntaxName + ")",
-                "Alt: " + (r.Values.Count == 0 ? "<nicht festgelegt>" : string.Join("; ", r.Values)),
-                "Neu: " + (shown.Count == 0 ? "<nicht festgelegt>" : string.Join("; ", shown))
-            }, null, log => dir.AdWriter.Modify(o.Dn, changes));
-            if (done == true) reload();
+                // Einwertig, Leeren oder erster Wert: in einem Schritt ersetzen.
+                var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
+                lines.Add("Alt: " + (r.Values.Count == 0 ? "<nicht festgelegt>" : r.Values.Count > 1 ? "alle " + r.Values.Count + " Werte" : r.Values[0]));
+                lines.Add("Neu: " + (shown.Count == 0 ? "<nicht festgelegt>" : string.Join("; ", shown)));
+                write = w => w.Modify(o.Dn, changes);
+            }
+            else
+            {
+                // Mehrwertig: nur die Unterschiede schreiben (Entfernen/Hinzufügen); alle übrigen Werte bleiben unberührt.
+                var removed = r.Values.Where(v => !shown.Contains(v, StringComparer.Ordinal)).ToList();
+                var addIdx = Enumerable.Range(0, shown.Count).Where(i => !r.Values.Contains(shown[i], StringComparer.Ordinal)).ToList();
+                List<object> remove;
+                try { remove = removed.Select(v => AttrFormat.ToWire(r.Def, v)).ToList(); }
+                catch (FormatException ex) { Msg.Show(owner, "Ein zu entfernender Wert lässt sich nicht genau bestimmen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+                List<object> add = addIdx.Select(i => values[i]).ToList();
+                lines.Add("Bisher: " + r.Values.Count + " Werte, danach: " + (r.Values.Count - removed.Count + add.Count) + " Werte");
+                if (removed.Count > 0) lines.Add("Entfernen: " + string.Join("; ", removed));
+                if (add.Count > 0) lines.Add("Hinzufügen: " + string.Join("; ", addIdx.Select(i => shown[i])));
+                write = w => w.ModifyValues(o.Dn, r.Name, add, remove);
+            }
+            bool stale = false;
+            bool? done = main.Execute(owner, "Attribut ändern", lines, null, log =>
+            {
+                try { PropertiesWindow.EnsureUnchanged(dir, o); } catch (InvalidOperationException) { stale = true; throw; }
+                write(dir.AdWriter);
+            });
+            if (done == true || stale) reload();
         }
     }
 
@@ -728,7 +797,9 @@ namespace Adugpc
             }
             w.PreviewMouseLeftButtonUp += (s, e) => dragging = false;
             var p = new StackPanel { Margin = new Thickness(14) };
-            p.Children.Add(new TextBlock { Text = "Blau = Anmeldung zulässig. Zeiten in Ortszeit (UTC" + (Offset >= 0 ? "+" : "") + Offset + ", ohne Sommerzeit).", TextWrapping = TextWrapping.Wrap, MaxWidth = 520 });
+            bool halfHour = TimeZoneInfo.Local.BaseUtcOffset.Minutes != 0;
+            p.Children.Add(new TextBlock { Text = "Blau = Anmeldung zulässig. Zeiten in Ortszeit (UTC" + (Offset >= 0 ? "+" : "") + Offset + ", ohne Sommerzeit)."
+                + (halfHour ? " Achtung: Ihre Zeitzone weicht um eine halbe Stunde ab; AD speichert nur volle Stunden, die Zeiten sind auf volle Stunden gerundet." : ""), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 });
             p.Children.Add(g);
             var quick = new StackPanel { Orientation = Orientation.Horizontal, IsEnabled = !readOnly };
             Action<Func<int, bool>, string> q = (f, text) =>

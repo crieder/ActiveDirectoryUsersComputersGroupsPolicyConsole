@@ -32,7 +32,10 @@ namespace Adugpc
         public abstract void Modify(string dn, IDictionary<string, List<object>> changes);
         // Computerkonto wie in ADUC; joinSid darf es in die Domäne aufnehmen, netboot = GUID/UUID oder MAC für die Vorab-Bereitstellung (WDS).
         public abstract string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot);
-        // „Benutzer kann Kennwort nicht ändern“: Verweigern-Einträge für Jeder und SELBST (wie ADUC).
+        // Mehrwertiges Attribut schrittweise ändern (LDAP Delete/Add): Werte, die nicht genannt sind, bleiben unberührt.
+        // So gehen keine Werte verloren, auch wenn der gelesene Stand unvollständig oder veraltet ist.
+        public abstract void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove);
+        // „Benutzer kann Kennwort nicht ändern“: ausdrückliche Verweigern-Einträge für Jeder und SELBST (wie ADUC).
         public abstract bool CannotChangePassword(string dn);
         public abstract void SetCannotChangePassword(string dn, bool on);
 
@@ -50,6 +53,65 @@ namespace Adugpc
             if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Za-z0-9][A-Za-z0-9\-]*$")) return "Erlaubt sind Buchstaben, Ziffern und Bindestriche (nicht am Anfang).";
             if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d+$")) return "Der Computername darf nicht nur aus Ziffern bestehen.";
             return null;
+        }
+
+        // Prä-Windows-2000-Name (sAMAccountName): höchstens 20 Zeichen (Computer 15 plus $), ohne " / \\ [ ] : ; | = , + * ? < > @.
+        public static string CheckSam(string sam, bool computer)
+        {
+            string s = sam ?? "";
+            if (s.Trim().Length == 0) return "Bitte einen Anmeldenamen (Prä-Windows 2000) eingeben.";
+            if (s.Length > (computer ? 16 : 20)) return computer ? "Der Prä-Windows 2000-Name darf höchstens 15 Zeichen lang sein." : "Der Anmeldename (Prä-Windows 2000) darf höchstens 20 Zeichen lang sein.";
+            if (s.IndexOfAny("\"/\\[]:;|=,+*?<>@".ToCharArray()) >= 0 || s.Any(char.IsControl)) return "Der Anmeldename (Prä-Windows 2000) darf keines dieser Zeichen enthalten: \" / \\ [ ] : ; | = , + * ? < > @";
+            if (s.Trim('.', ' ', '$').Length == 0 || s.EndsWith(".", StringComparison.Ordinal)) return "Der Anmeldename (Prä-Windows 2000) darf nicht nur aus Punkten oder Leerzeichen bestehen und nicht mit einem Punkt enden.";
+            return null;
+        }
+
+        // Name (CN/OU): 1 bis 64 Zeichen, keine Steuerzeichen.
+        public static string CheckName(string name)
+        {
+            string n = (name ?? "").Trim();
+            if (n.Length == 0) return "Bitte einen Namen eingeben.";
+            if (n.Length > 64) return "Der Name darf höchstens 64 Zeichen lang sein.";
+            if (n.Any(char.IsControl)) return "Der Name darf keine Steuerzeichen enthalten.";
+            return null;
+        }
+
+        // Benutzeranmeldename (UPN): Name@Suffix, ohne Leerzeichen.
+        public static string CheckUpn(string upn)
+        {
+            if (string.IsNullOrEmpty(upn)) return null;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(upn, @"^[^@\s""]+@[^@\s""]+$") || upn.Length > 1024) return "Der Benutzeranmeldename muss die Form Name@Domäne haben (ohne Leerzeichen).";
+            return null;
+        }
+
+        protected static void Must(string problem) { if (problem != null) throw new FormatException(problem); }
+
+        // Alle Eingaben prüfen, bevor etwas geschrieben wird (wirft FormatException mit Hinweis).
+        public static void ValidateComputer(string name, string sam, string joinSid, string netboot)
+        {
+            Must(CheckComputerName(name));
+            Must(CheckSam(sam, true));
+            if (!sam.EndsWith("$", StringComparison.Ordinal)) throw new FormatException("Der Prä-Windows 2000-Name eines Computers endet mit $.");
+            Must(CheckComputerName(sam.Substring(0, sam.Length - 1)));
+            if (!string.IsNullOrEmpty(joinSid))
+                try { new SecurityIdentifier(joinSid); }
+                catch (ArgumentException) { throw new FormatException("„" + joinSid + "“ ist keine gültige SID."); }
+            if (!string.IsNullOrWhiteSpace(netboot)) NetbootBytes(netboot);
+        }
+
+        public static void ValidateUser(string cn, string sam, string upn) { Must(CheckName(cn)); Must(CheckSam(sam, false)); Must(CheckUpn(upn)); }
+
+        public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false)); }
+
+        // Zufallskennwort für neue Computerkonten (wird nirgends angezeigt oder gespeichert).
+        public static string RandomPassword()
+        {
+            const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+-=?";
+            var b = new byte[40];
+            using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider()) rng.GetBytes(b);
+            var sb = new StringBuilder("Aa1!");   // je ein Zeichen jeder Klasse für die Komplexitätsregel
+            foreach (byte x in b) sb.Append(chars[x % chars.Length]);
+            return sb.ToString();
         }
 
         // netbootGUID: GUID/UUID aus dem BIOS oder MAC-Adresse (dann 00000000-0000-0000-0000-<MAC>, wie WDS).
@@ -77,6 +139,7 @@ namespace Adugpc
             {
                 char c = v[i];
                 bool edgeSpace = c == ' ' && (i == 0 || i == v.Length - 1);
+                if (c == '\0') { sb.Append("\\00"); continue; }
                 if (",+\"\\<>;=".IndexOf(c) >= 0 || edgeSpace || (c == '#' && i == 0)) sb.Append('\\');
                 sb.Append(c);
             }
@@ -88,6 +151,12 @@ namespace Adugpc
         public static string NewDn(string dn, string newName) { return RdnPrefix(dn) + "=" + EscapeRdn(newName) + "," + Ad.Parent(dn); }
 
         public static int GroupType(GroupScope scope, bool security) { return (int)scope | (security ? unchecked((int)0x80000000) : 0); }
+    }
+
+    // Eine Änderung aus mehreren Schritten ist nur zum Teil ausgeführt; die Meldung sagt genau, was schon geschrieben ist.
+    public class PartialChangeException : Exception
+    {
+        public PartialChangeException(string message, Exception inner) : base(message, inner) { }
     }
 
     // Echtes AD über System.DirectoryServices (die Rechte des angemeldeten Benutzers gelten).
@@ -109,12 +178,27 @@ namespace Adugpc
         {
             if (changes.Count == 0) return;
             var req = new P.ModifyRequest { DistinguishedName = dn };
-            foreach (KeyValuePair<string, List<object>> kv in changes)
-            {
-                var m = new P.DirectoryAttributeModification { Name = kv.Key, Operation = P.DirectoryAttributeOperation.Replace };
-                foreach (object v in kv.Value) { var b = v as byte[]; if (b != null) m.Add(b); else m.Add((string)v); }
-                req.Modifications.Add(m);
-            }
+            foreach (KeyValuePair<string, List<object>> kv in changes) req.Modifications.Add(Mod(kv.Key, P.DirectoryAttributeOperation.Replace, kv.Value));
+            Send(dn, req);
+        }
+
+        public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
+        {
+            var req = new P.ModifyRequest { DistinguishedName = dn };
+            if (remove != null && remove.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Delete, remove));
+            if (add != null && add.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Add, add));
+            if (req.Modifications.Count > 0) Send(dn, req);
+        }
+
+        static P.DirectoryAttributeModification Mod(string attr, P.DirectoryAttributeOperation op, IEnumerable<object> values)
+        {
+            var m = new P.DirectoryAttributeModification { Name = attr, Operation = op };
+            foreach (object v in values) { var b = v as byte[]; if (b != null) m.Add(b); else m.Add((string)v); }
+            return m;
+        }
+
+        void Send(string dn, P.ModifyRequest req)
+        {
             try
             {
                 using (var c = new P.LdapConnection(new P.LdapDirectoryIdentifier(host(dn)), null, P.AuthType.Negotiate))
@@ -138,33 +222,38 @@ namespace Adugpc
         public override string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot)
         {
             string n = name.Trim();
+            ValidateComputer(n, sam, joinSid, netboot);   // erst alles prüfen, dann schreiben
+            SecurityIdentifier sid = string.IsNullOrEmpty(joinSid) ? null : new SecurityIdentifier(joinSid);
             string dn = Create(parentDn, "CN=" + EscapeRdn(n), "computer", c =>
             {
                 c.Properties["sAMAccountName"].Value = sam;
-                c.Properties["userAccountControl"].Value = UacWorkstation | UacPasswdNotReqd;   // 4128 wie ADUC
+                c.Properties["userAccountControl"].Value = UacWorkstation | UacPasswdNotReqd;   // ohne Kennwort nur so anlegbar
                 if (!string.IsNullOrWhiteSpace(netboot)) c.Properties["netbootGUID"].Value = NetbootBytes(netboot);
             });
-            // Wie ADUC „Als Prä-Windows 2000-Computer zuweisen“: Kennwort = Computername in Kleinbuchstaben.
-            if (preWin2000) using (DirectoryEntry e = entry(dn)) e.Invoke("SetPassword", n.ToLowerInvariant());
-            if (!string.IsNullOrEmpty(joinSid))
+            try
             {
-                var sid = new SecurityIdentifier(joinSid);
-                EditDacl(dn, sec =>
-                {
-                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.GenericRead, AccessControlType.Allow));
-                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.ExtendedRight, AccessControlType.Allow, ResetPasswordRight));
-                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.WriteProperty, AccessControlType.Allow, AccountRestrictions));
-                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, DnsHostNameWrite));
-                    sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, SpnWrite));
-                });
+                // Prä-Windows 2000 wie ADUC: Kennwort = Computername in Kleinbuchstaben. Sonst ein Zufallskennwort und
+                // „Kennwort nicht erforderlich“ wieder aus; beim Beitritt setzt der Computer ein eigenes Kennwort.
+                using (DirectoryEntry e = entry(dn)) e.Invoke("SetPassword", preWin2000 ? n.ToLowerInvariant() : RandomPassword());
+                if (!preWin2000) Edit(dn, e => e.Properties["userAccountControl"].Value = UacWorkstation);
+                if (sid != null)
+                    EditDacl(dn, sec =>
+                    {
+                        sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.GenericRead, AccessControlType.Allow));
+                        sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.ExtendedRight, AccessControlType.Allow, ResetPasswordRight));
+                        sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.WriteProperty, AccessControlType.Allow, AccountRestrictions));
+                        sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, DnsHostNameWrite));
+                        sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, SpnWrite));
+                    });
             }
+            catch (Exception ex) { Undo(dn, "Das Computerkonto", ex); }
             return dn;
         }
 
         public override bool CannotChangePassword(string dn)
         {
             using (DirectoryEntry e = entry(dn))
-                return e.ObjectSecurity.GetAccessRules(true, true, typeof(SecurityIdentifier)).OfType<ActiveDirectoryAccessRule>()
+                return e.ObjectSecurity.GetAccessRules(true, false, typeof(SecurityIdentifier)).OfType<ActiveDirectoryAccessRule>()
                     .Any(r => r.AccessControlType == AccessControlType.Deny && r.ObjectType == ChangePasswordRight && (r.IdentityReference.Equals(Everyone) || r.IdentityReference.Equals(Self)));
         }
 
@@ -190,13 +279,39 @@ namespace Adugpc
             }
         }
 
+        // Ein eben angelegtes Objekt nach einem gescheiterten Folgeschritt wieder entfernen und das genau melden.
+        void Undo(string dn, string what, Exception cause)
+        {
+            try
+            {
+                try { Deny(dn, ActiveDirectoryRights.Delete | ActiveDirectoryRights.DeleteTree, false); } catch (Exception) { }
+                using (DirectoryEntry e = entry(dn))
+                using (DirectoryEntry p = e.Parent) p.Children.Remove(e);
+            }
+            catch (Exception ex2)
+            {
+                throw new PartialChangeException(what + " „" + Ad.RdnValue(dn) + "“ wurde angelegt, ein Folgeschritt ist aber gescheitert (" + cause.Message.Trim()
+                    + "). Es ließ sich auch nicht wieder entfernen (" + ex2.Message.Trim() + ") und besteht noch: " + dn + ". Bitte prüfen.", cause);
+            }
+            throw new InvalidOperationException(cause.Message.Trim() + "\n" + what + " war schon angelegt und wurde wieder entfernt; es ist nichts geändert.", cause);
+        }
+
+        // ADSI verlangt / im relativen Namen maskiert (\/); im LDAP-DN bleibt es unverändert.
+        static string AdsiRdn(string rdn) { return rdn.Replace("/", "\\/"); }
+
         string Create(string parentDn, string rdn, string cls, Action<DirectoryEntry> fill)
         {
             using (DirectoryEntry p = entry(parentDn))
-            using (DirectoryEntry c = p.Children.Add(rdn, cls))
             {
-                fill(c);
-                c.CommitChanges();
+                // Rechte vorab prüfen (wie ADUC beim Menü „Neu“); sonst meldet AD teils irreführende Fehler.
+                p.RefreshCache(new[] { "allowedChildClassesEffective" });
+                if (!p.Properties["allowedChildClassesEffective"].Cast<object>().Any(v => string.Equals(v as string, cls, StringComparison.OrdinalIgnoreCase)))
+                    throw new UnauthorizedAccessException("Ihr Konto darf in „" + Ad.Canonical(parentDn) + "“ keine Objekte vom Typ „" + cls + "“ anlegen.");
+                using (DirectoryEntry c = p.Children.Add(AdsiRdn(rdn), cls))
+                {
+                    fill(c);
+                    c.CommitChanges();
+                }
             }
             return rdn + "," + parentDn;
         }
@@ -212,13 +327,17 @@ namespace Adugpc
 
         public override string CreateOu(string parentDn, string name, bool protect)
         {
+            Must(CheckName(name));
             string dn = Create(parentDn, "OU=" + EscapeRdn(name), "organizationalUnit", c => { });
-            if (protect) SetProtected(dn, true);
+            if (protect)
+                try { SetProtected(dn, true); }
+                catch (Exception ex) { Undo(dn, "Die Organisationseinheit", ex); }
             return dn;
         }
 
         public override string CreateUser(string parentDn, string givenName, string surname, string cn, string sam, string upn)
         {
+            ValidateUser(cn, sam, upn);
             return Create(parentDn, "CN=" + EscapeRdn(cn), "user", c =>
             {
                 c.Properties["sAMAccountName"].Value = sam;
@@ -232,6 +351,7 @@ namespace Adugpc
 
         public override string CreateGroup(string parentDn, string name, string sam, GroupScope scope, bool security)
         {
+            ValidateGroup(name, sam);
             return Create(parentDn, "CN=" + EscapeRdn(name), "group", c =>
             {
                 c.Properties["sAMAccountName"].Value = sam;
@@ -241,12 +361,28 @@ namespace Adugpc
 
         public override string Rename(string dn, string newName)
         {
-            using (DirectoryEntry e = entry(dn)) e.Rename(RdnPrefix(dn) + "=" + EscapeRdn(newName));
+            Must(CheckName(newName));
+            using (DirectoryEntry e = entry(dn)) e.Rename(AdsiRdn(RdnPrefix(dn) + "=" + EscapeRdn(newName)));
             return NewDn(dn, newName);
+        }
+
+        // Domänencontroller, krbtgt und systemkritische Objekte: Löschen, Verschieben, (De-)Aktivieren sperrt ADUGPC.
+        void NotCritical(string dn, string what)
+        {
+            var o = new AdObject { Dn = dn };
+            using (DirectoryEntry e = entry(dn))
+            {
+                e.RefreshCache(new[] { "isCriticalSystemObject", "userAccountControl", "sAMAccountName" });
+                foreach (string a in new[] { "isCriticalSystemObject", "userAccountControl", "sAMAccountName" })
+                    if (e.Properties[a].Value != null) o.Attrs[a] = new List<string> { Convert.ToString(e.Properties[a].Value, System.Globalization.CultureInfo.InvariantCulture) };
+            }
+            string why = Ad.CriticalReason(o);
+            if (why != null) throw new InvalidOperationException("„" + Ad.RdnValue(dn) + "“ ist ein " + why + "; ADUGPC lässt es nicht " + what + ".");
         }
 
         public override string Move(string dn, string newParentDn)
         {
+            NotCritical(dn, "verschieben");
             NotProtected(dn, "verschieben");
             using (DirectoryEntry e = entry(dn))
             using (DirectoryEntry p = entry(newParentDn)) e.MoveTo(p);
@@ -255,6 +391,7 @@ namespace Adugpc
 
         public override void Delete(string dn)
         {
+            NotCritical(dn, "löschen");
             using (DirectoryEntry e = entry(dn))
             {
                 foreach (DirectoryEntry child in e.Children) { child.Dispose(); throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen."); }
@@ -264,6 +401,7 @@ namespace Adugpc
 
         public override void SetEnabled(string dn, bool enabled)
         {
+            NotCritical(dn, enabled ? "aktivieren" : "deaktivieren");
             Edit(dn, e =>
             {
                 int uac = (int)e.Properties["userAccountControl"].Value;
@@ -282,12 +420,20 @@ namespace Adugpc
 
         public override void ResetPassword(string dn, string password, bool mustChange, bool unlock)
         {
-            using (DirectoryEntry e = entry(dn))
+            using (DirectoryEntry e = entry(dn)) e.Invoke("SetPassword", password);
+            if (!mustChange && !unlock) return;
+            try
             {
-                e.Invoke("SetPassword", password);
-                if (mustChange) e.Properties["pwdLastSet"].Value = 0;
-                if (unlock) e.Properties["lockoutTime"].Value = 0;
-                e.CommitChanges();
+                Edit(dn, e =>
+                {
+                    if (mustChange) e.Properties["pwdLastSet"].Value = 0;
+                    if (unlock) e.Properties["lockoutTime"].Value = 0;
+                });
+            }
+            catch (Exception ex)
+            {
+                throw new PartialChangeException("Das Kennwort wurde gesetzt. Nicht ausgeführt: " + (mustChange ? "„Kennwort bei nächster Anmeldung ändern“" : "")
+                    + (mustChange && unlock ? " und " : "") + (unlock ? "„Konto entsperren“" : "") + " (" + ex.Message.Trim() + ").", ex);
             }
         }
 

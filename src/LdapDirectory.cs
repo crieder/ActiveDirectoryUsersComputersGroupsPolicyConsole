@@ -26,16 +26,28 @@ namespace Adugpc
             "name", "objectClass", "description", "showInAdvancedViewOnly", "groupType", "userAccountControl",
             "gPLink", "gPOptions", "displayName", "cn", "flags", "versionNumber", "gPCWQLFilter", "gPCFileSysPath",
             "whenCreated", "whenChanged", "msWMI-ID", "msWMI-Name", "msWMI-Parm1", "msWMI-Parm2",
-            "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName", "pwdLastSet"
+            "nCName", "dnsRoot", "systemFlags", "sAMAccountName", "distinguishedName", "pwdLastSet",
+            "isCriticalSystemObject", "adminCount"
         };
 
         readonly string server;
+        // Ohne /server: der DC, mit dem die Sitzung begann. Lesen und Schreiben in seiner Domäne (sowie Konfiguration und
+        // Schema) laufen immer über ihn, damit man nie gerade Geschriebenes auf einem anderen DC noch alt liest.
+        string pinned, pinnedDns, defaultNc;
         GpoWriter writer;
 
-        public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, server, Entry)); } }
+        public override GpoWriter Writer { get { return writer ?? (writer = new GpmcWriter(this, ServerFor, Entry)); } }
         AdWriter adWriter;
-        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry, dn => server ?? (DomainOf(dn) ?? new DomainInfo()).Dns)); } }
+        public override AdWriter AdWriter { get { return adWriter ?? (adWriter = new LdapAdWriter(Entry, dn => Host(dn) ?? (DomainOf(dn) ?? new DomainInfo()).Dns)); } }
         string schemaNc;
+
+        string Host(string dn)
+        {
+            if (server != null || pinned == null) return server;
+            return Ad.IsUnder(dn, defaultNc) || Ad.IsUnder(dn, configNc) || Ad.IsUnder(dn, schemaNc) ? pinned : null;
+        }
+
+        string ServerFor(string dns) { return server ?? (string.Equals(dns, pinnedDns, StringComparison.OrdinalIgnoreCase) ? pinned : null); }
         Dictionary<string, AttrDef> schema;
 
         public override List<AdObject> Containers(string domainNc)
@@ -54,13 +66,16 @@ namespace Adugpc
                 rootNc = (string)root.Properties["rootDomainNamingContext"].Value;
                 schemaNc = (string)root.Properties["schemaNamingContext"].Value;
                 string host = (string)root.Properties["dnsHostName"].Value;
+                defaultNc = (string)root.Properties["defaultNamingContext"].Value;
                 label = "Verbunden mit " + (host ?? this.server ?? "Active Directory");
+                if (this.server == null && !string.IsNullOrEmpty(host) && !string.IsNullOrEmpty(defaultNc)) { pinned = host; pinnedDns = Ad.DnsFromDn(defaultNc); }
             }
         }
 
         DirectoryEntry Entry(string dn)
         {
-            return new DirectoryEntry("LDAP://" + (server == null ? "" : server + "/") + dn.Replace("/", "\\/"));
+            string h = Host(dn);
+            return new DirectoryEntry("LDAP://" + (h == null ? "" : h + "/") + dn.Replace("/", "\\/"));
         }
 
         DirectorySearcher Searcher(string baseDn, string filter, SearchScope scope, string[] props)
@@ -111,10 +126,40 @@ namespace Adugpc
                 using (s.SearchRoot)
                 {
                     SearchResult r = s.FindOne();
-                    return r == null ? null : Convert(r);
+                    if (r == null) return null;
+                    AdObject o = Convert(r);
+                    foreach (string key in o.Attrs.Keys.Where(k => k.IndexOf(";range=", StringComparison.OrdinalIgnoreCase) > 0).ToList()) RangedRest(dn, o, key);
+                    return o;
                 }
             }
             catch (DirectoryServicesCOMException) { return null; }
+        }
+
+        // Mehr als 1500 Werte (z. B. member großer Gruppen) liefert AD nur in Teilen („member;range=0-1499“).
+        // Die übrigen Teile hier nachladen; ohne sie fehlte das Attribut und ein Speichern könnte Werte verlieren.
+        void RangedRest(string dn, AdObject o, string key)
+        {
+            int semi = key.IndexOf(';');
+            string attr = key.Substring(0, semi);
+            var values = new List<string>(o.Attrs[key]);
+            o.Attrs.Remove(key);
+            string hi = key.Substring(key.LastIndexOf('-') + 1);
+            for (int guard = 0; hi != "*" && guard < 100000; guard++)
+            {
+                int last;
+                if (!int.TryParse(hi, NumberStyles.Integer, CultureInfo.InvariantCulture, out last)) break;
+                using (DirectorySearcher s = Searcher(dn, "(objectClass=*)", SearchScope.Base, new[] { attr + ";range=" + (last + 1) + "-*" }))
+                using (s.SearchRoot)
+                {
+                    SearchResult r = s.FindOne();
+                    string part = r == null ? null : r.Properties.PropertyNames.Cast<string>().FirstOrDefault(n => n.StartsWith(attr + ";range=", StringComparison.OrdinalIgnoreCase));
+                    if (part == null) throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");
+                    foreach (object v in r.Properties[part]) values.Add(AttrFormat.Display(attr, v));
+                    hi = part.Substring(part.LastIndexOf('-') + 1);
+                }
+            }
+            if (hi != "*") throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");
+            o.Attrs[attr] = values;
         }
 
         public override AclInfo Acl(string dn)

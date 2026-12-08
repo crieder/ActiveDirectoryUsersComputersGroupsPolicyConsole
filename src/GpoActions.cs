@@ -198,25 +198,41 @@ namespace Adugpc
             string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
             if (Msg.Show(owner, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
             string action = title + ": " + string.Join("; ", lines);
+            // Erst protokollieren, dann ändern: Lässt sich das Protokoll nicht schreiben, unterbleibt die Änderung.
+            string logError = GpoWriter.Log(dir.SourceLabel, action, "Beginn");
+            if (logError != null)
+            {
+                Msg.Show(owner, "Das Änderungsprotokoll lässt sich nicht schreiben (" + GpoWriter.LogFile + "):\n" + logError + "\n\nOhne Protokoll führt ADUGPC keine Änderung aus; es wurde nichts geändert.",
+                    "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
             var extra = new List<string>();
             Mouse.OverrideCursor = Cursors.Wait;
+            string result;
+            bool? outcome;
             try
             {
                 act(extra);
-                GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), "OK");
-                return true;
+                result = "OK";
+                outcome = true;
             }
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
-                bool denied = GpoWriter.IsAccessDenied(ex);
-                GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
-                Msg.Show(owner, denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
+                var partial = ex as PartialChangeException;
+                bool denied = partial == null && GpoWriter.IsAccessDenied(ex);
+                result = partial != null ? "Teilweise: " + ex.Message : denied ? "Keine Berechtigung" : "Fehler: " + ex.Message;
+                Msg.Show(owner, partial != null ? "Die Änderung wurde nur teilweise ausgeführt:\n" + ex.Message
+                              : denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
                                        : "Die Änderung ist fehlgeschlagen:\n" + ex.Message,
                     "ADUGPC", MessageBoxButton.OK, denied ? MessageBoxImage.Information : MessageBoxImage.Warning);
-                return false;
+                outcome = false;
             }
             finally { Mouse.OverrideCursor = null; }
+            logError = GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), result);
+            if (logError != null)
+                Msg.Show(owner, "Das Ergebnis ließ sich nicht protokollieren (" + GpoWriter.LogFile + "):\n" + logError + "\nErgebnis: " + result, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return outcome;
         }
 
         // Ansicht nach einer Änderung neu laden; war der geänderte Knoten im Baum gewählt, wird der Elternknoten neu geladen.
@@ -250,7 +266,22 @@ namespace Adugpc
             string name = AskName("GPO erstellen und verknüpfen", "Name des neuen Gruppenrichtlinienobjekts:", "Neues Gruppenrichtlinienobjekt");
             if (name == null) return;
             Change("GPO erstellen und verknüpfen", new[] { "Domäne: " + som.Domain.Dns, "Neues GPO: " + name, "Verknüpfen mit: " + Ad.Canonical(som.Dn) },
-                null, w => w.Link(som.Dn, w.Create(som.Domain, name)), null);
+                null, w =>
+                {
+                    GpoInfo g = w.Create(som.Domain, name);
+                    try { w.Link(som.Dn, g); }
+                    catch (Exception ex)
+                    {
+                        // Ohne Verknüpfung soll kein verwaistes GPO zurückbleiben.
+                        try { w.Delete(g); }
+                        catch (Exception ex2)
+                        {
+                            throw new PartialChangeException("Das GPO „" + name + "“ wurde erstellt, ließ sich aber nicht verknüpfen (" + ex.Message.Trim()
+                                + ") und auch nicht wieder löschen (" + ex2.Message.Trim() + "). Es besteht unverknüpft weiter.", ex);
+                        }
+                        throw new InvalidOperationException(ex.Message.Trim() + "\nDas eben erstellte GPO wurde wieder gelöscht; es ist nichts geändert.", ex);
+                    }
+                }, null);
         }
 
         void LinkExisting(Node som)

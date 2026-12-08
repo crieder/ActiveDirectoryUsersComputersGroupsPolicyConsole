@@ -297,6 +297,7 @@ namespace Adugpc
 
             public override string CreateOu(string parentDn, string name, bool protect)
             {
+                Must(CheckName(name));
                 string dn = Add(parentDn, "OU=" + EscapeRdn(name), "organizationalUnit");
                 if (protect) protectedDns.Add(dn);
                 return dn;
@@ -304,12 +305,14 @@ namespace Adugpc
 
             public override string CreateUser(string parentDn, string givenName, string surname, string cn, string sam, string upn)
             {
+                ValidateUser(cn, sam, upn);
                 return Add(parentDn, "CN=" + EscapeRdn(cn), "user", "sAMAccountName", sam, "userPrincipalName", upn, "givenName", givenName, "sn", surname,
                     "displayName", cn, "userAccountControl", (UacNormal | UacDisabled).ToString(CultureInfo.InvariantCulture));
             }
 
             public override string CreateGroup(string parentDn, string name, string sam, GroupScope scope, bool security)
             {
+                ValidateGroup(name, sam);
                 return Add(parentDn, "CN=" + EscapeRdn(name), "group", "sAMAccountName", sam, "groupType", GroupType(scope, security).ToString(CultureInfo.InvariantCulture));
             }
 
@@ -337,7 +340,7 @@ namespace Adugpc
                 return newDn;
             }
 
-            public override string Rename(string dn, string newName) { return Relocate(dn, NewDn(dn, newName)); }
+            public override string Rename(string dn, string newName) { Must(CheckName(newName)); return Relocate(dn, NewDn(dn, newName)); }
 
             public override string Move(string dn, string newParentDn)
             {
@@ -420,12 +423,32 @@ namespace Adugpc
                 m.Put(e);
             }
 
+            public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
+            {
+                Entry e = m.Need(dn);
+                List<string> v = e.O.AttrList(attr);
+                foreach (object x in remove ?? new object[0])
+                {
+                    string s = AttrFormat.FromWire(attr, x);
+                    if (v.RemoveAll(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase)) == 0) throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (NoSuchAttribute): Wert „" + s + "“ ist nicht vorhanden.");
+                }
+                foreach (object x in add ?? new object[0])
+                {
+                    string s = AttrFormat.FromWire(attr, x);
+                    if (v.Any(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (AttributeOrValueExists): Wert „" + s + "“ ist schon vorhanden.");
+                    v.Add(s);
+                }
+                if (v.Count == 0) e.O.Attrs.Remove(attr); else e.O.Attrs[attr] = v;
+                m.Put(e);
+            }
+
             public override string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot)
             {
+                ValidateComputer(name.Trim(), sam, joinSid, netboot);
                 byte[] guid = string.IsNullOrWhiteSpace(netboot) ? null : NetbootBytes(netboot);
                 string dn = Add(parentDn, "CN=" + EscapeRdn(name.Trim()), "computer", "sAMAccountName", sam,
-                    "userAccountControl", (UacWorkstation | UacPasswdNotReqd).ToString(CultureInfo.InvariantCulture), "netbootGUID", guid == null ? null : AttrFormat.Hex(guid),
-                    "pwdLastSet", preWin2000 ? DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture) : "Nie");
+                    "userAccountControl", (preWin2000 ? UacWorkstation | UacPasswdNotReqd : UacWorkstation).ToString(CultureInfo.InvariantCulture), "netbootGUID", guid == null ? null : AttrFormat.Hex(guid),
+                    "pwdLastSet", DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture));
                 Entry e = m.Need(dn);
                 e.O.Attrs["objectClass"] = new List<string> { "top", "person", "organizationalPerson", "user", "computer" };
                 if (!string.IsNullOrEmpty(joinSid))

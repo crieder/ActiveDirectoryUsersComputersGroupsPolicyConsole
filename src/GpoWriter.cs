@@ -172,7 +172,8 @@ namespace Adugpc
             get { try { return System.Security.Principal.WindowsIdentity.GetCurrent().Name; } catch (System.Security.SecurityException) { return Environment.UserName; } }
         }
 
-        public static void Log(string target, string action, string result)
+        // Liefert null bei Erfolg, sonst den Grund, warum das Protokoll nicht geschrieben werden konnte.
+        public static string Log(string target, string action, string result)
         {
             try
             {
@@ -180,9 +181,10 @@ namespace Adugpc
                 string line = string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CurrentUser, target ?? "",
                     (action ?? "").Replace('\t', ' ').Replace("\r", "").Replace('\n', ' '), result ?? "");
                 File.AppendAllText(LogFile, line + Environment.NewLine, new UTF8Encoding(false));
+                return null;
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException ex) { return ex.Message; }
+            catch (UnauthorizedAccessException ex) { return ex.Message; }
         }
 
         public static bool IsAccessDenied(Exception ex)
@@ -223,15 +225,16 @@ namespace Adugpc
     // Echtes Active Directory über GPMgmt.GPM. Alle Aufrufe laufen auf einem eigenen STA-Thread.
     public class GpmcWriter : GpoWriter
     {
-        readonly string server;
+        readonly Func<string, string> serverFor;   // DNS-Name der Domäne → fester DC (null: GPMC wählt den PDC)
         readonly Func<string, System.DirectoryServices.DirectoryEntry> entry;
-        public GpmcWriter(DirectoryBase dir, string server, Func<string, System.DirectoryServices.DirectoryEntry> entry) : base(dir) { this.server = server; this.entry = entry; }
+        public GpmcWriter(DirectoryBase dir, Func<string, string> serverFor, Func<string, System.DirectoryServices.DirectoryEntry> entry) : base(dir) { this.serverFor = serverFor; this.entry = entry; }
 
         // SYSVOL-Ordner des GPO; mit /server direkt auf diesem DC (wie GPMC über den gewählten DC).
         string Folder(GpoInfo g)
         {
             string p = g.FileSysPath;
             if (string.IsNullOrEmpty(p)) throw new InvalidOperationException("Das GPO hat keinen SYSVOL-Pfad.");
+            string server = serverFor(g.DomainDns);
             if (server != null && p.StartsWith(@"\\", StringComparison.Ordinal))
             {
                 int i = p.IndexOf('\\', 2);
@@ -314,6 +317,7 @@ namespace Adugpc
             th.Join();
             if (error != null)
             {
+                if (error is PartialChangeException) throw new PartialChangeException(error.Message, error);
                 if (IsAccessDenied(error)) throw new NoPermissionException("Ihnen fehlt die Berechtigung für diese Änderung.", error);
                 throw new InvalidOperationException(error.Message, error);
             }
@@ -324,6 +328,7 @@ namespace Adugpc
 
         object Domain(object gpm, object c, string dns)
         {
+            string server = serverFor(dns);
             return Call(gpm, "GetDomain", dns, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
         }
 
@@ -380,12 +385,30 @@ namespace Adugpc
                 int cur = (int)Prop(old, "SOMLinkOrder");
                 if (cur == newOrder) return;
                 object gpo = Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetGPO", gpoGuid);
+                // Zwei Verknüpfungen desselben GPO am selben Ort lässt die GPMC nicht zu: alte löschen, neue anlegen.
+                // Scheitert das Anlegen, wird die alte Verknüpfung an ihrer Stelle mit ihren Optionen wiederhergestellt.
                 Call(old, "Delete");
-                object neu = Call(som, "CreateGPOLink", newOrder, gpo);
-                if (!en) Set(neu, "Enabled", false);
-                if (enf) Set(neu, "Enforced", true);
+                try { Configure(Call(som, "CreateGPOLink", newOrder, gpo), en, enf); }
+                catch (Exception ex)
+                {
+                    try { Configure(Call(som, "CreateGPOLink", cur, gpo), en, enf); }
+                    catch (Exception ex2)
+                    {
+                        throw new PartialChangeException("Die Verknüpfung wurde entfernt, ließ sich aber weder an der neuen Stelle anlegen (" + Inner(ex).Message
+                            + ") noch wiederherstellen (" + Inner(ex2).Message + "). Das GPO ist hier zurzeit NICHT verknüpft: bitte „Vorhandenes GPO verknüpfen“.", ex);
+                    }
+                    throw new InvalidOperationException("Verschieben fehlgeschlagen (" + Inner(ex).Message + "); die Verknüpfung ist wieder an ihrer alten Stelle.", ex);
+                }
             });
         }
+
+        static void Configure(object link, bool enabled, bool enforced)
+        {
+            if (!enabled) Set(link, "Enabled", false);
+            if (enforced) Set(link, "Enforced", true);
+        }
+
+        static Exception Inner(Exception ex) { return ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex; }
 
         public override void BlockInheritance(string somDn, bool block)
         {

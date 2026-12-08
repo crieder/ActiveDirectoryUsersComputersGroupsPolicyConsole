@@ -145,10 +145,42 @@ namespace Adugpc
             Check(Throws<FormatException>(() => AdWriter.NetbootBytes("123")), "netbootGUID ungültig erkannt");
             string pc = aw.CreateComputer("CN=Computers," + dom, "PC-NEU01", "PC-NEU01$", "S-1-5-21-1-2-3-1105", false, "00:11:22:33:44:55");
             AdObject c = m.Get(pc);
-            Check(c != null && c.Class == "computer" && c.Attr("sAMAccountName") == "PC-NEU01$" && c.Attr("userAccountControl") == "4128", "Computer angelegt (4128 wie ADUC)");
+            Check(c != null && c.Class == "computer" && c.Attr("sAMAccountName") == "PC-NEU01$" && c.Attr("userAccountControl") == "4096", "Computer angelegt (4096, ohne „Kennwort nicht erforderlich“)");
+            Eq("4128", m.Get(aw.CreateComputer("CN=Computers," + dom, "PC-PRE2K", "PC-PRE2K$", null, true, null)).Attr("userAccountControl"), "Prä-Windows 2000: 4128 wie ADUC");
             Check((c.Attr("netbootGUID") ?? "").EndsWith("00 11 22 33 44 55"), "Computer vorab bereitgestellt");
             Check(m.Acl(pc).Aces.Any(x => x.Trustee == "S-1-5-21-1-2-3-1105"), "Beitrittsrecht eingetragen");
             Check(m.Query(dom, "(&(objectCategory=computer)(name=PC-NEU*))", true).Count == 1, "neuer Computer per Abfrage gefunden");
+
+            // Runde 1 der Prüfung: Eingaben vor dem Schreiben prüfen, nichts bleibt zurück
+            int before = m.Query(dom, "(objectCategory=computer)", true).Count;
+            Check(Throws<FormatException>(() => aw.CreateComputer("CN=Computers," + dom, "PC-NEU09", "PC-NEU09$", "keine-sid", false, null)), "ungültige SID abgelehnt");
+            Check(Throws<FormatException>(() => aw.CreateComputer("CN=Computers," + dom, "NPAT PC.6", "NPATPC6$", null, false, null)), "Computername mit Leerzeichen/Punkt abgelehnt");
+            Check(Throws<FormatException>(() => aw.CreateComputer("CN=Computers," + dom, "PC-NEU08", "PC-NEU08$", null, false, "00-15")), "kaputte MAC abgelehnt");
+            Check(Throws<FormatException>(() => aw.CreateComputer("CN=Computers," + dom, "PC-NEU07", "PC-NEU07", null, false, null)), "Computer-sAM ohne $ abgelehnt");
+            Eq(before, m.Query(dom, "(objectCategory=computer)", true).Count, "keine Reste abgelehnter Computer");
+            Check(AdWriter.CheckSam("a/b", false) != null && AdWriter.CheckSam("abc@x", false) != null && AdWriter.CheckSam("ABCDEFGHIJKLMNOPQRSTU", false) != null && AdWriter.CheckSam("...", false) != null, "sAM-Zeichen und Länge geprüft");
+            Check(AdWriter.CheckSam("m.muster", false) == null, "sAM gültig");
+            Check(AdWriter.CheckName(new string('a', 65)) != null && AdWriter.CheckName(new string('a', 64)) == null, "Name höchstens 64 Zeichen");
+            Check(AdWriter.CheckUpn("kein upn") != null && AdWriter.CheckUpn("a@b") == null && AdWriter.CheckUpn("") == null, "UPN-Format geprüft");
+            Check(Throws<FormatException>(() => aw.CreateUser("OU=Firma," + dom, "A", "B", new string('a', 65), "abc", "abc@corp.test")), "CN über 64 Zeichen abgelehnt");
+            Eq("CN=a\\00b", "CN=" + AdWriter.EscapeRdn("a\0b"), "NUL im RDN maskiert");
+            string pw = AdWriter.RandomPassword();
+            Check(pw.Length >= 40 && pw.Any(char.IsUpper) && pw.Any(char.IsLower) && pw.Any(char.IsDigit) && pw.Any(ch => !char.IsLetterOrDigit(ch)) && pw != AdWriter.RandomPassword(), "Zufallskennwort komplex und verschieden");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(new AttrDef { Name = "pwdLastSet", Syntax = "2.5.5.16" }, "Nie")), "pwdLastSet „Nie“ abgelehnt");
+            Check(Throws<FormatException>(() => AttrFormat.ToWire(new AttrDef { Name = "pwdLastSet", Syntax = "2.5.5.16" }, "5")), "pwdLastSet nur 0 oder -1");
+            Eq("-1", AttrFormat.ToWire(new AttrDef { Name = "pwdLastSet", Syntax = "2.5.5.16" }, "-1"), "pwdLastSet -1");
+            Eq(AttrFormat.SecretShown, AttrFormat.Display("ms-Mcs-AdmPwd", "geheim"), "LAPS-Kennwort maskiert");
+            Eq(AttrFormat.SecretShown, AttrFormat.Display("unicodePwd", new byte[] { 1, 2 }), "unicodePwd maskiert");
+            var dc = new AdObject { Dn = "CN=DC1,OU=Domain Controllers," + dom }; dc.Attrs["userAccountControl"] = new List<string> { "532480" };
+            var krb = new AdObject { Dn = "CN=krbtgt,CN=Users," + dom }; krb.Attrs["sAMAccountName"] = new List<string> { "krbtgt" };
+            var crit = new AdObject { Dn = "CN=Users," + dom }; crit.Attrs["isCriticalSystemObject"] = new List<string> { "True" };
+            Check(Ad.CriticalReason(dc) == "Domänencontroller" && Ad.CriticalReason(krb) != null && Ad.CriticalReason(crit) != null && Ad.CriticalReason(c) == null, "systemkritische Objekte erkannt");
+
+            // Mehrwertig schrittweise: übrige Werte bleiben, fehlender Wert wird abgelehnt
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "otherTelephone", new List<object> { "1", "2", "3" } } });
+            aw.ModifyValues(admin.Dn, "otherTelephone", new List<object> { "4" }, new List<object> { "1" });
+            Eq("2|3|4", string.Join("|", m.Get(admin.Dn).AttrList("otherTelephone").OrderBy(x => x)), "mehrwertig: +4 −1, Rest unberührt");
+            Check(Throws<InvalidOperationException>(() => aw.ModifyValues(admin.Dn, "otherTelephone", null, new List<object> { "9" })), "fehlenden Wert entfernen abgelehnt");
         }
 
         public static int Main()
@@ -314,7 +346,7 @@ namespace Adugpc
             bool threw = false;
             try { w.Link(vertrieb, m.Gpos(md).First(g => g.Name == "Vertrieb-Laufwerke")); } catch (InvalidOperationException) { threw = true; }
             Check(threw, "doppelte Verknüpfung abgelehnt");
-            GpoWriter.Log("Test", "Aktion\tmit Tab", "OK");
+            Check(GpoWriter.Log("Test", "Aktion\tmit Tab", "OK") == null, "Protokoll meldet Erfolg");
             string[] log = System.IO.File.ReadAllLines(GpoWriter.LogFile);
             Check(log.Length == 1 && log[0].Split('\t').Length == 5 && log[0].Split('\t')[1].Length > 0, "Protokollzeile mit Zeit, Benutzer, Ziel, Aktion, Ergebnis");
             Check(GpoWriter.IsAccessDenied(new System.Runtime.InteropServices.COMException("x", unchecked((int)0x80070005))), "Zugriff verweigert erkannt");
