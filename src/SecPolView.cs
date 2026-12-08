@@ -127,7 +127,7 @@ namespace Aducgpc
             yield return Tab("Überwachungsrichtlinie", () => SecAreaTab(n, load, SecArea.Audit));
             yield return Tab("Zuweisen von Benutzerrechten", () => SecAreaTab(n, load, SecArea.Rights));
             yield return Tab("Sicherheitsoptionen", () => SecAreaTab(n, load, SecArea.Options));
-            yield return Tab("Sicherungen", () => SecBackupsTab(n, load));
+            yield return Tab("Sicherungen", () => SecBackupsTab(n));
         }
 
         FrameworkElement NotElevatedNote()
@@ -325,20 +325,33 @@ namespace Aducgpc
 
         // ---------- Schreiben ----------
 
+        // Erster Grund, der eine Änderung verbietet (GPO-Sperre, Aussperren); null = erlaubt.
+        static string FirstBlock(IEnumerable<SecChange> changes)
+        {
+            foreach (SecChange c in changes)
+            {
+                string block = c.Setting.Locked ? "„" + c.Setting.Name + "“ wird vom GPO „" + c.Setting.Gpo + "“ vorgegeben und lässt sich hier nicht ändern."
+                    : SecPol.BlockReason(c.Setting, c.Setting.Local, c.NewRaw);
+                if (block != null) return block;
+            }
+            return null;
+        }
+
+        static IEnumerable<string> ChangeLines(IEnumerable<SecChange> changes, SecSnapshot snap)
+        {
+            return changes.Select(c => c.Setting.Name + ": " + SecPol.Display(c.Setting, c.Setting.Local, snap.SidNames) + " → " + SecPol.Display(c.Setting, c.NewRaw, snap.SidNames));
+        }
+
         void ApplySecChanges(Node n, SecSnapshot snap, List<SecChange> requested)
         {
             SecHost host = n.Sec;
             var notes = new List<string>();
             List<SecChange> changes = SecPol.WithDependents(snap.Settings, requested, notes);
-            foreach (SecChange c in changes)
-            {
-                string block = c.Setting.Locked ? "„" + c.Setting.Name + "“ wird vom GPO „" + c.Setting.Gpo + "“ vorgegeben und lässt sich hier nicht ändern."
-                    : SecPol.BlockReason(c.Setting, c.Setting.Local, c.NewRaw);
-                if (block != null) { Msg.Show(this, block + "\n\nEs wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            }
+            string block = FirstBlock(changes);
+            if (block != null) { Msg.Show(this, block + "\n\nEs wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             string lockout = SecPol.CheckLockout(snap.Settings, changes);
             if (lockout != null) { Msg.Show(this, lockout, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            var details = changes.Select(c => c.Setting.Name + ": " + SecPol.Display(c.Setting, c.Setting.Local, snap.SidNames) + " → " + SecPol.Display(c.Setting, c.NewRaw, snap.SidNames)).ToList();
+            var details = ChangeLines(changes, snap).ToList();
             details.AddRange(notes);
             var warn = changes.SelectMany(c => SecPol.Warnings(c.Setting, c.NewRaw, host.Remote)).Distinct().ToList();
             warn.Add("Vorher wird der aktuelle Stand der lokalen Richtlinie gesichert (Tab „Sicherungen“).");
@@ -383,12 +396,12 @@ namespace Aducgpc
 
         // ---------- Sicherungen ----------
 
-        FrameworkElement SecBackupsTab(Node n, Lazy<SecSnapshot> load)
+        FrameworkElement SecBackupsTab(Node n)
         {
             SecHost host = n.Sec;
             var rows = SecBackupStore.List(host.Computer).Select(b => new Row { Name = b.Time.ToString("yyyy-MM-dd HH:mm:ss"), Description = b.Reason, Path = b.File, Tag = b }).ToList();
             ListView lv = Lists.Make(rows, new Col("Zeitpunkt", "Name", 160), new Col("Anlass", "Description", 460), new Col("Datei", "Path", 420));
-            Action restore = () => { var r = lv.SelectedItem as Row; if (r != null) RestoreSec(n, load, (SecBackup)r.Tag); };
+            Action restore = () => { var r = lv.SelectedItem as Row; if (r != null) RestoreSec(n, (SecBackup)r.Tag); };
             var cm = new ContextMenu();
             cm.Items.Add(Lists.Mi("Wiederherstellen …", null, (s, e) => restore()));
             cm.Items.Add(Lists.Mi("Ordner öffnen", null, (s, e) =>
@@ -404,7 +417,7 @@ namespace Aducgpc
                 + SecBackupStore.Folder, lv);
         }
 
-        void RestoreSec(Node n, Lazy<SecSnapshot> load, SecBackup b)
+        void RestoreSec(Node n, SecBackup b)
         {
             SecHost host = n.Sec;
             SecSnapshot snap;
@@ -436,13 +449,10 @@ namespace Aducgpc
                 Msg.Show(this, "Der aktuelle Stand entspricht bereits dieser Sicherung." + (notReset.Count > 0 ? "\n\nNicht zurückgesetzt:\n" + string.Join("\n", notReset) : ""), "ADUCGPC");
                 return;
             }
-            foreach (SecChange c in changes)
-            {
-                string block = SecPol.BlockReason(c.Setting, c.Setting.Local, c.NewRaw);
-                if (block != null) { Msg.Show(this, "Diese Sicherung lässt sich nicht einspielen:\n" + block + "\n\nEs wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            }
+            string block = FirstBlock(changes);
+            if (block != null) { Msg.Show(this, "Diese Sicherung lässt sich nicht einspielen:\n" + block + "\n\nEs wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             var details = new List<string> { "Sicherung vom " + b.Time.ToString("yyyy-MM-dd HH:mm:ss") + (b.Reason.Length > 0 ? " (" + b.Reason + ")" : "") };
-            details.AddRange(changes.Select(c => c.Setting.Name + ": " + SecPol.Display(c.Setting, c.Setting.Local, snap.SidNames) + " → " + SecPol.Display(c.Setting, c.NewRaw, snap.SidNames)));
+            details.AddRange(ChangeLines(changes, snap));
             var note = changes.SelectMany(c => SecPol.Warnings(c.Setting, c.NewRaw, host.Remote)).Distinct().ToList();
             if (notReset.Count > 0) note.Add("Bleibt unverändert: " + string.Join(", ", notReset));
             note.Add("Vorher wird der aktuelle Stand gesichert.");
