@@ -307,11 +307,8 @@ namespace Aducgpc
             {
                 string name = InputBox.Ask(this, "Konto hinzufügen", "Benutzer oder Gruppe (z. B. DOMÄNE\\Gruppe, VORDEFINIERT\\Administratoren oder eine SID):");
                 if (string.IsNullOrWhiteSpace(name)) return;
-                string resolved;
-                Mouse.OverrideCursor = Cursors.Wait;
-                try { resolved = host.ResolveAccount(name.Trim()); }
-                catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-                finally { Mouse.OverrideCursor = null; }
+                string resolved = null;
+                if (!Busy("", () => resolved = host.ResolveAccount(name.Trim()), MessageBoxImage.Information)) return;
                 int bar = resolved.IndexOf('|');
                 string sid = resolved.Substring(0, bar);
                 snap.SidNames[sid] = resolved.Substring(bar + 1);
@@ -324,6 +321,24 @@ namespace Aducgpc
             var rows = new List<KeyValuePair<string, FrameworkElement>> { Form.Row("Konten:", box), Form.Row(null, buttons) };
             if (!Form.Ask(this, "ADUCGPC – Benutzerrecht bearbeiten", s.Name, rows, null)) return null;
             return string.Join(",", entries);
+        }
+
+        // Kurzer Vorgang mit Wartecursor; ein Fehler erscheint als Meldung (false).
+        bool Busy(string failPrefix, Action act, MessageBoxImage image = MessageBoxImage.Warning)
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            try { act(); return true; }
+            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, failPrefix + ex.Message, "ADUCGPC", MessageBoxButton.OK, image); return false; }
+            finally { Mouse.OverrideCursor = null; }
+        }
+
+        // Frischer Stand mit Einstellungen (auch wenn die Tabs noch nicht geladen oder fehlgeschlagen sind);
+        // die Konfliktprüfung vor dem Schreiben erwartet genau diesen Stand.
+        static SecSnapshot ReadFresh(SecHost host)
+        {
+            SecSnapshot s = host.Read();
+            s.Settings = SecPol.Build(s, SecPol.LoadIndirect);
+            return s;
         }
 
         // ---------- Schreiben ----------
@@ -423,21 +438,11 @@ namespace Aducgpc
         void RestoreSec(Node n, SecBackup b)
         {
             SecHost host = n.Sec;
-            SecSnapshot snap;
-            string backupText, current;
-            List<SecSetting> settings;
-            Mouse.OverrideCursor = Cursors.Wait;
-            try
-            {
-                snap = host.Read();   // frisch lesen, auch wenn die anderen Tabs noch nicht geladen oder fehlgeschlagen sind
-                backupText = SecBackupStore.Read(b);
-                current = host.ExportLocal();
-                // Einstellungen mit dem frischen Stand, damit die Konfliktprüfung vor dem Schreiben genau diesen Stand erwartet.
-                var fresh = new SecSnapshot { Computer = snap.Computer, LocalText = current, MergedText = snap.MergedText, RegvlText = snap.RegvlText, DomainRole = snap.DomainRole, Gpos = snap.Gpos, SidNames = snap.SidNames, GpoError = snap.GpoError };
-                settings = SecPol.Build(fresh, SecPol.LoadIndirect);
-            }
-            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, "Lesen fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            finally { Mouse.OverrideCursor = null; }
+            SecSnapshot snap = null;
+            string backupText = null;
+            if (!Busy("Lesen fehlgeschlagen: ", () => { snap = ReadFresh(host); backupText = SecBackupStore.Read(b); })) return;
+            string current = snap.LocalText;
+            List<SecSetting> settings = snap.Settings;
             string ro = ReadOnlyReason(snap);
             if (ro != null) { Msg.Show(this, ro, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
             var notReset = new List<string>();
@@ -523,16 +528,12 @@ namespace Aducgpc
                 return err == null;
             })) return;
             bool merged = source.SelectedIndex == 0;
-            Mouse.OverrideCursor = Cursors.Wait;
-            try
+            if (Busy("Speichern fehlgeschlagen: ", () =>
             {
                 SecSnapshot snap = n.Sec.Read();
                 string text = merged ? snap.MergedText ?? snap.LocalText : snap.LocalText;
                 SecTemplateStore.Save(name.Text, text, (merged ? "Wirksame Werte" : "Lokale Werte") + " von " + snap.Computer + ", " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-            }
-            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            finally { Mouse.OverrideCursor = null; }
-            RefreshCurrent();
+            })) RefreshCurrent();
         }
 
         void ApplyTemplate(Node n, SecTemplate t)
@@ -545,19 +546,11 @@ namespace Aducgpc
             if (!Form.Ask(this, "ADUCGPC – Vorlage anwenden", "Vorlage „" + t.Name + "“ (" + t.Info + ") auf „" + n.Title + "“ anwenden. "
                 + "Werte, die nicht in der Vorlage stehen, bleiben unverändert. Vor dem Schreiben sehen Sie alle Änderungen.", rows, null)) return;
             bool includeLocked = overwrite.IsChecked == true;
-            SecSnapshot snap;
-            string current, text;
-            List<SecSetting> settings;
-            Mouse.OverrideCursor = Cursors.Wait;
-            try
-            {
-                text = SecTemplateStore.Read(t);
-                snap = host.Read();
-                current = snap.LocalText;
-                snap.Settings = settings = SecPol.Build(snap, SecPol.LoadIndirect);
-            }
-            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, "Lesen fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            finally { Mouse.OverrideCursor = null; }
+            SecSnapshot snap = null;
+            string text = null;
+            if (!Busy("Lesen fehlgeschlagen: ", () => { text = SecTemplateStore.Read(t); snap = ReadFresh(host); })) return;
+            string current = snap.LocalText;
+            List<SecSetting> settings = snap.Settings;
             string ro = ReadOnlyReason(snap);
             if (ro != null) { Msg.Show(this, ro, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
             var skipped = new List<string>();
