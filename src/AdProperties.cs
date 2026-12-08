@@ -20,6 +20,7 @@ namespace Adugpc
         {
             public string Line;
             public readonly Dictionary<string, List<object>> Attrs = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, string> Expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public Action<AdWriter> Extra;
         }
 
@@ -377,13 +378,12 @@ namespace Adugpc
                 string crit = Ad.CriticalReason(o);
                 if (crit != null && ((nu ^ uac) & AdWriter.UacDisabled) != 0)
                     throw new FormatException("„" + o.Name + "“ ist ein " + crit + ". ADUGPC aktiviert oder deaktiviert solche Konten nicht.");
-                foreach (int risky in new[] { 0x80, 0x200000, 0x400000 })
-                    if ((nu & risky) != 0 && (uac & risky) == 0)
-                        lines.Add("⚠ Unsicher: „" + (string)UacOptions.First(x => (int)x[0] == risky)[1] + "“ schwächt den Schutz des Kontos (z. B. Kennwort-Angriffe ohne Anmeldung). Nur setzen, wenn es wirklich nötig ist.");
+                lines.AddRange(AdWriter.UacWarnings(uac, nu));
                 if ((uac & AdWriter.UacDisabled) != 0 && (nu & AdWriter.UacDisabled) == 0 && MainWindow.NoPassword(o) && must.IsChecked == true)
                     lines.Add("⚠ Achtung: Für dieses Konto ist noch kein Kennwort gesetzt. Je nach Kennwortrichtlinie lässt es sich dann ohne Kennwort verwenden. Besser zuerst „Kennwort zurücksetzen …“.");
                 var c = new Change { Line = string.Join("\n", lines) };
                 c.Attrs["userAccountControl"] = new List<object> { nu.ToString(CultureInfo.InvariantCulture) };
+                c.Expected["userAccountControl"] = uac.ToString(CultureInfo.InvariantCulture);   // atomar: alten Wert entfernen, neuen hinzufügen
                 return c;
             });
             p.Add(R(null, opts));
@@ -468,7 +468,12 @@ namespace Adugpc
             catch (FormatException ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
             if (list.Count == 0) return true;
             var attrs = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
-            foreach (Change c in list) foreach (KeyValuePair<string, List<object>> kv in c.Attrs) attrs[kv.Key] = kv.Value;
+            var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Change c in list)
+            {
+                foreach (KeyValuePair<string, List<object>> kv in c.Attrs) attrs[kv.Key] = kv.Value;
+                foreach (KeyValuePair<string, string> kv in c.Expected) expected[kv.Key] = kv.Value;
+            }
             var lines = new List<string> { Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")" };
             lines.AddRange(list.Select(c => c.Line));
             List<Change> extraChanges = list.Where(c => c.Extra != null).ToList();
@@ -478,7 +483,7 @@ namespace Adugpc
                 AdWriter w = dir.AdWriter;
                 try { EnsureUnchanged(dir, o); } catch (InvalidOperationException) { stale = true; throw; }
                 var steps = new List<string>();
-                if (attrs.Count > 0) { w.Modify(dn, attrs); wrote = true; steps.Add("Attribute " + string.Join(", ", attrs.Keys)); }
+                if (attrs.Count > 0) { w.Modify(dn, attrs, expected); wrote = true; steps.Add("Attribute " + string.Join(", ", attrs.Keys)); }
                 for (int i = 0; i < extraChanges.Count; i++)
                 {
                     try { extraChanges[i].Extra(w); wrote = true; steps.Add(extraChanges[i].Line.Split('\n')[0]); }
@@ -519,7 +524,7 @@ namespace Adugpc
     }
 
     // Attribut-Editor wie in ADUC: alle möglichen Attribute, Filter „nur mit Werten“, Bearbeiten mit Prüfung der Syntax.
-    public class AttributeEditor : DockPanel
+    public partial class AttributeEditor : DockPanel
     {
         class AttrRow
         {
@@ -619,13 +624,42 @@ namespace Adugpc
             if (shown.SequenceEqual(r.Values)) return;
             var lines = new List<string> { Ad.TypeName(o) + " „" + o.Name + "“ (" + Ad.Canonical(o.Dn) + ")", "Attribut: " + r.Name + " (" + r.Def.SyntaxName + ")" };
             Action<AdWriter> write;
-            if (r.Def.Single || shown.Count == 0 || r.Values.Count == 0)
+            if (string.Equals(r.Name, "userAccountControl", StringComparison.OrdinalIgnoreCase) && r.Values.Count == 1 && shown.Count == 1)
             {
-                // Einwertig, Leeren oder erster Wert: in einem Schritt ersetzen.
+                int ou, nu;
+                if (int.TryParse(r.Values[0], out ou) && int.TryParse(shown[0], out nu)) lines.AddRange(AdWriter.UacWarnings(ou, nu));
+            }
+            if (r.Values.Count == 0)
+            {
+                // Kein Wert gelesen (auch: vertrauliches Attribut, das man schreiben, aber nicht lesen darf): nur hinzufügen.
+                // Gibt es doch schon einen Wert, lehnt der Server ab, statt ihn zu überschreiben.
+                lines.Add("Alt: <nicht festgelegt>");
+                lines.Add("Neu: " + string.Join("; ", shown));
+                write = w => w.ModifyValues(o.Dn, r.Name, values, null);
+            }
+            else if (shown.Count == 0)
+            {
+                // Leeren: Die alten Werte werden vorher in eine Datei gesichert; ab 2 Werten fragt ADUGPC ein zweites Mal.
+                if (r.Values.Count > 1 && Msg.Show(owner, "Wirklich alle " + r.Values.Count + " Werte von „" + r.Name + "“ entfernen?\nDie alten Werte werden vorher in eine Datei gesichert.",
+                        "ADUGPC – Leeren bestätigen", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                string saved;
+                try { saved = SaveValues(o.Dn, r.Name, r.Values); }
+                catch (Exception ex) { Msg.Show(owner, "Die alten Werte ließen sich nicht sichern (" + ex.Message + "). Es wurde nichts geändert.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
-                lines.Add("Alt: " + (r.Values.Count == 0 ? "<nicht festgelegt>" : r.Values.Count > 1 ? "alle " + r.Values.Count + " Werte" : r.Values[0]));
-                lines.Add("Neu: " + (shown.Count == 0 ? "<nicht festgelegt>" : string.Join("; ", shown)));
+                lines.Add("Alt: " + (r.Values.Count > 1 ? "alle " + r.Values.Count + " Werte" : r.Values[0]) + " – gesichert in " + saved);
+                lines.Add("Neu: <nicht festgelegt>");
                 write = w => w.Modify(o.Dn, changes);
+            }
+            else if (r.Def.Single)
+            {
+                // Einwertig: alten Wert entfernen und neuen hinzufügen (atomar); geht das nicht genau, ersetzen.
+                var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
+                Dictionary<string, string> expected = null;
+                try { var wire = AttrFormat.ToWire(r.Def, r.Values[0]) as string; if (wire != null) expected = new Dictionary<string, string> { { r.Name, wire } }; }
+                catch (FormatException) { }
+                lines.Add("Alt: " + r.Values[0]);
+                lines.Add("Neu: " + string.Join("; ", shown));
+                write = w => w.Modify(o.Dn, changes, expected);
             }
             else
             {
@@ -648,6 +682,21 @@ namespace Adugpc
                 write(dir.AdWriter);
             });
             if (done == true || stale) reload();
+        }
+    }
+
+    public partial class AttributeEditor
+    {
+        // Alte Werte vor dem Leeren sichern: %LOCALAPPDATA%\ADUGPC\Wertesicherung\JJJJMMTT-HHMMSS-Attribut.txt
+        static string SaveValues(string dn, string attr, List<string> values)
+        {
+            string dir = System.IO.Path.Combine(GpoWriter.DataFolder, "Wertesicherung");
+            System.IO.Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + string.Concat(attr.Where(char.IsLetterOrDigit)) + ".txt");
+            var lines = new List<string> { "# " + dn, "# " + attr + ", " + values.Count + " Werte, gesichert " + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture) + " von " + GpoWriter.CurrentUser };
+            lines.AddRange(values);
+            System.IO.File.WriteAllLines(file, lines, new System.Text.UTF8Encoding(false));
+            return file;
         }
     }
 

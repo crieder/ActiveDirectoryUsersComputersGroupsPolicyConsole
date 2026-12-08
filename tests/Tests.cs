@@ -181,6 +181,25 @@ namespace Adugpc
             aw.ModifyValues(admin.Dn, "otherTelephone", new List<object> { "4" }, new List<object> { "1" });
             Eq("2|3|4", string.Join("|", m.Get(admin.Dn).AttrList("otherTelephone").OrderBy(x => x)), "mehrwertig: +4 −1, Rest unberührt");
             Check(Throws<InvalidOperationException>(() => aw.ModifyValues(admin.Dn, "otherTelephone", null, new List<object> { "9" })), "fehlenden Wert entfernen abgelehnt");
+
+            // Runde 2: atomares Ersetzen mit erwartetem Altwert, gPLink-Reihenfolge, RODC und krbtgt_NNNNN
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "info", new List<object> { "neu" } } }, new Dictionary<string, string> { { "info", null } });
+            Check(Throws<InvalidOperationException>(() => aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "info", new List<object> { "x" } } }, new Dictionary<string, string> { { "info", "alt" } })), "veralteter Altwert abgelehnt");
+            Eq("neu", m.Get(admin.Dn).Attr("info"), "Wert nach Ablehnung unverändert");
+            aw.Modify(admin.Dn, new Dictionary<string, List<object>> { { "info", new List<object> { "neuer" } } }, new Dictionary<string, string> { { "info", "neu" } });
+            Eq("neuer", m.Get(admin.Dn).Attr("info"), "passender Altwert ersetzt");
+            string gA = "[LDAP://cn={AAAAAAAA-0000-0000-0000-000000000001},cn=policies,cn=system,DC=x;1]", gB = "[LDAP://cn={BBBBBBBB-0000-0000-0000-000000000002},cn=policies,cn=system,DC=x;0]",
+                gC = "[LDAP://cn={CCCCCCCC-0000-0000-0000-000000000003},cn=policies,cn=system,DC=x;2]";
+            Eq(gB + gC + gA, GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 1), "gPLink: A auf Reihenfolge 1 (ans Ende), Optionen gleich");
+            Eq(gC + gA + gB, GpoWriter.GpLinkMove(gA + gB + gC, "cccccccc-0000-0000-0000-000000000003", 3), "gPLink: C auf Reihenfolge 3 (an den Anfang)");
+            Eq(gA + gB + gC, GpoWriter.GpLinkMove(gA + gB + gC, "{BBBBBBBB-0000-0000-0000-000000000002}", 2), "gPLink: gleiche Stelle unverändert");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB, "{DDDDDDDD-0000-0000-0000-000000000004}", 1)), "gPLink: fremdes GPO abgelehnt");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "x" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 1)), "gPLink: unerwartetes Format abgelehnt");
+            var rodc = new AdObject { Dn = "CN=RODC1,OU=Domain Controllers," + dom }; rodc.Attrs["userAccountControl"] = new List<string> { "83890176" };
+            var krb2 = new AdObject { Dn = "CN=krbtgt_12345,CN=Users," + dom }; krb2.Attrs["sAMAccountName"] = new List<string> { "krbtgt_12345" };
+            Check(Ad.CriticalReason(rodc) != null && Ad.CriticalReason(krb2) != null, "RODC und krbtgt_NNNNN erkannt");
+            Check(AdWriter.UacWarnings(512, 512 | 0x20 | 0x80000).Count == 2 && AdWriter.UacWarnings(512 | 0x20, 512 | 0x20).Count == 0, "Warnungen für unsichere UAC-Bits");
+            Check(AdWriter.CheckSam(new string('g', 40), false, true) == null && AdWriter.CheckSam(new string('g', 65), false, true) != null, "Gruppen-sAM bis 64 Zeichen");
         }
 
         public static int Main()

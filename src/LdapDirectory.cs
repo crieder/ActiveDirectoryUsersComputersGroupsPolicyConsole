@@ -132,7 +132,11 @@ namespace Adugpc
                     return o;
                 }
             }
-            catch (DirectoryServicesCOMException) { return null; }
+            catch (DirectoryServicesCOMException ex)
+            {
+                if (ex.ErrorCode == unchecked((int)0x80072030)) return null;   // nur „Objekt gibt es nicht“ ist null; Netz- und Rechtefehler melden
+                throw;
+            }
         }
 
         // Mehr als 1500 Werte (z. B. member großer Gruppen) liefert AD nur in Teilen („member;range=0-1499“).
@@ -156,6 +160,9 @@ namespace Adugpc
                     if (part == null) throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");
                     foreach (object v in r.Properties[part]) values.Add(AttrFormat.Display(attr, v));
                     hi = part.Substring(part.LastIndexOf('-') + 1);
+                    int next;
+                    if (hi != "*" && (!int.TryParse(hi, NumberStyles.Integer, CultureInfo.InvariantCulture, out next) || next <= last))
+                        throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (der Server liefert keinen Fortschritt, " + values.Count + " Werte gelesen).");
                 }
             }
             if (hi != "*") throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");

@@ -29,7 +29,9 @@ namespace Adugpc
         public abstract bool IsProtected(string dn);
         public abstract void SetProtected(string dn, bool on);
         // Attribute ersetzen (Werte als LDAP-Zeichenfolge oder byte[]); eine leere Liste leert das Attribut. Alles in einem Schritt.
-        public abstract void Modify(string dn, IDictionary<string, List<object>> changes);
+        // expected: für diese Attribute den bisherigen Wert entfernen und den neuen hinzufügen (statt ersetzen). Hat jemand den
+        // Wert inzwischen geändert, lehnt der Server die ganze Änderung ab – nichts wird mit einem veralteten Stand überschrieben.
+        public abstract void Modify(string dn, IDictionary<string, List<object>> changes, IDictionary<string, string> expected = null);
         // Computerkonto wie in ADUC; joinSid darf es in die Domäne aufnehmen, netboot = GUID/UUID oder MAC für die Vorab-Bereitstellung (WDS).
         public abstract string CreateComputer(string parentDn, string name, string sam, string joinSid, bool preWin2000, string netboot);
         // Mehrwertiges Attribut schrittweise ändern (LDAP Delete/Add): Werte, die nicht genannt sind, bleiben unberührt.
@@ -56,11 +58,12 @@ namespace Adugpc
         }
 
         // Prä-Windows-2000-Name (sAMAccountName): höchstens 20 Zeichen (Computer 15 plus $), ohne " / \\ [ ] : ; | = , + * ? < > @.
-        public static string CheckSam(string sam, bool computer)
+        public static string CheckSam(string sam, bool computer, bool group = false)
         {
             string s = sam ?? "";
             if (s.Trim().Length == 0) return "Bitte einen Anmeldenamen (Prä-Windows 2000) eingeben.";
-            if (s.Length > (computer ? 16 : 20)) return computer ? "Der Prä-Windows 2000-Name darf höchstens 15 Zeichen lang sein." : "Der Anmeldename (Prä-Windows 2000) darf höchstens 20 Zeichen lang sein.";
+            if (group && s.Length > 64) return "Der Gruppenname (Prä-Windows 2000) darf höchstens 64 Zeichen lang sein.";
+            if (!group && s.Length > (computer ? 16 : 20)) return computer ? "Der Prä-Windows 2000-Name darf höchstens 15 Zeichen lang sein." : "Der Anmeldename (Prä-Windows 2000) darf höchstens 20 Zeichen lang sein.";
             if (s.IndexOfAny("\"/\\[]:;|=,+*?<>@".ToCharArray()) >= 0 || s.Any(char.IsControl)) return "Der Anmeldename (Prä-Windows 2000) darf keines dieser Zeichen enthalten: \" / \\ [ ] : ; | = , + * ? < > @";
             if (s.Trim('.', ' ', '$').Length == 0 || s.EndsWith(".", StringComparison.Ordinal)) return "Der Anmeldename (Prä-Windows 2000) darf nicht nur aus Punkten oder Leerzeichen bestehen und nicht mit einem Punkt enden.";
             return null;
@@ -101,7 +104,38 @@ namespace Adugpc
 
         public static void ValidateUser(string cn, string sam, string upn) { Must(CheckName(cn)); Must(CheckSam(sam, false)); Must(CheckUpn(upn)); }
 
-        public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false)); }
+        public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false, true)); }
+
+        // Attribute, die bei systemkritischen Objekten (DC, krbtgt …) nicht geändert werden dürfen.
+        public static readonly HashSet<string> CriticalAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "userAccountControl", "sAMAccountName", "primaryGroupID", "servicePrincipalName", "dNSHostName", "msDS-AllowedToDelegateTo",
+            "msDS-AllowedToActOnBehalfOfOtherIdentity", "userPrincipalName", "objectClass", "isCriticalSystemObject", "systemFlags"
+        };
+
+        // Sperre für systemkritische Objekte. strictOnly: nur DCs und krbtgt (z. B. beim Umbenennen).
+        protected void GuardCritical(AdObject o, string what, bool strictOnly)
+        {
+            string why = Ad.CriticalReason(o);
+            if (why == null) return;
+            if (strictOnly && why == "systemkritisches Objekt") return;
+            throw new InvalidOperationException("„" + Ad.RdnValue(o.Dn) + "“ ist ein " + why + "; ADUGPC lässt es nicht " + what + ".");
+        }
+
+        // Unsichere Bits in userAccountControl, die eine Warnung bekommen.
+        public static List<string> UacWarnings(int oldUac, int newUac)
+        {
+            var names = new Dictionary<int, string>
+            {
+                { 0x20, "Kennwort nicht erforderlich" }, { 0x80, "Kennwort mit umkehrbarer Verschlüsselung" }, { 0x80000, "Für Delegierungen vertraut (uneingeschränkt)" },
+                { 0x1000000, "Für Delegierung an beliebige Authentifizierung vertraut" }, { 0x200000, "Kerberos-DES" }, { 0x400000, "Keine Kerberos-Präauthentifizierung" }
+            };
+            var list = new List<string>();
+            foreach (KeyValuePair<int, string> kv in names)
+                if ((newUac & kv.Key) != 0 && (oldUac & kv.Key) == 0)
+                    list.Add("⚠ Unsicher: „" + kv.Value + "“ schwächt den Schutz des Kontos (z. B. Kennwort-Angriffe ohne Anmeldung oder Missbrauch von Delegierung). Nur setzen, wenn es wirklich nötig ist.");
+            return list;
+        }
 
         // Zufallskennwort für neue Computerkonten (wird nirgends angezeigt oder gespeichert).
         public static string RandomPassword()
@@ -174,16 +208,27 @@ namespace Adugpc
 
         // Attribute schreiben über LDAP direkt (System.DirectoryServices.Protocols): Werte gehen als Zeichenfolge bzw. Bytes
         // an den Server, ohne Typumwandlung durch ADSI (wichtig für große Ganzzahlen wie accountExpires).
-        public override void Modify(string dn, IDictionary<string, List<object>> changes)
+        public override void Modify(string dn, IDictionary<string, List<object>> changes, IDictionary<string, string> expected = null)
         {
             if (changes.Count == 0) return;
+            if (changes.Keys.Any(CriticalAttrs.Contains)) NotCritical(dn, "so ändern (" + string.Join(", ", changes.Keys.Where(CriticalAttrs.Contains)) + ")", true);
             var req = new P.ModifyRequest { DistinguishedName = dn };
-            foreach (KeyValuePair<string, List<object>> kv in changes) req.Modifications.Add(Mod(kv.Key, P.DirectoryAttributeOperation.Replace, kv.Value));
+            foreach (KeyValuePair<string, List<object>> kv in changes)
+            {
+                string old;
+                if (expected != null && expected.TryGetValue(kv.Key, out old) && old != null)
+                {
+                    req.Modifications.Add(Mod(kv.Key, P.DirectoryAttributeOperation.Delete, new object[] { old }));
+                    if (kv.Value.Count > 0) req.Modifications.Add(Mod(kv.Key, P.DirectoryAttributeOperation.Add, kv.Value));
+                }
+                else req.Modifications.Add(Mod(kv.Key, P.DirectoryAttributeOperation.Replace, kv.Value));
+            }
             Send(dn, req);
         }
 
         public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
         {
+            if (CriticalAttrs.Contains(attr)) NotCritical(dn, "so ändern (" + attr + ")", true);
             var req = new P.ModifyRequest { DistinguishedName = dn };
             if (remove != null && remove.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Delete, remove));
             if (add != null && add.Count > 0) req.Modifications.Add(Mod(attr, P.DirectoryAttributeOperation.Add, add));
@@ -246,7 +291,12 @@ namespace Adugpc
                         sec.AddAccessRule(new ActiveDirectoryAccessRule(sid, ActiveDirectoryRights.Self, AccessControlType.Allow, SpnWrite));
                     });
             }
-            catch (Exception ex) { Undo(dn, "Das Computerkonto", ex); }
+            catch (Exception ex)
+            {
+                if (GpoWriter.IsAccessDenied(ex))
+                    ex = new UnauthorizedAccessException("Ihr Konto darf für das neue Computerkonto das Kennwort, die Kontooptionen oder die Berechtigungen nicht setzen (nötig: „Kennwort zurücksetzen“, „userAccountControl schreiben“ und für das Beitrittsrecht „Berechtigungen ändern“).", ex);
+                Undo(dn, "Das Computerkonto", ex);
+            }
             return dn;
         }
 
@@ -331,6 +381,11 @@ namespace Adugpc
             string dn = Create(parentDn, "OU=" + EscapeRdn(name), "organizationalUnit", c => { });
             if (protect)
                 try { SetProtected(dn, true); }
+                catch (PartialChangeException ex)
+                {
+                    // Die OU selbst ist geschützt, nur am Elternobjekt fehlt das Recht: OU behalten und genau melden.
+                    throw new PartialChangeException("Die Organisationseinheit „" + name + "“ wurde angelegt. " + ex.Message, ex);
+                }
                 catch (Exception ex) { Undo(dn, "Die Organisationseinheit", ex); }
             return dn;
         }
@@ -362,12 +417,13 @@ namespace Adugpc
         public override string Rename(string dn, string newName)
         {
             Must(CheckName(newName));
+            NotCritical(dn, "umbenennen", true);
             using (DirectoryEntry e = entry(dn)) e.Rename(AdsiRdn(RdnPrefix(dn) + "=" + EscapeRdn(newName)));
             return NewDn(dn, newName);
         }
 
         // Domänencontroller, krbtgt und systemkritische Objekte: Löschen, Verschieben, (De-)Aktivieren sperrt ADUGPC.
-        void NotCritical(string dn, string what)
+        void NotCritical(string dn, string what, bool strictOnly = false)
         {
             var o = new AdObject { Dn = dn };
             using (DirectoryEntry e = entry(dn))
@@ -376,8 +432,7 @@ namespace Adugpc
                 foreach (string a in new[] { "isCriticalSystemObject", "userAccountControl", "sAMAccountName" })
                     if (e.Properties[a].Value != null) o.Attrs[a] = new List<string> { Convert.ToString(e.Properties[a].Value, System.Globalization.CultureInfo.InvariantCulture) };
             }
-            string why = Ad.CriticalReason(o);
-            if (why != null) throw new InvalidOperationException("„" + Ad.RdnValue(dn) + "“ ist ein " + why + "; ADUGPC lässt es nicht " + what + ".");
+            GuardCritical(o, what, strictOnly);
         }
 
         public override string Move(string dn, string newParentDn)
@@ -411,12 +466,18 @@ namespace Adugpc
 
         public override void SetDescription(string dn, string text)
         {
+            using (DirectoryEntry e = entry(dn))
+            {
+                e.RefreshCache(new[] { "description" });
+                if (e.Properties["description"].Count > 1) throw new InvalidOperationException("„description“ hat mehrere Werte; bitte im Attribut-Editor bearbeiten. Es wurde nichts geändert.");
+            }
             Edit(dn, e => { if (string.IsNullOrEmpty(text)) e.Properties["description"].Clear(); else e.Properties["description"].Value = text; });
         }
 
-        public override void AddMember(string groupDn, string memberDn) { Edit(groupDn, e => e.Properties["member"].Add(memberDn)); }
+        // Über LDAP Add/Delete statt ADSI-Cache: arbeitet auch bei Gruppen mit mehr als 1500 Mitgliedern genau mit diesem einen Wert.
+        public override void AddMember(string groupDn, string memberDn) { ModifyValues(groupDn, "member", new object[] { memberDn }, null); }
 
-        public override void RemoveMember(string groupDn, string memberDn) { Edit(groupDn, e => e.Properties["member"].Remove(memberDn)); }
+        public override void RemoveMember(string groupDn, string memberDn) { ModifyValues(groupDn, "member", null, new object[] { memberDn }); }
 
         public override void ResetPassword(string dn, string password, bool mustChange, bool unlock)
         {
@@ -450,7 +511,21 @@ namespace Adugpc
         public override void SetProtected(string dn, bool on)
         {
             Deny(dn, ActiveDirectoryRights.Delete | ActiveDirectoryRights.DeleteTree, on);
-            if (on) Deny(Ad.Parent(dn), ActiveDirectoryRights.DeleteChild, true);
+            if (!on) return;
+            string parent = Ad.Parent(dn);
+            try { if (!HasDeny(parent, ActiveDirectoryRights.DeleteChild)) Deny(parent, ActiveDirectoryRights.DeleteChild, true); }
+            catch (Exception ex)
+            {
+                throw new PartialChangeException("Das Objekt ist jetzt vor dem Löschen geschützt. Am übergeordneten Objekt ließ sich „Untergeordnete Objekte löschen“ nicht verweigern ("
+                    + ex.Message.Trim() + "); dadurch lässt es sich noch verschieben. Dafür sind Rechte am übergeordneten Objekt nötig.", ex);
+            }
+        }
+
+        bool HasDeny(string dn, ActiveDirectoryRights rights)
+        {
+            using (DirectoryEntry e = entry(dn))
+                return e.ObjectSecurity.GetAccessRules(true, false, typeof(SecurityIdentifier)).OfType<ActiveDirectoryAccessRule>()
+                    .Any(r => r.AccessControlType == AccessControlType.Deny && r.IdentityReference.Equals(Everyone) && (r.ActiveDirectoryRights & rights) == rights && r.ObjectType == Guid.Empty);
         }
 
         void Deny(string dn, ActiveDirectoryRights rights, bool on)

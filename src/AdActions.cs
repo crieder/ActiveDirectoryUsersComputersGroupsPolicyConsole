@@ -140,13 +140,15 @@ namespace Adugpc
                     AdObject g = FindObject("Zu Gruppe hinzufügen", "Gruppe für „" + o.Name + "“", x => Cls(x) == "group" && x.Dn != o.Dn);
                     if (g != null) Change("Zu Gruppe hinzufügen", new[] { what, "Neu Mitglied von: " + g.Name + " (" + Ad.Canonical(g.Dn) + ")" }, null, x => dir.AdWriter.AddMember(g.Dn, o.Dn), node);
                 }));
-            list.Add(Lists.Mi("Beschreibung …", null, (s, e) =>
+            if (o.AttrList("description").Count > 1) list.Add(new MenuItem { Header = "Beschreibung: mehrere Werte (Attribut-Editor)", IsEnabled = false });
+            else list.Add(Lists.Mi("Beschreibung …", null, (s, e) =>
             {
                 string old = o.Description ?? "";
                 string d = InputBox.Ask(this, "Beschreibung", "Beschreibung von „" + o.Name + "“:", old);
                 if (d != null && d.Trim() != old) Change("Beschreibung ändern", new[] { what, "Beschreibung: „" + old + "“ → „" + d.Trim() + "“" }, null, x => dir.AdWriter.SetDescription(o.Dn, d.Trim()), node);
             }));
-            list.Add(Lists.Mi("Umbenennen …", null, (s, e) =>
+            if (crit != null && crit != "systemkritisches Objekt") list.Add(new MenuItem { Header = "Umbenennen gesperrt (" + crit + ")", IsEnabled = false });
+            else list.Add(Lists.Mi("Umbenennen …", null, (s, e) =>
             {
                 string name = AskName("Umbenennen", "Neuer Name für „" + o.Name + "“:", o.Name);
                 if (name != null && name != o.Name)
@@ -263,8 +265,12 @@ namespace Adugpc
                 })) return;
             string pw = p1.Password;
             bool mc = must.IsChecked == true, ul = unlock.IsChecked == true;
-            Change("Kennwort zurücksetzen", new[] { "Benutzer: " + o.Name + " (" + Ad.Canonical(o.Dn) + ")", "Neues Kennwort: (wird nicht angezeigt und nicht protokolliert)",
-                "Änderung bei nächster Anmeldung: " + Ad.YesNo(mc), "Konto entsperren: " + Ad.YesNo(ul) }, null, x => dir.AdWriter.ResetPassword(o.Dn, pw, mc, ul), null);
+            var plines = new List<string> { "Benutzer: " + o.Name + " (" + Ad.Canonical(o.Dn) + ")", "Neues Kennwort: (wird nicht angezeigt und nicht protokolliert)",
+                "Änderung bei nächster Anmeldung: " + Ad.YesNo(mc), "Konto entsperren: " + Ad.YesNo(ul) };
+            string crit = Ad.CriticalReason(o);
+            if (crit != null) plines.Add("⚠ Achtung: „" + o.Name + "“ ist ein " + crit + ". Ein neues Kennwort kann Anmeldungen und Dienste in der ganzen Domäne stören (krbtgt: nur nach dem dokumentierten Verfahren).");
+            if (Ad.IsAdminProtected(o)) plines.Add("⚠ Geschütztes Konto (adminCount=1).");
+            Change("Kennwort zurücksetzen", plines, null, x => dir.AdWriter.ResetPassword(o.Dn, pw, mc, ul), null);
         }
     }
 

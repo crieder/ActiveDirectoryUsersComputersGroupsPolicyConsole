@@ -797,7 +797,9 @@ namespace Adugpc
             if (o == null) return null;
             long uac;
             if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x2000) != 0) return "Domänencontroller";
-            if (string.Equals(o.Attr("sAMAccountName"), "krbtgt", StringComparison.OrdinalIgnoreCase)) return "Kerberos-Konto krbtgt";
+            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x04000000) != 0) return "schreibgeschützter Domänencontroller (RODC)";
+            string sam = o.Attr("sAMAccountName") ?? "";
+            if (string.Equals(sam, "krbtgt", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(sam, @"^krbtgt_\d+$", RegexOptions.IgnoreCase)) return "Kerberos-Konto krbtgt";
             if (string.Equals(o.Attr("isCriticalSystemObject"), "True", StringComparison.OrdinalIgnoreCase)) return "systemkritisches Objekt";
             return null;
         }

@@ -340,11 +340,12 @@ namespace Adugpc
                 return newDn;
             }
 
-            public override string Rename(string dn, string newName) { Must(CheckName(newName)); return Relocate(dn, NewDn(dn, newName)); }
+            public override string Rename(string dn, string newName) { Must(CheckName(newName)); GuardCritical(m.Need(dn).O, "umbenennen", true); return Relocate(dn, NewDn(dn, newName)); }
 
             public override string Move(string dn, string newParentDn)
             {
                 m.Need(newParentDn);
+                GuardCritical(m.Need(dn).O, "verschieben", false);
                 NotProtected(dn, "verschieben");
                 if (Ad.IsUnder(newParentDn, dn)) throw new InvalidOperationException("Ein Container kann nicht in sich selbst verschoben werden.");
                 return Relocate(dn, dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn);
@@ -353,6 +354,7 @@ namespace Adugpc
             public override void Delete(string dn)
             {
                 Entry e = m.Need(dn);
+                GuardCritical(e.O, "löschen", false);
                 if (protectedDns.Contains(e.O.Dn)) throw new UnauthorizedAccessException("Das Objekt ist vor versehentlichem Löschen geschützt.");
                 if (m.Children(e.O.Dn).Count > 0) throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen.");
                 foreach (string g in e.O.AttrList("memberOf").ToList()) RemoveMember(g, e.O.Dn);
@@ -365,6 +367,7 @@ namespace Adugpc
             public override void SetEnabled(string dn, bool enabled)
             {
                 int uac;
+                GuardCritical(m.Need(dn).O, enabled ? "aktivieren" : "deaktivieren", false);
                 int.TryParse(m.Need(dn).O.Attr("userAccountControl"), out uac);
                 Set(dn, "userAccountControl", (enabled ? uac & ~UacDisabled : uac | UacDisabled).ToString(CultureInfo.InvariantCulture));
             }
@@ -406,9 +409,14 @@ namespace Adugpc
 
             readonly HashSet<string> noPwChange = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            public override void Modify(string dn, IDictionary<string, List<object>> changes)
+            public override void Modify(string dn, IDictionary<string, List<object>> changes, IDictionary<string, string> expected = null)
             {
                 Entry e = m.Need(dn);
+                if (changes.Keys.Any(CriticalAttrs.Contains)) GuardCritical(e.O, "so ändern", true);
+                if (expected != null)
+                    foreach (KeyValuePair<string, string> kv in expected)
+                        if (kv.Value != null && !string.Equals(e.O.Attr(kv.Key), AttrFormat.FromWire(kv.Key, kv.Value), StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (NoSuchAttribute): " + kv.Key + " wurde inzwischen geändert.");
                 foreach (string a in changes.Keys)
                 {
                     AttrDef d;
@@ -426,6 +434,7 @@ namespace Adugpc
             public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)
             {
                 Entry e = m.Need(dn);
+                if (CriticalAttrs.Contains(attr)) GuardCritical(e.O, "so ändern", true);
                 List<string> v = e.O.AttrList(attr);
                 foreach (object x in remove ?? new object[0])
                 {

@@ -166,6 +166,22 @@ namespace Adugpc
             File.WriteAllText(BackupIndex, new JavaScriptSerializer().Serialize(all), new UTF8Encoding(false));
         }
 
+        // gPLink: „[LDAP://cn={GUID},…;Optionen]“ hintereinander; der letzte Eintrag hat die Verknüpfungsreihenfolge 1.
+        // Liefert gPLink mit der Verknüpfung des GPO an der neuen Reihenfolge; alle anderen Einträge bleiben Zeichen für Zeichen gleich.
+        public static string GpLinkMove(string raw, string gpoGuid, int newOrder)
+        {
+            List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+            if (string.Concat(items) != raw) throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUGPC ändert es nicht.");
+            string g = gpoGuid.Trim('{', '}');
+            List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf("{" + g + "}", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            if (hits.Count != 1) throw new InvalidOperationException(hits.Count == 0 ? "Die Verknüpfung wurde nicht gefunden." : "Das GPO ist hier mehrfach verknüpft; ADUGPC ändert die Reihenfolge nicht.");
+            if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", "Die Reihenfolge muss zwischen 1 und " + items.Count + " liegen.");
+            string item = items[hits[0]];
+            items.RemoveAt(hits[0]);
+            items.Insert(items.Count + 1 - newOrder, item);
+            return string.Concat(items);
+        }
+
         // ---- Protokoll ----
         public static string CurrentUser
         {
@@ -374,41 +390,17 @@ namespace Adugpc
             });
         }
 
-        // GPMC kennt kein Verschieben: neue Verknüpfung an der Zielposition anlegen, alte löschen, Optionen übernehmen.
+        // Reihenfolge ändern mit einer einzigen LDAP-Änderung an gPLink (alten Wert entfernen, neuen hinzufügen): atomar,
+        // Optionen (deaktiviert, erzwungen) bleiben unverändert, und hat jemand gPLink inzwischen geändert, lehnt der Server ab.
         public override void MoveLink(string somDn, string gpoGuid, int newOrder)
         {
-            Sta((gpm, c) =>
-            {
-                object som = Som(gpm, c, somDn);
-                object old = FindLink(som, gpoGuid);
-                bool en = (bool)Prop(old, "Enabled"), enf = (bool)Prop(old, "Enforced");
-                int cur = (int)Prop(old, "SOMLinkOrder");
-                if (cur == newOrder) return;
-                object gpo = Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetGPO", gpoGuid);
-                // Zwei Verknüpfungen desselben GPO am selben Ort lässt die GPMC nicht zu: alte löschen, neue anlegen.
-                // Scheitert das Anlegen, wird die alte Verknüpfung an ihrer Stelle mit ihren Optionen wiederhergestellt.
-                Call(old, "Delete");
-                try { Configure(Call(som, "CreateGPOLink", newOrder, gpo), en, enf); }
-                catch (Exception ex)
-                {
-                    try { Configure(Call(som, "CreateGPOLink", cur, gpo), en, enf); }
-                    catch (Exception ex2)
-                    {
-                        throw new PartialChangeException("Die Verknüpfung wurde entfernt, ließ sich aber weder an der neuen Stelle anlegen (" + Inner(ex).Message
-                            + ") noch wiederherstellen (" + Inner(ex2).Message + "). Das GPO ist hier zurzeit NICHT verknüpft: bitte „Vorhandenes GPO verknüpfen“.", ex);
-                    }
-                    throw new InvalidOperationException("Verschieben fehlgeschlagen (" + Inner(ex).Message + "); die Verknüpfung ist wieder an ihrer alten Stelle.", ex);
-                }
-            });
+            AdObject som = dir.Get(somDn);
+            string raw = som == null ? null : som.Attr("gPLink");
+            if (string.IsNullOrEmpty(raw)) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+            string moved = GpLinkMove(raw, gpoGuid, newOrder);
+            if (moved == raw) return;
+            dir.AdWriter.ModifyValues(somDn, "gPLink", new object[] { moved }, new object[] { raw });
         }
-
-        static void Configure(object link, bool enabled, bool enforced)
-        {
-            if (!enabled) Set(link, "Enabled", false);
-            if (enforced) Set(link, "Enforced", true);
-        }
-
-        static Exception Inner(Exception ex) { return ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex; }
 
         public override void BlockInheritance(string somDn, bool block)
         {
