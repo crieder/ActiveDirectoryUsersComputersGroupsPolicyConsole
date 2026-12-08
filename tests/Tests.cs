@@ -185,7 +185,9 @@ namespace Aducgpc
             th.Configure(SecPol.DeltaInf(tc, out tAreas), tAreas);
             Eq(0, SecPol.Verify(tc, th.ExportLocal()).Count, "Vorlage geschrieben und geprüft");
             Eq("42", SecInf.Parse(th.LocalText).Get(SecInf.SysAccess, "MaximumPasswordAge"), "Werte außerhalb der Vorlage unverändert");
+            Check(SecPol.Build(th.Read(), null).Any(x => x.Key == "MinimumPasswordLength" && SecPol.Overridden(x)), "Überschriebener GPO-Wert erkannt");
             th.GpUpdate();
+            Check(!SecPol.Build(th.Read(), null).Any(SecPol.Overridden), "Nach gpupdate nichts mehr überschrieben");
             Eq("8", SecInf.Parse(th.LocalText).Get(SecInf.SysAccess, "MinimumPasswordLength"), "Nach gpupdate gilt wieder der GPO-Wert");
             Eq(0, SecPol.TemplateChanges(SecPol.Build(th.Read(), null), "[System Access]\r\nPasswordHistorySize = 0\r\n", th.LocalText, false, new List<string>()).Count, "Gleiche Werte: keine Änderung");
             Check(SecTemplateStore.CheckName("Notfall Domäne") == null, "Vorlagenname gültig");

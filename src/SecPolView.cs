@@ -165,8 +165,8 @@ namespace Aducgpc
                 var settings = snap.Settings.Where(s => s.Area == area).ToList();
                 var rows = settings.Select(s => new Row
                 {
-                    Name = s.Name, Description = s.Group, Value = SecPol.Display(s, s.Local, snap.SidNames), Status = SecPol.Display(s, s.Effective, snap.SidNames),
-                    Type = s.Gpo != null ? "GPO: " + s.Gpo : s.Local != null ? "Lokal" : "", Glyph = Glyphs.Lock, GlyphBrush = s.Locked ? (System.Windows.Media.Brush)Glyphs.Dark : System.Windows.Media.Brushes.Transparent, Tag = s
+                    Name = s.Name, Description = s.Group, Value = SecPol.Display(s, s.Local, snap.SidNames), Status = SecPol.Display(s, s.Effective, snap.SidNames) + (SecPol.Overridden(s) ? " (laut GPO)" : ""),
+                    Type = SecPol.Overridden(s) ? "GPO: " + s.Gpo + " – lokal überschrieben" : s.Gpo != null ? "GPO: " + s.Gpo : s.Local != null ? "Lokal" : "", Glyph = Glyphs.Lock, GlyphBrush = s.Locked ? (System.Windows.Media.Brush)Glyphs.Dark : System.Windows.Media.Brushes.Transparent, Tag = s
                 }).ToList();
                 double value = area == SecArea.Rights ? 240 : 160;
                 var cols = new List<Col> { new Col("Richtlinie", "Name", area == SecArea.Options ? 420 : area == SecArea.Account ? 320 : 360, true) };
@@ -185,6 +185,8 @@ namespace Aducgpc
 
                 var notes = new List<string>();
                 notes.Add(snap.Computer + (n.Sec.Remote ? " (remote über WinRM)" : "") + ", " + rows.Count + " Richtlinien. Doppelklick oder Eingabe öffnet eine Richtlinie. Mit Schloss markierte Werte gibt ein GPO vor; sie lassen sich hier nicht ändern.");
+                if (settings.Any(SecPol.Overridden))
+                    notes.Add("⚠ „Lokal überschrieben“: Hier wurde ein GPO-Wert lokal ersetzt (z. B. per Vorlage). Im System gilt der lokale Wert, bis die Domänenrichtlinie neu angewendet wird: ohne Änderung am GPO spätestens nach 16 Stunden, sofort mit „Domänenrichtlinie wieder anwenden“ im Tab „Vorlagen“.");
                 string ro = ReadOnlyReason(snap);
                 if (ro != null) notes.Add(ro);
                 if (area == SecArea.Account && !snap.IsDc && (snap.DomainRole == 1 || snap.DomainRole == 3))

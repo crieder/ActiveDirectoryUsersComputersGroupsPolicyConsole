@@ -390,6 +390,12 @@ namespace Aducgpc
             return string.Equals(Plain(s, a), Plain(s, b), s.Kind == SecKind.Text ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
         }
 
+        // Ein GPO-Wert, der lokal ersetzt wurde (Vorlage mit Häkchen): Im System gilt bis zum Neuanwenden der lokale Wert.
+        public static bool Overridden(SecSetting s)
+        {
+            return s.Locked && s.Local != null && !s.Gpo.StartsWith("GPO (", StringComparison.Ordinal) && !SameRaw(s, s.Local, s.Effective);
+        }
+
         static bool IsNever(string v) { v = (v ?? "").Trim(); return v == "0" || v == "-1"; }
 
         // ---------- Prüfen ----------
