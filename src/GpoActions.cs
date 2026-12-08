@@ -192,14 +192,15 @@ namespace Aducgpc
 
         // Bestätigen → ausführen → protokollieren; auch für Dialoge (owner). null: abgebrochen, false: fehlgeschlagen.
         // act darf Zusätze für das Protokoll anhängen (z. B. die Sicherungsnummer).
-        public bool? Execute(Window owner, string title, IEnumerable<string> details, string note, Action<List<string>> act)
+        public bool? Execute(Window owner, string title, IEnumerable<string> details, string note, Action<List<string>> act, string target = null)
         {
+            string where = target ?? dir.SourceLabel;
             List<string> lines = details.ToList();
-            string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
+            string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + where + "\nÄnderung jetzt ausführen?";
             if (Msg.Show(owner, text, "ADUCGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
             string action = title + ": " + string.Join("; ", lines);
             // Erst protokollieren, dann ändern: Lässt sich das Protokoll nicht schreiben, unterbleibt die Änderung.
-            string logError = GpoWriter.Log(dir.SourceLabel, action, "Beginn");
+            string logError = GpoWriter.Log(where, action, "Beginn");
             if (logError != null)
             {
                 Msg.Show(owner, "Das Änderungsprotokoll lässt sich nicht schreiben (" + GpoWriter.LogFile + "):\n" + logError + "\n\nOhne Protokoll führt ADUCGPC keine Änderung aus; es wurde nichts geändert.",
@@ -229,7 +230,7 @@ namespace Aducgpc
                 outcome = false;
             }
             finally { Mouse.OverrideCursor = null; }
-            logError = GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), result);
+            logError = GpoWriter.Log(where, action + string.Concat(extra), result);
             if (logError != null)
                 Msg.Show(owner, "Das Ergebnis ließ sich nicht protokollieren (" + GpoWriter.LogFile + "):\n" + logError + "\nErgebnis: " + result, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             return outcome;

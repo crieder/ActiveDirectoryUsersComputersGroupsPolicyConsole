@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 namespace Aducgpc
 {
-    public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site, QueriesFolder, Query }
+    public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site, QueriesFolder, Query, SecPolFolder, SecPolComputer }
 
     public class Node
     {
@@ -25,6 +25,7 @@ namespace Aducgpc
         public Brush Brush;
         public DomainInfo Domain;
         public SavedQuery Query;   // bei gespeicherten Abfragen
+        public SecHost Sec;        // bei „Lokale Sicherheitsrichtlinie“: der Computer
 
         public bool IsAd { get { return Kind == NodeKind.Domain || Kind == NodeKind.Ou || Kind == NodeKind.Container; } }
 
@@ -239,13 +240,14 @@ namespace Aducgpc
             cm.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
             if (n.Dn != null) cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => CopyText(n.Dn)));
             if (n.Kind == NodeKind.QueriesFolder || n.Kind == NodeKind.Query) AddQueryItems(cm, n);
+            if (n.Kind == NodeKind.SecPolFolder || n.Kind == NodeKind.SecPolComputer) AddSecPolItems(cm, n);
             AttachWriteMenu(cm, () => n);
             return cm;
         }
 
         static bool HasChildren(Node n)
         {
-            return !(n.Kind == NodeKind.GpoLink || n.Kind == NodeKind.Gpo || n.Kind == NodeKind.WmiFilter || n.Kind == NodeKind.Query);
+            return !(n.Kind == NodeKind.GpoLink || n.Kind == NodeKind.Gpo || n.Kind == NodeKind.WmiFilter || n.Kind == NodeKind.Query || n.Kind == NodeKind.SecPolComputer);
         }
 
         void LoadChildren(TreeViewItem item)
@@ -269,6 +271,10 @@ namespace Aducgpc
                 case NodeKind.Root:
                     list.Add(new Node { Kind = NodeKind.Forest, Title = "Gesamtstruktur: " + dir.ForestName, Glyph = Glyphs.Forest, Brush = Glyphs.Blue });
                     list.Add(new Node { Kind = NodeKind.QueriesFolder, Title = "Gespeicherte Abfragen", Glyph = Glyphs.Folder, Brush = Glyphs.Gold });
+                    list.Add(SecPolFolderNode());
+                    break;
+                case NodeKind.SecPolFolder:
+                    list.AddRange(SecPolComputers());
                     break;
                 case NodeKind.QueriesFolder:
                     foreach (SavedQuery q in QueryStore.All().OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -436,6 +442,12 @@ namespace Aducgpc
                 case NodeKind.Query:
                     yield return Tab("Ergebnis", () => new QueryResultView(this, dir, n.Query));
                     yield break;
+                case NodeKind.SecPolFolder:
+                    yield return Tab("Inhalt", () => SecPolFolderTab(n));
+                    yield break;
+                case NodeKind.SecPolComputer:
+                    foreach (TabItem t in SecPolTabs(n)) yield return t;
+                    yield break;
                 case NodeKind.GposFolder:
                     yield return Tab("Inhalt", () => new GpoListView(this, dir, n, null));
                     if (n.Domain != null)
@@ -498,6 +510,7 @@ namespace Aducgpc
                 case NodeKind.WmiFilter: return "WMI-Filter";
                 case NodeKind.QueriesFolder: return "Abfragen";
                 case NodeKind.Query: return "Gespeicherte Abfrage";
+                case NodeKind.SecPolComputer: return "Computer";
                 default: return "Ordner";
             }
         }
@@ -794,7 +807,7 @@ namespace Aducgpc
         {
             var w = new MainWindow(dir, new Node
             {
-                Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix, Logo = n.Logo,
+                Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix, Logo = n.Logo, Sec = n.Sec, Query = n.Query,
                 Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null)
             }, focus);
             w.Show();

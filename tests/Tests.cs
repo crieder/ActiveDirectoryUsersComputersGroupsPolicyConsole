@@ -24,6 +24,151 @@ namespace Aducgpc
             try { a(); return false; } catch (TEx) { return true; }
         }
 
+
+        // Lokale Sicherheitsrichtlinie: INF, Anzeige, Sperren, Delta, Wiederherstellen, Prüfen
+        static void SecPolTests()
+        {
+            var host = new MockSecHost("CLIENT01");
+            SecSnapshot snap = host.Read();
+            List<SecSetting> all = SecPol.Build(snap, null);
+            Func<string, SecSetting> get = k => all.First(x => string.Equals(SecPol.NormKey(x), k, StringComparison.OrdinalIgnoreCase));
+
+            // INF lesen und schreiben
+            SecInf inf = SecInf.Parse(host.LocalText);
+            Eq("42", inf.Get(SecInf.SysAccess, "maximumpasswordage"), "INF: Schlüssel ohne Groß-/Kleinschreibung");
+            Eq("4,3", inf.Get(SecInf.RegValues, @"MACHINE\System\CurrentControlSet\Control\Lsa\LmCompatibilityLevel"), "INF: Registrierungswert");
+            SecInf again = SecInf.Parse(inf.ToString());
+            Eq(inf.Get(SecInf.Rights, "SeBackupPrivilege"), again.Get(SecInf.Rights, "SeBackupPrivilege"), "INF: Rundreise");
+            Check(inf.ToString().Contains(@"LmCompatibilityLevel=4,3"), "INF: Registrierungswerte ohne Leerzeichen um =");
+
+            // Einstellungen, GPO-Quelle, sceregvl
+            SecSetting len = get("MinimumPasswordLength");
+            Eq("0", len.Local, "Lokaler Wert Kennwortlänge");
+            Eq("8", len.Effective, "Wirksamer Wert aus GPO");
+            Check(len.Locked && len.Gpo == "Client-Basis", "Kennwortlänge durch GPO gesperrt");
+            SecSetting lmc = get(@"System\CurrentControlSet\Control\Lsa\LmCompatibilityLevel");
+            Eq(SecKind.Choice, lmc.Kind, "sceregvl: Auswahl");
+            Eq("Nur NTLMv2-Antworten senden", SecPol.Display(lmc, lmc.Local, null), "sceregvl: Auswahltext");
+            SecSetting ntlm = get(@"System\CurrentControlSet\Control\Lsa\MSV1_0\NTLMMinClientSec");
+            Eq(SecKind.Bitmask, ntlm.Kind, "sceregvl: Bitmaske");
+            Eq("128-Bit-Verschlüsselung erfordern", SecPol.Display(ntlm, ntlm.Local, null), "Bitmaske anzeigen");
+            SecSetting cache = get(@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon\CachedLogonsCount");
+            Eq("10", SecPol.Plain(cache, cache.Local), "REG_SZ ohne Anführungszeichen");
+            Eq("1,\"5\"", SecPol.Raw(cache, "5"), "REG_SZ schreiben");
+            SecSetting txt = get(@"Software\Microsoft\Windows\CurrentVersion\Policies\System\LegalNoticeText");
+            Eq(SecKind.Multi, txt.Kind, "REG_MULTI_SZ");
+            Eq("7,a,b", SecPol.Raw(txt, "a,b"), "REG_MULTI_SZ schreiben");
+            SecSetting audit = get("AuditLogonEvents");
+            Eq("Erfolg, Fehler", SecPol.Display(audit, "3", null), "Überwachung anzeigen");
+            SecSetting net = get("SeNetworkLogonRight");
+            Check(SecPol.Display(net, net.Local, snap.SidNames).Contains("VORDEFINIERT\\Administratoren"), "Konten mit Namen");
+            Check(get("SeRemoteShutdownPrivilege").Locked, "Benutzerrecht aus GPO gesperrt");
+            Check(SecPol.SameRaw(net, "*S-1-1-0,*S-1-5-32-544", "*S-1-5-32-544, *S-1-1-0"), "Konten ohne Reihenfolge gleich");
+
+            // Prüfen
+            Check(SecPol.Validate(len, "15") != null, "Kennwortlänge > 14 abgelehnt");
+            Check(SecPol.Validate(len, "12") == null, "Kennwortlänge 12 erlaubt");
+            Check(SecPol.Validate(audit, "4") != null, "Überwachung 4 abgelehnt");
+            Check(SecPol.Validate(get("NewAdministratorName"), "") != null, "Leerer Kontoname abgelehnt");
+
+            // Sperren gegen Aussperren
+            Check(SecPol.BlockReason(net, net.Local, "*S-1-1-0,*S-1-5-32-545") != null, "Administratoren aus Netzwerkzugriff entfernen gesperrt");
+            Check(SecPol.BlockReason(net, net.Local, "*S-1-5-32-544") == null, "Andere Konten aus Netzwerkzugriff entfernen erlaubt");
+            SecSetting deny = get("SeDenyNetworkLogonRight");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-5-32-544") != null, "Administratoren verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-1-0") != null, "Jeder verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-5-11") != null, "Authentifizierte Benutzer verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-5-21-1-2-3-1105") == null, "Andere Gruppe verweigern erlaubt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-5-32-545") != null, "Benutzer verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,*S-1-5-2") != null, "NETZWERK verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,Administrators") != null, "Administratoren per Name verweigern gesperrt");
+            Check(SecPol.BlockReason(deny, deny.Local, "Gast,VORDEFINIERT\\Jeder") != null, "Jeder per Name mit Präfix gesperrt");
+            Check(SecPol.BlockReason(net, net.Local, "*S-1-1-0,Administratoren") == null, "Administratoren per Name zählen als vorhanden");
+            Check(SecPol.Validate(get("NewGuestName"), "Gast\r\n[Privilege Rights]") != null, "Zeilenumbruch im Text abgelehnt");
+            Check(SecPol.Validate(txt, "a;b") != null, "Semikolon im Mehrfachtext abgelehnt");
+            Check(SecPol.SameRaw(get("MaximumPasswordAge"), "0", "-1"), "Kennwortalter 0 gleich -1");
+            Check(!SecPol.SameRaw(get("MinimumPasswordAge"), "0", "-1"), "Andere Werte 0 ungleich -1");
+
+            // Sicherheitsnetz: abweichender wirksamer Wert ohne RSOP-Eintrag gilt als gesperrt
+            var net2 = new MockSecHost("CLIENT02");
+            net2.GpoValues["System Access|PasswordHistorySize"] = "5";
+            SecSnapshot s2 = net2.Read();
+            s2.Gpos.Remove("System Access|PasswordHistorySize");
+            s2.GpoError = "RSOP fehlt";
+            List<SecSetting> all2 = SecPol.Build(s2, null);
+            SecSetting hist = all2.First(x => x.Key == "PasswordHistorySize");
+            Check(hist.Locked && hist.Gpo.Contains("RSOP"), "Abweichender wirksamer Wert ohne RSOP gesperrt");
+            Check(!all2.First(x => x.Key == "MaximumPasswordAge").Locked, "Gleicher wirksamer Wert nicht gesperrt");
+
+            // Abhängige Werte, die ein GPO vorgibt, werden nicht mitgeschrieben
+            SecSetting dur = all.First(x => x.Key == "LockoutDuration");
+            dur.Gpo = "Test-GPO";
+            var notes2 = new List<string>();
+            Check(!SecPol.WithDependents(all, new List<SecChange> { new SecChange(all.First(x => x.Key == "LockoutBadCount"), "5") }, notes2).Any(c => c.Setting == dur), "Gesperrter abhängiger Wert nicht geschrieben");
+            dur.Gpo = null;
+            Check(SecPol.Warnings(lmc, "4,5", true).Any(w => w.Contains("eigene Verbindung")), "Warnung LM-Stufe remote");
+            Check(SecPol.Warnings(cache, "1,\"5\"", false).Count == 0, "Keine Warnung bei harmloser Option");
+
+            // Kontosperrung: Schwelle setzt Sperrdauer und Zählerrücksetzung mit
+            SecSetting bad = get("LockoutBadCount");
+            var notes = new List<string>();
+            List<SecChange> lockout = SecPol.WithDependents(all, new List<SecChange> { new SecChange(bad, "5") }, notes);
+            Eq(3, lockout.Count, "Sperrschwelle mit Abhängigen");
+            Eq(2, notes.Count, "Hinweise zu Abhängigen");
+            Check(SecPol.CheckLockout(all, new List<SecChange> { new SecChange(get("LockoutDuration"), "10") }) != null, "Sperrdauer ohne Schwelle abgelehnt");
+            Check(SecPol.CheckLockout(all, new List<SecChange> { new SecChange(bad, "5"), new SecChange(get("LockoutDuration"), "10"), new SecChange(get("ResetLockoutCount"), "20") }) != null, "Rücksetzung länger als Sperrdauer abgelehnt");
+            Check(SecPol.CheckLockout(all, lockout) == null, "Sperrschwelle mit Standardwerten erlaubt");
+
+            // Delta-INF: nur geänderte Werte, Bereiche passend
+            string areas;
+            string delta = SecPol.DeltaInf(new List<SecChange> { new SecChange(len, "12") }, out areas);
+            Eq("SECURITYPOLICY", areas, "Bereich nur Richtlinie");
+            SecInf d = SecInf.Parse(delta);
+            Eq(1, d.Entries(SecInf.SysAccess).Count(), "Delta enthält nur den geänderten Wert");
+            Check(!d.Sections.ContainsKey(SecInf.Rights), "Delta ohne Benutzerrechte");
+            SecPol.DeltaInf(new List<SecChange> { new SecChange(net, "*S-1-5-32-544"), new SecChange(lmc, "4,5") }, out areas);
+            Eq("SECURITYPOLICY USER_RIGHTS", areas, "Bereiche Richtlinie und Rechte");
+
+            // Schreiben im Testcomputer, Prüfen, Konflikt
+            string before = host.LocalText;
+            var change = new List<SecChange> { new SecChange(len, "12"), new SecChange(get("SeBackupPrivilege"), "*S-1-5-32-544") };
+            Eq(0, SecPol.Conflicts(change, before).Count, "Kein Konflikt vor dem Schreiben");
+            delta = SecPol.DeltaInf(change, out areas);
+            host.Configure(delta, areas);
+            Eq(0, SecPol.Verify(change, host.ExportLocal()).Count, "Prüfung nach dem Schreiben");
+            Eq(1, SecPol.Conflicts(change.Take(1), "[System Access]\r\nMinimumPasswordLength = 6\r\n").Count, "Konflikt erkannt");
+            Eq(1, SecPol.Verify(new List<SecChange> { new SecChange(len, "13") }, host.ExportLocal()).Count, "Abweichung erkannt");
+            SecInf after = SecInf.Parse(host.LocalText);
+            Eq("42", after.Get(SecInf.SysAccess, "MaximumPasswordAge"), "Andere Werte unverändert");
+
+            // Neues Recht setzen, dann Wiederherstellen: Recht fehlt in der Sicherung → leere Zuweisung
+            SecSetting debug = get("SeDebugPrivilege");
+            Check(debug.Local == null, "Debuggen anfangs nicht zugewiesen");
+            var add = new List<SecChange> { new SecChange(debug, "*S-1-5-32-544") };
+            host.Configure(SecPol.DeltaInf(add, out areas), areas);
+            Eq("*S-1-5-32-544", SecInf.Parse(host.LocalText).Get(SecInf.Rights, "SeDebugPrivilege"), "Debuggen zugewiesen");
+            var notReset = new List<string>();
+            snap = host.Read();
+            all = SecPol.Build(snap, null);
+            List<SecChange> restore = SecPol.RestoreChanges(all, before, host.ExportLocal(), notReset);
+            SecChange rd = restore.FirstOrDefault(c => c.Setting.Key == "SeDebugPrivilege");
+            Check(rd != null && rd.NewRaw == "", "Wiederherstellen leert das neue Recht");
+            Check(restore.Any(c => c.Setting.Key == "MinimumPasswordLength" && c.NewRaw == "0"), "Wiederherstellen setzt Kennwortlänge zurück");
+            Check(restore.Any(c => c.Setting.Key == "SeBackupPrivilege"), "Wiederherstellen setzt Sicherungsrecht zurück");
+            Check(SecInf.Parse(SecPol.DeltaInf(restore, out areas)).Get(SecInf.Rights, "SeDebugPrivilege") == "", "Delta enthält leere Zuweisung");
+            host.Configure(SecPol.DeltaInf(restore, out areas), areas);
+            Eq(0, SecPol.Verify(restore, host.ExportLocal()).Count, "Prüfung nach Wiederherstellen");
+            Eq(0, SecPol.RestoreChanges(SecPol.Build(host.Read(), null), before, host.ExportLocal(), new List<string>()).Count, "Stand entspricht Sicherung");
+            Check(SecPol.Display(debug, null, null) == "Nicht definiert", "Nicht definiert anzeigen");
+
+            // Werte, die in der Sicherung fehlen (keine Rechte), lassen sich nicht zurücknehmen
+            notReset.Clear();
+            List<SecChange> r2 = SecPol.RestoreChanges(all, "[System Access]\r\nMinimumPasswordLength = 0\r\n", "[System Access]\r\nMinimumPasswordLength = 0\r\nMaximumPasswordAge = 42\r\n", notReset);
+            Eq(0, r2.Count, "Nur in der Sicherung fehlende Werte: keine Änderung");
+            Eq(1, notReset.Count, "Nicht zurücksetzbar gemeldet");
+            Eq(3, host.Configures, "Testcomputer: drei Schreibvorgänge");
+        }
+
         // Kontodetails, Computerkonten, Attribut-Editor, gespeicherte Abfragen
         static void PhaseOne(string dom)
         {
@@ -539,6 +684,7 @@ namespace Aducgpc
             Eq("<p>x</p>", Theme.Html("<p>x</p>"), "HTML im hellen Design unverändert");
 
             PhaseOne(dom);
+            SecPolTests();
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;

@@ -127,6 +127,7 @@ namespace Aducgpc
         public string Value { get; set; }
         public AdObject Obj;
         public Node Node;
+        public object Tag;
 
         public override string ToString() { return Name ?? ""; }  // Name für Bildschirmleser und UI-Automation
 

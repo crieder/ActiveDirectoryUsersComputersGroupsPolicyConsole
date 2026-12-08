@@ -19,6 +19,7 @@ Hersteller: **Software.Solutions.ForYou.at**
   **Attribut-Editor** mit Schreibzugriff (Syntaxprüfung, nur was das eigene Konto schreiben darf).
 - Neu anlegen: Organisationseinheit, Benutzer, Gruppe, **Computer** (wer beitreten darf, Prä-Windows 2000, Vorab-Bereitstellung mit GUID/UUID oder MAC für WDS).
 - Umbenennen, Verschieben, Löschen, Aktivieren/Deaktivieren, Kennwort zurücksetzen, Mitgliedschaften, Löschschutz.
+- **Lokale Sicherheitsrichtlinie** (wie secpol.msc): Kontorichtlinien, Überwachungsrichtlinie, Zuweisen von Benutzerrechten und Sicherheitsoptionen für diesen Computer (als Administrator) oder einen anderen per WinRM. Werte aus GPOs und alle Werte auf Domänencontrollern sind nur lesbar. Vor jeder Änderung wird der Stand nach `%LOCALAPPDATA%\ADUCGPC\Sicherheitsrichtlinie\` gesichert und kann wiederhergestellt werden. Schreibt nur die geänderten Werte (`secedit /configure` mit eigener Datenbank) und prüft sie danach. Sperren verhindern, dass sich Administratoren aussperren.
 - **Gespeicherte Abfragen**: Vorlagen oder eigener LDAP-Filter, `{TAGE:n}` für „vor n Tagen“, Export/Import; gespeichert in `%APPDATA%\ADUCGPC\abfragen.json`.
 - GPOs: erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, Kommentar, WMI- und Sicherheitsfilter, kopieren, löschen,
   Sicherung und Wiederherstellung, Administrative Vorlagen bearbeiten.
@@ -63,6 +64,7 @@ Prüfhilfe ohne Bedienung: `ADUCGPC.exe /demo /snapshot bild.png /select "ADUCGP
 | `src/AdProperties.cs` | Eigenschaften bearbeiten, Attribut-Editor, Anmeldezeiten |
 | `src/AdActions.cs`, `src/AdWriter.cs` | Schreibende AD-Aktionen (LDAP), neue Objekte |
 | `src/Queries.cs`, `src/LdapFilter.cs` | Gespeicherte Abfragen, LDAP-Filter |
+| `src/SecPol.cs`, `src/SecHost.cs`, `src/SecPolView.cs` | Lokale Sicherheitsrichtlinie: INF-Modell, Sperren, lokal/WinRM, Ansicht |
 | `src/Windows.cs` | Inhaltsliste, Suche, Kurzanleitung |
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
 | `tests/Tests.cs` | Logiktests |
