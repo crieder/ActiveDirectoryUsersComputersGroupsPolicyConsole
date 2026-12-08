@@ -67,4 +67,26 @@ Prüfhilfe ohne Bedienung: `ADUGPC.exe /demo /snapshot bild.png /select "ADUGPC>
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
 | `tests/Tests.cs` | Logiktests |
 
-Windows und Active Directory sind Marken der Microsoft Corporation. ADUGPC ist kein Produkt von Microsoft.
+## Haftungsausschluss und Lizenz
+
+> **Wichtig – bitte vor dem Einsatz lesen:** ADUGPC ändert Ihr Active Directory und Ihre Gruppenrichtlinien. Was geändert werden kann, hängt von den Rechten des angemeldeten Windows-Kontos ab. Fehlerhafte Änderungen können Anmeldungen, Berechtigungen und Richtlinien in der ganzen Domäne beeinträchtigen und lassen sich nicht immer rückgängig machen. Testen Sie ADUGPC zuerst in einer Testumgebung, und sichern Sie Ihr Active Directory und Ihre Gruppenrichtlinien, bevor Sie Änderungen vornehmen. ADUGPC zeigt jede Änderung vor dem Speichern an. Prüfen Sie sie, bevor Sie bestätigen: Für bestätigte Änderungen sind Sie selbst verantwortlich.
+>
+> Abfragen, Protokolle und Exporte können personenbezogene Daten enthalten, etwa Namen, Konten oder Anmeldezeiten. Für deren Verarbeitung, Speicherung und Weitergabe sind Sie selbst verantwortlich.
+>
+> ADUGPC wird ohne Gewähr bereitgestellt. Die Nutzung erfolgt auf eigene Verantwortung. Wir haften nur, soweit das Gesetz eine Haftung zwingend vorsieht, insbesondere bei Vorsatz, grober Fahrlässigkeit oder Personenschäden. Im Übrigen gilt die [MIT-Lizenz](LICENSE).
+>
+> Microsoft, Windows, Active Directory, Azure und Microsoft Entra sind Marken der Microsoft-Unternehmensgruppe. ADUGPC ist kein Produkt von Microsoft und steht in keiner Verbindung zu Microsoft.
+
+### Disclaimer and license
+
+> **Important – please read before use:** ADUGPC changes your Active Directory and Group Policy. What it can change depends on the permissions of the signed-in Windows account. Incorrect changes can affect sign-ins, permissions and policies across the entire domain, and they cannot always be undone. Test ADUGPC in a test environment first, and back up your Active Directory and Group Policy Objects before making changes. ADUGPC shows every change before saving it. Review it before you confirm: you are responsible for the changes you confirm.
+>
+> Queries, logs and exports may contain personal data such as names, accounts or logon times. You are responsible for how you process, store and share them.
+>
+> ADUGPC is provided without warranty. You use it at your own risk. We are liable only where the law requires it, in particular for intent, gross negligence or personal injury. Otherwise the [MIT License](LICENSE) applies.
+>
+> Microsoft, Windows, Active Directory, Azure and Microsoft Entra are trademarks of the Microsoft group of companies. ADUGPC is not a Microsoft product and is not affiliated with Microsoft.
+
+## Lizenz
+
+[MIT](LICENSE) – Copyright (c) 2026 Carsten Rieder, Software.Solutions.ForYou.at
