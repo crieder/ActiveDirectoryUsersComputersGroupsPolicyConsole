@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace Aducgpc
 {
@@ -26,6 +27,108 @@ namespace Aducgpc
 
 
         // Lokale Sicherheitsrichtlinie: INF, Anzeige, Sperren, Delta, Wiederherstellen, Prüfen
+        static void GpoSecTests()
+        {
+            // INF zeilengenau ändern: andere Abschnitte, Kommentare und Reihenfolge bleiben
+            string inf = "[Unicode]\r\nUnicode=yes\r\n[System Access]\r\nMinimumPasswordLength = 7\r\n; Kommentar\r\n[Group Membership]\r\n*S-1-5-32-544__Members = *S-1-5-21-1-2-3-500\r\n"
+                + "[File Security]\r\n\"%SystemRoot%\\x\",0,\"D:AR\"\r\n[Version]\r\nsignature=\"$CHICAGO$\"\r\nRevision=1\r\n";
+            string e1 = SecInf.EditText(inf, SecInf.SysAccess, "MinimumPasswordLength", "10");
+            Check(e1.Contains("MinimumPasswordLength = 10\r\n; Kommentar") && e1.Contains("[File Security]\r\n\"%SystemRoot%\\x\",0,\"D:AR\"") && e1.Contains("*S-1-5-32-544__Members"), "INF: Wert ersetzt, Rest unverändert");
+            string e2 = SecInf.EditText(e1, SecInf.SysAccess, "PasswordComplexity", "1");
+            Check(e2.Contains("; Kommentar\r\nPasswordComplexity = 1\r\n[Group Membership]"), "INF: neuer Schlüssel am Ende des Abschnitts");
+            string e3 = SecInf.EditText(e2, SecInf.Rights, "SeDebugPrivilege", "*S-1-5-32-544");
+            Check(e3.Contains("[Privilege Rights]\r\nSeDebugPrivilege = *S-1-5-32-544\r\n[Version]"), "INF: neuer Abschnitt vor [Version]");
+            string e4 = SecInf.EditText(e3, SecInf.RegValues, @"MACHINE\System\X", "4,1");
+            Check(e4.Contains(@"MACHINE\System\X=4,1"), "INF: Registrierungswert ohne Leerzeichen um =");
+            string e5 = SecInf.EditText(e4, SecInf.SysAccess, "minimumpasswordlength", null);
+            Check(!e5.Contains("MinimumPasswordLength") && e5.Contains("PasswordComplexity = 1"), "INF: Schlüssel entfernt (Groß-/Kleinschreibung egal)");
+            Eq(e5, SecInf.EditText(e5, SecInf.Kerberos, "MaxTicketAge", null), "INF: Entfernen ohne Abschnitt ändert nichts");
+            string e6 = SecInf.EditText("", SecInf.Kerberos, "MaxTicketAge", "10");
+            Check(e6.StartsWith("[Unicode]\r\nUnicode=yes\r\n[Kerberos Policy]\r\nMaxTicketAge = 10\r\n[Version]"), "INF: neue Datei mit Unicode und Version");
+
+            // GPO-Einstellungen: Kerberos nur im GPO, nichts gesperrt
+            MockDirectory m = MockDirectory.FromResource();
+            DomainInfo md = m.Domains()[0];
+            GpoWriter w = m.Writer;
+            GpoInfo ddp = m.Gpos(md).First(g => g.Name == "Default Domain Policy"), ddc = m.Gpos(md).First(g => g.Name == "Default Domain Controllers Policy"), cb = m.Gpos(md).First(g => g.Name == "Client-Basis");
+            string tmpl = w.ReadSecurity(ddp);
+            List<SecSetting> gs = SecPol.Build(new SecSnapshot { LocalText = tmpl, RegvlText = MockSecHost.Regvl }, null, true);
+            Check(gs.Any(x => x.Section == SecInf.Kerberos && x.Key == "MaxTicketAge" && x.Local == "10"), "GPO: Kerberos-Richtlinie gelesen");
+            Check(!SecPol.Build(new SecSnapshot { LocalText = tmpl, RegvlText = MockSecHost.Regvl }, null).Any(x => x.Section == SecInf.Kerberos), "Computer: keine Kerberos-Richtlinie");
+            Check(!gs.Any(x => x.Locked), "GPO: keine Sperren");
+            Eq("", w.ReadSecurity(cb), "GPO ohne GptTmpl.inf: leer");
+
+            // Sperren im GPO: nicht definiertes Anmelderecht ohne Administratoren, Verweigern für Jeder; Entfernen ist erlaubt
+            Func<string, SecSetting> right = k => gs.First(x => x.Section == SecInf.Rights && x.Key == k);
+            Check(SecPol.GpoBlockReason(right("SeInteractiveLogonRight"), "*S-1-5-32-545") != null, "GPO: neues Anmelderecht ohne Administratoren gesperrt");
+            Check(SecPol.GpoBlockReason(right("SeInteractiveLogonRight"), "*S-1-5-32-544,*S-1-5-32-545") == null, "GPO: neues Anmelderecht mit Administratoren erlaubt");
+            Check(SecPol.GpoBlockReason(right("SeDenyNetworkLogonRight"), "*S-1-5-32-544") != null, "GPO: Administratoren verweigern gesperrt");
+            Check(SecPol.GpoBlockReason(right("SeDenyNetworkLogonRight"), "*S-1-5-21-1-2-3-1105") == null, "GPO: andere Gruppe verweigern erlaubt");
+            List<SecSetting> dcs = SecPol.Build(new SecSnapshot { LocalText = w.ReadSecurity(ddc), RegvlText = MockSecHost.Regvl }, null, true);
+            SecSetting dcNet = dcs.First(x => x.Key == "SeNetworkLogonRight");
+            Check(SecPol.GpoBlockReason(dcNet, "*S-1-1-0") != null, "GPO: Administratoren aus definiertem Recht entfernen gesperrt");
+            Check(SecPol.GpoBlockReason(dcNet, null) == null, "GPO: Definition entfernen erlaubt");
+            Check(SecPol.GpoBlockReason(right("SeDenyNetworkLogonRight"), "*S-1-5-21-11-22-33-513") != null, "GPO: Domänen-Benutzer verweigern gesperrt");
+            Check(SecPol.GpoBlockReason(right("SeDenyRemoteInteractiveLogonRight"), @"CORP\Domain Admins") != null, "GPO: Domänen-Admins per Name verweigern gesperrt");
+            Check(SecPol.GpoBlockReason(right("SeDenyNetworkLogonRight"), "*S-1-5-9") != null, "GPO: Domänencontroller der Organisation verweigern gesperrt");
+            Eq("(keine Konten)", SecPol.Display(right("SeBatchLogonRight"), "", null), "Leeres Recht angezeigt");
+            Func<string, SecSetting> kerb = k => gs.First(x => x.Section == SecInf.Kerberos && x.Key == k);
+            Check(SecPol.Validate(kerb("MaxServiceAge"), "5") != null && SecPol.Validate(kerb("MaxServiceAge"), "0") == null && SecPol.Validate(kerb("MaxServiceAge"), "60") == null, "Kerberos: Dienstticket 0 oder ab 10");
+            Check(SecPol.CheckLockout(gs, new List<SecChange> { new SecChange(kerb("MaxServiceAge"), "700") }) != null, "Kerberos: Dienstticket länger als Benutzerticket abgelehnt");
+            Check(SecPol.CheckLockout(gs, new List<SecChange> { new SecChange(kerb("MaxTicketAge"), "200") }) != null, "Kerberos: Benutzerticket länger als Erneuerung abgelehnt");
+            Check(SecPol.CheckLockout(gs, new List<SecChange> { new SecChange(kerb("MaxServiceAge"), "300") }) == null, "Kerberos: gültige Werte erlaubt");
+            SecSetting lockDur = gs.First(x => x.Key == "LockoutDuration");
+            Check(SecPol.CheckLockout(gs, new List<SecChange> { new SecChange(lockDur, null) }) == null, "GPO: nicht definierte Sperrdauer entfernen ohne Schwelle erlaubt");
+
+            // GptTmpl.inf schreiben: Version, Erweiterung, Rest bleibt
+            int v0 = ddp.Version;
+            string nt = SecInf.EditText(tmpl, SecInf.SysAccess, "MinimumPasswordLength", "12");
+            nt = SecInf.EditText(nt, SecInf.Kerberos, "MaxClockSkew", null);
+            w.WriteSecurity(ddp, nt);
+            GpoInfo ddp2 = m.GetGpo(ddp.Dn);
+            SecInf back = SecInf.Parse(w.ReadSecurity(ddp2));
+            Check(back.Get(SecInf.SysAccess, "MinimumPasswordLength") == "12" && back.Get(SecInf.Kerberos, "MaxClockSkew") == null && back.Get(SecInf.Kerberos, "MaxTicketAge") == "10", "GptTmpl.inf geschrieben und gelesen");
+            Eq(v0 + 1, ddp2.Version, "GPO-Version (Computer) erhöht");
+            Check((m.Get(ddp.Dn).Attr("gPCMachineExtensionNames") ?? "").Contains(GpoWriter.SecCse + GpoWriter.SecTool), "Erweiterung Sicherheit eingetragen");
+            byte[] rawInf = w.ReadGpoFile(ddp2, GpoWriter.SecFile);
+            Check(rawInf[0] == 0xFF && rawInf[1] == 0xFE, "GptTmpl.inf in UTF-16 mit BOM");
+
+            // Erweiterte Überwachung: Tabelle, CSV lesen (Position, lokalisierte Überschrift), audit.csv bearbeiten
+            Eq(60, AuditPol.Subs.Length, "60 Unterkategorien");
+            Eq(AuditPol.Subs.Length, AuditPol.Subs.Select(a => a.Guid).Distinct().Count(), "GUIDs eindeutig");
+            string backup = "Computername,Richtlinienziel,Unterkategorie,Unterkategorie-GUID,Aufnahmeeinstellung,Ausschlusseinstellung,Einstellungswert\r\n"
+                + "PC1,System,Prozesserstellung,{0cce922b-69ae-11d9-bed3-505054503030},Erfolg,,1\r\nPC1,System,\"Name, mit Komma\",{0CCE9215-69AE-11D9-BED3-505054503030},Erfolg und Fehler,,3\r\n"
+                + "PC1,,Option:CrashOnAuditFail,,Deaktiviert,,0\r\n";
+            Dictionary<string, int> bv = AuditPol.Parse(backup);
+            Check(bv.Count == 2 && bv["{0CCE922B-69AE-11D9-BED3-505054503030}"] == 1 && bv["{0CCE9215-69AE-11D9-BED3-505054503030}"] == 3, "auditpol-CSV nach Position gelesen, Optionszeilen übersprungen");
+            Check(!AuditPol.Parse("PC1,Benutzer1,Anmelden,{0CCE9215-69AE-11D9-BED3-505054503030},,,3\r\n").Any(), "auditpol-CSV: Zeilen für Benutzer ignoriert");
+            Eq(1, AuditPol.Parse(",System,A,{0CCE9215-69AE-11D9-BED3-505054503030},,,1\r\n,System,A,{0CCE9215-69AE-11D9-BED3-505054503030},,,3\r\n")["{0CCE9215-69AE-11D9-BED3-505054503030}"], "auditpol-CSV: bei doppelten Zeilen gilt die erste");
+            Check(AuditPol.Subs.All(x => x.Legacy.StartsWith("Audit")) && AuditPol.Find("{0CCE922B-69AE-11D9-BED3-505054503030}").Legacy == "AuditProcessTracking", "Unterkategorie → klassische Kategorie");
+            Eq("Größe", GpoWriter.DecodeText(Encoding.Default.GetBytes("Größe")), "ANSI ohne BOM gelesen");
+            string ac = w.ReadAudit(ddc);
+            Eq(3, AuditPol.Parse(ac).Count, "audit.csv der Demo gelesen");
+            AuditSub proc = AuditPol.Find("{0CCE922B-69AE-11D9-BED3-505054503030}");
+            string ac2 = AuditPol.Edit(ac, proc, 2);
+            Check(ac2.Contains(",System,Prozesserstellung,{0CCE922B-69AE-11D9-BED3-505054503030},Failure,,2") && AuditPol.Parse(ac2).Count == 4, "audit.csv: Zeile angehängt");
+            string ac3 = AuditPol.Edit(ac2, AuditPol.Find("{0CCE9215-69AE-11D9-BED3-505054503030}"), 0);
+            Check(AuditPol.Parse(ac3)["{0CCE9215-69AE-11D9-BED3-505054503030}"] == 0 && ac3.Contains("No Auditing,,0"), "audit.csv: Zeile ersetzt (Keine Überwachung)");
+            string ac4 = AuditPol.Edit(ac3, proc, null);
+            Check(!AuditPol.Parse(ac4).ContainsKey(proc.Guid) && ac4.StartsWith(AuditPol.GpoHeader), "audit.csv: Zeile entfernt, Überschrift bleibt");
+            Check(AuditPol.Edit("", proc, 3).StartsWith(AuditPol.GpoHeader + "\r\n,System,Prozesserstellung"), "audit.csv: neue Datei mit Überschrift");
+            w.WriteAudit(cb, AuditPol.Edit(w.ReadAudit(cb), proc, 1));
+            Check(AuditPol.Parse(w.ReadAudit(m.GetGpo(cb.Dn)))[proc.Guid] == 1 && (m.Get(cb.Dn).Attr("gPCMachineExtensionNames") ?? "").Contains(GpoWriter.AuditCse + GpoWriter.AuditTool), "audit.csv im GPO geschrieben, Erweiterung eingetragen");
+
+            // Computer: auditpol über den Testcomputer, GPO-Werte erkannt, ungültige Werte abgelehnt
+            var h = new MockSecHost("CLIENT05");
+            AuditSnapshot snapA = h.ReadAudit();
+            Check(snapA.Values.Count == 60 && snapA.Values["{0CCE9215-69AE-11D9-BED3-505054503030}"] == 3 && snapA.Gpo.ContainsKey("{0CCE9235-69AE-11D9-BED3-505054503030}"), "Testcomputer: Überwachung und GPO-Werte gelesen");
+            h.SetAudit(new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>(proc.Guid, 3) });
+            Eq(3, h.ReadAudit().Values[proc.Guid], "Testcomputer: Unterkategorie gesetzt");
+            Eq(1, AuditPol.Parse(snapA.Text)["{0CCE9216-69AE-11D9-BED3-505054503030}"], "Sicherungstext lesbar");
+            Check(Throws<ArgumentException>(() => h.SetAudit(new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("{x}", 1) })), "Ungültige GUID abgelehnt");
+            Check(Throws<ArgumentException>(() => h.SetAudit(new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>(proc.Guid, 4) })), "Wert 4 abgelehnt");
+        }
+
         static void SecPolTests()
         {
             var host = new MockSecHost("CLIENT01");
@@ -710,6 +813,7 @@ namespace Aducgpc
 
             PhaseOne(dom);
             SecPolTests();
+            GpoSecTests();
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;

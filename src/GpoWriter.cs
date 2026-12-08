@@ -72,15 +72,73 @@ namespace Aducgpc
         public const string AdmCse = "{35378EAC-683F-11D2-A89A-00C04FBBCFA2}",
             AdmToolMachine = "{D02B1F72-3407-48AE-BA88-E8213C6761F1}", AdmToolUser = "{D02B1F73-3407-48AE-BA88-E8213C6761F1}";
 
-        public abstract List<PolEntry> ReadPolicies(GpoInfo g, bool user);
-        // Schreibt Registry.pol, erhöht die Version (GPT.ini und versionNumber) und trägt die Erweiterung ein.
-        protected abstract void WritePolicies(GpoInfo g, bool user, byte[] data);
+        // Sicherheitseinstellungen (GptTmpl.inf) und erweiterte Überwachung (audit.csv), beide unter „Computer“.
+        public const string SecCse = "{827D319E-6EAC-11D2-A4EA-00C04F79F83A}", SecTool = "{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}",
+            AuditCse = "{F3CCC681-B74C-4060-9F26-CD84525DCA2A}", AuditTool = "{0F3F3735-573D-9804-99E4-AB2A69BA5FD4}";
+        public const string SecFile = @"Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf", AuditFile = @"Machine\Microsoft\Windows NT\Audit\audit.csv";
+
+        static string PolRel(bool user) { return (user ? "User" : "Machine") + @"\Registry.pol"; }
+
+        // Datei im SYSVOL-Ordner des GPO (relativer Pfad); null, wenn es sie nicht gibt.
+        public abstract byte[] ReadGpoFile(GpoInfo g, string rel);
+        // Schreibt die Datei, erhöht die Version (GPT.ini und versionNumber) und trägt die Erweiterung ein.
+        protected abstract void WriteGpoFile(GpoInfo g, string rel, byte[] data, bool user, string cse, string tool);
+
+        public List<PolEntry> ReadPolicies(GpoInfo g, bool user) { return RegistryPol.Read(ReadGpoFile(g, PolRel(user))); }
 
         public void SetPolicy(GpoInfo g, bool user, AdmxPolicy p, PolicyState state, Dictionary<string, string> values)
         {
             List<PolEntry> pol = ReadPolicies(g, user);
             PolicyLogic.Apply(p, pol, state, values);
-            WritePolicies(g, user, RegistryPol.Write(pol));
+            WriteGpoFile(g, PolRel(user), RegistryPol.Write(pol), user, AdmCse, user ? AdmToolUser : AdmToolMachine);
+        }
+
+        // GptTmpl.inf als Text (UTF-16); "" wenn das GPO keine Sicherheitseinstellungen hat.
+        public string ReadSecurity(GpoInfo g)
+        {
+            byte[] b = ReadGpoFile(g, SecFile);
+            return b == null ? "" : DecodeText(b);
+        }
+
+        public void WriteSecurity(GpoInfo g, string inf)
+        {
+            WriteGpoFile(g, SecFile, Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(inf)).ToArray(), false, SecCse, SecTool);
+        }
+
+        public string ReadAudit(GpoInfo g)
+        {
+            byte[] b = ReadGpoFile(g, AuditFile);
+            return b == null ? "" : DecodeText(b);
+        }
+
+        // Schreibt in der Kodierung der vorhandenen Datei (mit oder ohne BOM, ANSI); neue Dateien UTF-8 ohne BOM.
+        public void WriteAudit(GpoInfo g, string csv)
+        {
+            byte[] old = ReadGpoFile(g, AuditFile);
+            byte[] preamble;
+            Encoding enc = EncodingOf(old, out preamble);
+            WriteGpoFile(g, AuditFile, preamble.Concat(enc.GetBytes(csv)).ToArray(), false, AuditCse, AuditTool);
+        }
+
+        static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        static Encoding EncodingOf(byte[] b, out byte[] preamble)
+        {
+            preamble = new byte[0];
+            if (b == null) return new UTF8Encoding(false);
+            if (b.Length >= 2 && b[0] == 0xFF && b[1] == 0xFE) { preamble = Encoding.Unicode.GetPreamble(); return Encoding.Unicode; }
+            if (b.Length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) { preamble = Encoding.UTF8.GetPreamble(); return new UTF8Encoding(false); }
+            if (b.Length >= 2 && b[1] == 0) return Encoding.Unicode;
+            try { StrictUtf8.GetString(b); return new UTF8Encoding(false); }
+            catch (DecoderFallbackException) { return Encoding.Default; }
+        }
+
+        // Text mit BOM (UTF-16 oder UTF-8), sonst UTF-16, wenn die Datei danach aussieht, sonst UTF-8 oder ANSI.
+        public static string DecodeText(byte[] b)
+        {
+            byte[] preamble;
+            Encoding enc = EncodingOf(b, out preamble);
+            return enc.GetString(b, preamble.Length, b.Length - preamble.Length);
         }
 
         // Version: oben Benutzer, unten Computer (je 16 Bit). Ausgangspunkt ist je Teil der höhere Stand aus AD und GPT.ini.
@@ -264,23 +322,21 @@ namespace Aducgpc
             return p;
         }
 
-        static string PolFile(string folder, bool user) { return Path.Combine(folder, user ? "User" : "Machine", "Registry.pol"); }
-
-        public override List<PolEntry> ReadPolicies(GpoInfo g, bool user)
+        public override byte[] ReadGpoFile(GpoInfo g, string rel)
         {
             try
             {
-                string f = PolFile(Folder(g), user);
-                return RegistryPol.Read(File.Exists(f) ? File.ReadAllBytes(f) : null);
+                string f = Path.Combine(Folder(g), rel);
+                return File.Exists(f) ? File.ReadAllBytes(f) : null;
             }
             catch (UnauthorizedAccessException ex) { throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu lesen.", ex); }
         }
 
-        protected override void WritePolicies(GpoInfo g, bool user, byte[] data)
+        protected override void WriteGpoFile(GpoInfo g, string rel, byte[] data, bool user, string cse, string tool)
         {
             try
             {
-                string folder = Folder(g), file = PolFile(folder, user), gpt = Path.Combine(folder, "GPT.ini");
+                string folder = Folder(g), file = Path.Combine(folder, rel), gpt = Path.Combine(folder, "GPT.ini");
                 using (System.DirectoryServices.DirectoryEntry e = entry(g.Dn))
                 {
                     object adv = e.Properties["versionNumber"].Value;
@@ -295,7 +351,7 @@ namespace Aducgpc
                         File.WriteAllText(gpt, SetGptVersion(ini, nv), Encoding.Default);
                         string attr = user ? "gPCUserExtensionNames" : "gPCMachineExtensionNames";
                         e.Properties["versionNumber"].Value = nv;
-                        e.Properties[attr].Value = AddExtension(e.Properties[attr].Value as string, AdmCse, user ? AdmToolUser : AdmToolMachine);
+                        e.Properties[attr].Value = AddExtension(e.Properties[attr].Value as string, cse, tool);
                         e.CommitChanges();
                     }
                     catch

@@ -17,7 +17,7 @@ namespace Aducgpc
     // INF-Datei von secedit: Abschnitte mit „Schlüssel = Wert“ in Originalreihenfolge.
     public class SecInf
     {
-        public const string SysAccess = "System Access", EventAudit = "Event Audit", Rights = "Privilege Rights", RegValues = "Registry Values";
+        public const string SysAccess = "System Access", EventAudit = "Event Audit", Rights = "Privilege Rights", RegValues = "Registry Values", Kerberos = "Kerberos Policy";
         public readonly Dictionary<string, List<KeyValuePair<string, string>>> Sections = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
 
         public static SecInf Parse(string text)
@@ -62,6 +62,48 @@ namespace Aducgpc
             List<KeyValuePair<string, string>> s;
             return Sections.TryGetValue(section, out s) ? s : Enumerable.Empty<KeyValuePair<string, string>>();
         }
+
+        // Eine Zeile gezielt ändern (value null = Schlüssel entfernen); alles andere bleibt, wie es ist
+        // (Kommentare, Reihenfolge, Abschnitte wie [File Security] oder [Group Membership] in GptTmpl.inf).
+        public static string EditText(string text, string section, string key, string value)
+        {
+            var lines = new List<string>(string.IsNullOrEmpty(text) ? new string[0] : text.Replace("\r\n", "\n").Split('\n'));
+            if (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            if (!lines.Any(l => Header(l) != null))
+            {
+                lines.InsertRange(0, new[] { "[Unicode]", "Unicode=yes" });
+                lines.AddRange(new[] { "[Version]", "signature=\"$CHICAGO$\"", "Revision=1" });
+            }
+            string line = key + (section == RegValues ? "=" : " = ") + value;
+            int start = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
+            if (start < 0)
+            {
+                if (value == null) return Join(lines);
+                int ver = lines.FindIndex(l => string.Equals(Header(l), "Version", StringComparison.OrdinalIgnoreCase));
+                lines.InsertRange(ver < 0 ? lines.Count : ver, new[] { "[" + section + "]", line });
+                return Join(lines);
+            }
+            int last = start, found = -1;
+            for (int i = start + 1; i < lines.Count && Header(lines[i]) == null; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.Length == 0) continue;
+                last = i;
+                int eq = t.IndexOf('=');
+                if (eq > 0 && !t.StartsWith(";", StringComparison.Ordinal) && string.Equals(t.Substring(0, eq).Trim(), key, StringComparison.OrdinalIgnoreCase)) { found = i; break; }
+            }
+            if (found >= 0) { if (value == null) lines.RemoveAt(found); else lines[found] = line; }
+            else if (value != null) lines.Insert(last + 1, line);
+            return Join(lines);
+        }
+
+        static string Header(string l)
+        {
+            string t = l.Trim().TrimStart('﻿');
+            return t.Length > 1 && t.StartsWith("[", StringComparison.Ordinal) && t.EndsWith("]", StringComparison.Ordinal) ? t.Substring(1, t.Length - 2).Trim() : null;
+        }
+
+        static string Join(List<string> lines) { return string.Join("\r\n", lines.Select(l => l.TrimEnd('\r'))) + "\r\n"; }
 
         public override string ToString()
         {
@@ -125,6 +167,16 @@ namespace Aducgpc
             new[] { "Kontosperrungsrichtlinie", "LockoutDuration", "Kontosperrdauer", "N", "-1", "99999", "Minuten (-1: bis ein Administrator entsperrt)" },
             new[] { "Kontosperrungsrichtlinie", "LockoutBadCount", "Kontensperrungsschwelle", "N", "0", "999", "ungültige Anmeldeversuche (0: keine Sperre)" },
             new[] { "Kontosperrungsrichtlinie", "ResetLockoutCount", "Zurücksetzungsdauer des Kontosperrungszählers", "N", "1", "99999", "Minuten" },
+        };
+
+        // Nur in GPOs (wirkt nur aus einem GPO der Domäne).
+        static readonly string[][] KerberosDefs =
+        {
+            new[] { "Kerberos-Richtlinie", "MaxTicketAge", "Maximale Gültigkeitsdauer des Benutzertickets", "N", "0", "99999", "Stunden" },
+            new[] { "Kerberos-Richtlinie", "MaxRenewAge", "Maximale Zeitspanne für die Erneuerung von Benutzertickets", "N", "0", "99999", "Tage" },
+            new[] { "Kerberos-Richtlinie", "MaxServiceAge", "Maximale Gültigkeitsdauer des Diensttickets", "N", "0", "99999", "Minuten (0: läuft nie ab, sonst mindestens 10)" },
+            new[] { "Kerberos-Richtlinie", "MaxClockSkew", "Maximale Toleranz für die Synchronisierung des Computertakts", "N", "0", "99999", "Minuten" },
+            new[] { "Kerberos-Richtlinie", "TicketValidateClient", "Benutzeranmeldeeinschränkungen erzwingen", "B" },
         };
 
         static readonly string[][] SysOptionDefs =
@@ -208,12 +260,13 @@ namespace Aducgpc
 
         // ---------- Einstellungen aus den INF-Texten bilden ----------
 
-        public static List<SecSetting> Build(SecSnapshot snap, Func<string, string> resolveString)
+        // gpo: Einstellungen eines GPO (GptTmpl.inf als LocalText), dann auch die Kerberos-Richtlinie.
+        public static List<SecSetting> Build(SecSnapshot snap, Func<string, string> resolveString, bool gpo = false)
         {
             SecInf local = SecInf.Parse(snap.LocalText), merged = SecInf.Parse(snap.MergedText ?? snap.LocalText);
             var list = new List<SecSetting>();
-            foreach (string[] d in AccountDefs)
-                list.Add(new SecSetting { Area = SecArea.Account, Section = SecInf.SysAccess, Group = d[0], Key = d[1], Name = d[2], Kind = d[3] == "B" ? SecKind.Bool : SecKind.Number,
+            foreach (string[] d in gpo ? AccountDefs.Concat(KerberosDefs) : AccountDefs)
+                list.Add(new SecSetting { Area = SecArea.Account, Section = d[0] == "Kerberos-Richtlinie" ? SecInf.Kerberos : SecInf.SysAccess, Group = d[0], Key = d[1], Name = d[2], Kind = d[3] == "B" ? SecKind.Bool : SecKind.Number,
                     Min = d.Length > 4 ? long.Parse(d[4], CultureInfo.InvariantCulture) : 0, Max = d.Length > 5 ? long.Parse(d[5], CultureInfo.InvariantCulture) : 1, Unit = d.Length > 6 ? d[6] : null });
             foreach (string[] d in AuditDefs)
                 list.Add(new SecSetting { Area = SecArea.Audit, Section = SecInf.EventAudit, Key = d[0], Name = d[1], Kind = SecKind.Audit });
@@ -356,7 +409,9 @@ namespace Aducgpc
             if (raw == null) return "Nicht definiert";
             switch (s.Kind)
             {
-                case SecKind.Accounts: return string.Join(", ", Accounts(raw).Select(a => AccountName(a, names)).OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase));
+                case SecKind.Accounts:
+                    if (Accounts(raw).Count == 0) return "(keine Konten)";
+                    return string.Join(", ", Accounts(raw).Select(a => AccountName(a, names)).OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase));
                 case SecKind.Audit:
                     long? au = Number(s, raw);
                     return au == null ? raw : au == 0 ? "Keine Überwachung" : au == 1 ? "Erfolg" : au == 2 ? "Fehler" : "Erfolg, Fehler";
@@ -414,6 +469,7 @@ namespace Aducgpc
             if ((s.Kind == SecKind.Text || s.Kind == SecKind.Multi) && (plain ?? "").Any(char.IsControl)) return "Zeilenumbrüche und Steuerzeichen sind hier nicht möglich.";
             if (s.Kind == SecKind.Multi && (plain ?? "").IndexOf(';') >= 0) return "Semikolons sind hier nicht möglich.";
             if (s.Kind == SecKind.Text && s.Section == SecInf.SysAccess && string.IsNullOrWhiteSpace(plain)) return "Der Name darf nicht leer sein.";
+            if (s.Section == SecInf.Kerberos && s.Key == "MaxServiceAge" && plain != "0" && Number(s, plain) < 10) return "Erlaubt ist 0 (läuft nie ab) oder mindestens 10 Minuten.";
             return null;
         }
 
@@ -426,10 +482,25 @@ namespace Aducgpc
             if (KeepAdmins.Contains(s.Key, StringComparer.OrdinalIgnoreCase) && oldSet.Contains(Admins) && !newSet.Contains(Admins))
                 return "Die Administratoren dürfen nicht aus „" + s.Name + "“ entfernt werden, sonst kann sich niemand mehr verwalten (Schutz gegen Aussperren).";
             if (DenyRights.Contains(s.Key, StringComparer.OrdinalIgnoreCase))
-                foreach (string sid in NoDeny)
-                    if (newSet.Contains(sid) && !oldSet.Contains(sid))
-                        return "„" + WellKnown(sid) + "“ darf nicht in „" + s.Name + "“ eingetragen werden (Schutz gegen Aussperren).";
+                foreach (string sid in newSet.Where(x => IsNoDeny(x) && !oldSet.Contains(x)))
+                    return "„" + WellKnown(sid) + "“ darf nicht in „" + s.Name + "“ eingetragen werden (Schutz gegen Aussperren).";
             return null;
+        }
+
+        // Im GPO: Ein nicht definiertes Anmelderecht gilt als „Administratoren enthalten“, damit eine neue Definition sie nicht ausschließt.
+        // Entfernen der Definition (newRaw null) prüft ADUCGPC nicht: Dann gilt ein GPO mit niedrigerer Priorität oder der zuletzt
+        // angewandte Wert auf dem Computer (Benutzerrechte werden beim Entfernen nicht zurückgesetzt).
+        public static string GpoBlockReason(SecSetting s, string newRaw)
+        {
+            if (newRaw == null) return null;
+            return BlockReason(s, s.Local ?? (KeepAdmins.Contains(s.Key, StringComparer.OrdinalIgnoreCase) ? "*" + Admins : ""), newRaw);
+        }
+
+        // Domänengruppen, die alle Benutzer, Administratoren oder Computer umfassen (RID 498, 512, 513, 515, 516, 519), und Unternehmens-DCs.
+        static bool IsNoDeny(string sid)
+        {
+            return NoDeny.Contains(sid, StringComparer.OrdinalIgnoreCase) || sid == "S-1-5-9"
+                || System.Text.RegularExpressions.Regex.IsMatch(sid, @"^S-1-5-21-[0-9-]+-(498|512|513|515|516|519)$");
         }
 
         // Konten ohne „*SID“ (Namen) auf bekannte SIDs abbilden, damit die Sperren auch für Namen gelten.
@@ -439,6 +510,10 @@ namespace Aducgpc
             { "Authentifizierte Benutzer", AuthUsers }, { "Authenticated Users", AuthUsers }, { "Benutzer", Users }, { "Users", Users },
             { "NETZWERK", "S-1-5-2" }, { "NETWORK", "S-1-5-2" }, { "INTERAKTIV", "S-1-5-4" }, { "INTERACTIVE", "S-1-5-4" },
             { "REMOTEINTERAKTIV", "S-1-5-14" }, { "REMOTE INTERACTIVE LOGON", "S-1-5-14" },
+            // Domänengruppen per Name (SID unbekannt): stellvertretende SIDs mit der passenden RID
+            { "Domänen-Benutzer", "S-1-5-21-0-513" }, { "Domain Users", "S-1-5-21-0-513" }, { "Domänen-Admins", "S-1-5-21-0-512" }, { "Domain Admins", "S-1-5-21-0-512" },
+            { "Domänencomputer", "S-1-5-21-0-515" }, { "Domain Computers", "S-1-5-21-0-515" }, { "Domänencontroller", "S-1-5-21-0-516" }, { "Domain Controllers", "S-1-5-21-0-516" },
+            { "Organisations-Admins", "S-1-5-21-0-519" }, { "Enterprise Admins", "S-1-5-21-0-519" },
         };
 
         static string Sid(string entry)
@@ -459,7 +534,12 @@ namespace Aducgpc
                 case "S-1-5-2": return "NETZWERK";
                 case "S-1-5-4": return "INTERAKTIV";
                 case "S-1-5-14": return "REMOTEINTERAKTIV";
-                default: return sid;
+                case "S-1-5-9": return "Domänencontroller der Organisation";
+                default:
+                    string rid = sid.Substring(sid.LastIndexOf('-') + 1);
+                    if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal)) return sid;
+                    return rid == "512" ? "Domänen-Admins" : rid == "513" ? "Domänen-Benutzer" : rid == "515" ? "Domänencomputer" : rid == "516" ? "Domänencontroller"
+                        : rid == "519" ? "Organisations-Admins" : rid == "498" ? "Schreibgeschützte Domänencontroller der Organisation" : sid;
             }
         }
 
@@ -502,9 +582,22 @@ namespace Aducgpc
                 return c != null ? Number(c.Setting, c.NewRaw) : s == null ? null : Number(s, s.Local);
             };
             long? bad = val("LockoutBadCount"), dur = val("LockoutDuration"), reset = val("ResetLockoutCount");
-            bool touches = changes.Any(c => c.Setting.Key == "LockoutDuration" || c.Setting.Key == "ResetLockoutCount");
+            bool touches = changes.Any(c => (c.Setting.Key == "LockoutDuration" || c.Setting.Key == "ResetLockoutCount") && c.NewRaw != null);
             if (touches && (bad == null || bad == 0)) return "Sperrdauer und Zählerrücksetzung gelten nur mit einer Kontensperrungsschwelle über 0. Bitte zuerst die Schwelle setzen.";
             if (dur != null && dur > 0 && reset != null && reset > dur) return "Die Zurücksetzungsdauer des Zählers darf nicht länger als die Kontosperrdauer sein.";
+            // Kerberos (nur in GPOs): Dienstticket ≤ Benutzerticket ≤ Erneuerung, wie im Gruppenrichtlinien-Editor
+            Func<string, long?> kv = k =>
+            {
+                SecChange c = changes.FirstOrDefault(x => x.Setting.Section == SecInf.Kerberos && x.Setting.Key == k);
+                SecSetting s = all.FirstOrDefault(x => x.Section == SecInf.Kerberos && x.Key == k);
+                return c != null ? Number(c.Setting, c.NewRaw) : s == null ? null : Number(s, s.Local);
+            };
+            if (changes.Any(c => c.Setting.Section == SecInf.Kerberos && c.NewRaw != null))
+            {
+                long? ticket = kv("MaxTicketAge"), renew = kv("MaxRenewAge"), service = kv("MaxServiceAge");
+                if (ticket > 0 && service > 0 && service > ticket * 60) return "Die Gültigkeit des Diensttickets darf nicht länger sein als die des Benutzertickets.";
+                if (ticket > 0 && renew > 0 && ticket > renew * 24) return "Die Gültigkeit des Benutzertickets darf nicht länger sein als die Zeitspanne für die Erneuerung.";
+            }
             return null;
         }
 
@@ -650,18 +743,23 @@ namespace Aducgpc
     }
 
     // Sicherungen je Computer: %LOCALAPPDATA%\ADUCGPC\Sicherheitsrichtlinie\<Computer>\JJJJMMTT-HHMMSS.inf
-    public class SecBackup { public string File, Computer, Reason; public DateTime Time; }
+    public class SecBackup
+    {
+        public string File, Computer, Reason; public DateTime Time;
+        public bool Audit { get { return File.EndsWith(".csv", StringComparison.OrdinalIgnoreCase); } }
+    }
 
     public static class SecBackupStore
     {
         public static string Folder { get { return Path.Combine(GpoWriter.DataFolder, "Sicherheitsrichtlinie"); } }
 
-        public static SecBackup Save(string computer, string infText, string reason)
+        // ext: ".inf" (Sicherheitsrichtlinie) oder ".csv" (erweiterte Überwachung, auditpol /backup)
+        public static SecBackup Save(string computer, string infText, string reason, string ext = ".inf")
         {
             string dir = Path.Combine(Folder, Safe(computer));
             Directory.CreateDirectory(dir);
             DateTime now = DateTime.Now;
-            string file = Path.Combine(dir, now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".inf");
+            string file = Path.Combine(dir, now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ext);
             File.WriteAllText(file, "; ADUCGPC-Sicherung: " + reason.Replace("\r", " ").Replace("\n", " ") + "\r\n" + infText, Encoding.Unicode);
             return new SecBackup { File = file, Computer = computer, Reason = reason, Time = now };
         }
@@ -670,7 +768,7 @@ namespace Aducgpc
         {
             string dir = Path.Combine(Folder, Safe(computer));
             if (!Directory.Exists(dir)) return new List<SecBackup>();
-            return Directory.GetFiles(dir, "*.inf").Select(f =>
+            return Directory.GetFiles(dir, "*.inf").Concat(Directory.GetFiles(dir, "*.csv")).Select(f =>
             {
                 DateTime t;
                 DateTime.TryParseExact(Path.GetFileNameWithoutExtension(f), "yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out t);

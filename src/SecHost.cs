@@ -24,6 +24,44 @@ namespace Aducgpc
         public abstract string ResolveAccount(string name);
         // Computerrichtlinie der Domäne sofort neu anwenden (gpupdate /target:computer /force); liefert die Ausgabe.
         public abstract string GpUpdate();
+        // Erweiterte Überwachung: auditpol /backup und die per GPO gesetzten Werte (%windir%\security\audit\audit.csv).
+        public abstract AuditSnapshot ReadAudit();
+        // Setzt Unterkategorien (GUID → 0–3) mit auditpol /set. Fehler als Ausnahme; vorherige können dann gesetzt sein.
+        public abstract void SetAudit(IList<KeyValuePair<string, int>> values);
+
+        protected static string AuditArg(IList<KeyValuePair<string, int>> values)
+        {
+            if (values.Any(v => !AuditPol.IsGuid(v.Key) || v.Value < 0 || v.Value > 3)) throw new ArgumentException("values");
+            return string.Join(";", values.Select(v => v.Key + "=" + v.Value));
+        }
+
+        // Konto auf diesem PC auflösen („SID|Name“), für GPO-Einstellungen.
+        public static string ResolveLocal(string name)
+        {
+            try
+            {
+                SecurityIdentifier sid = System.Text.RegularExpressions.Regex.IsMatch(name, @"^S-1-[0-9-]+$") ? new SecurityIdentifier(name)
+                    : (SecurityIdentifier)new NTAccount(name).Translate(typeof(SecurityIdentifier));
+                string n;
+                try { n = sid.Translate(typeof(NTAccount)).Value; } catch (IdentityNotMappedException) { n = sid.Value; }
+                return sid.Value + "|" + n;
+            }
+            catch (IdentityNotMappedException ex) { throw new InvalidOperationException("Das Konto „" + name + "“ wurde nicht gefunden.", ex); }
+            catch (ArgumentException ex) { throw new InvalidOperationException("„" + name + "“ ist kein gültiger Konto- oder SID-Name.", ex); }
+        }
+
+        // Namen zu den „*SID“-Einträgen eines INF-Texts, auf diesem PC aufgelöst.
+        public static Dictionary<string, string> LocalSidNames(string text)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text ?? "", @"\*(S-1-[0-9-]+)"))
+            {
+                string sid = m.Groups[1].Value;
+                if (d.ContainsKey(sid)) continue;
+                try { d[sid] = new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value; } catch (Exception) { }
+            }
+            return d;
+        }
 
         public static bool IsElevated
         {
@@ -103,6 +141,25 @@ try {
   $n = U '%NAME%'
   if ($n -match '^S-1-[0-9-]+$') { $sid = New-Object Security.Principal.SecurityIdentifier($n) } else { $sid = (New-Object Security.Principal.NTAccount($n)).Translate([Security.Principal.SecurityIdentifier]) }
   '##SID ' + (B ($sid.Value + '|' + $sid.Translate([Security.Principal.NTAccount]).Value))
+";
+
+        const string AuditReadBody = @"
+  $o = & auditpol.exe /backup ""/file:$t\a.csv""
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path ""$t\a.csv"")) { throw ('auditpol /backup fehlgeschlagen (Code ' + $LASTEXITCODE + ').') }
+  '##AUDIT ' + (B ([IO.File]::ReadAllText(""$t\a.csv"")))
+  $g = Join-Path $env:windir 'security\audit\audit.csv'
+  if (Test-Path $g) { '##AUDGPO ' + (B ([IO.File]::ReadAllText($g))) }
+";
+
+        const string AuditSetBody = @"
+  $ErrorActionPreference = 'Continue'
+  foreach ($p in (U '%SET%').Split(';')) {
+    $x = $p.Split('='); $v = [int]$x[1]
+    $s = if ($v -band 1) { 'enable' } else { 'disable' }; $f = if ($v -band 2) { 'enable' } else { 'disable' }
+    $o = & auditpol.exe /set ""/subcategory:$($x[0])"" ""/success:$s"" ""/failure:$f"" 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw ('auditpol /set ' + $x[0] + ' fehlgeschlagen (Code ' + $LASTEXITCODE + '): ' + $o.Trim()) }
+  }
+  '##EXIT 0'
 ";
 
         static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
@@ -212,6 +269,21 @@ try {
             return log;
         }
 
+        public override AuditSnapshot ReadAudit()
+        {
+            var r = Run(AuditReadBody);
+            var a = new AuditSnapshot { Text = r.Where(kv => kv.Key == "AUDIT").Select(kv => kv.Value).FirstOrDefault() };
+            if (a.Text == null) throw new InvalidOperationException("Die Überwachungsrichtlinie von " + Computer + " ließ sich nicht lesen.");
+            a.Values = AuditPol.Parse(a.Text);
+            a.Gpo = AuditPol.Parse(r.Where(kv => kv.Key == "AUDGPO").Select(kv => kv.Value).FirstOrDefault());
+            return a;
+        }
+
+        public override void SetAudit(IList<KeyValuePair<string, int>> values)
+        {
+            if (values.Count > 0) Run(AuditSetBody.Replace("%SET%", B64(AuditArg(values))));
+        }
+
         public override string ResolveAccount(string name)
         {
             KeyValuePair<string, string> s = Run(ResolveBody.Replace("%NAME%", B64(name))).FirstOrDefault(kv => kv.Key == "SID");
@@ -226,6 +298,7 @@ try {
         public string LocalText;
         public readonly Dictionary<string, string> GpoValues = new Dictionary<string, string>();   // "Abschnitt|Schlüssel" → Wert der GPO
         public int Configures;
+        public readonly Dictionary<string, int> Audit = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase), AuditGpo = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public const string Regvl = "[Register Registry Values]\r\n"
             + "MACHINE\\System\\CurrentControlSet\\Control\\Lsa\\LmCompatibilityLevel,4,%Lmc%,3,0|%L0%,3|%L3%,5|%L5%\r\n"
@@ -258,9 +331,13 @@ try {
                 + "SeDenyNetworkLogonRight = Gast\r\nSeDenyInteractiveLogonRight = Gast\r\n[Version]\r\nsignature=\"$CHICAGO$\"\r\nRevision=1\r\n";
             GpoValues["System Access|MinimumPasswordLength"] = "8";
             GpoValues["Privilege Rights|SeRemoteShutdownPrivilege"] = "*S-1-5-32-544";
+            foreach (AuditSub a in AuditPol.Subs) Audit[a.Guid] = 0;
+            Audit["{0CCE9215-69AE-11D9-BED3-505054503030}"] = 3;   // Anmelden
+            Audit["{0CCE9216-69AE-11D9-BED3-505054503030}"] = 1;   // Abmelden
+            AuditGpo["{0CCE9235-69AE-11D9-BED3-505054503030}"] = Audit["{0CCE9235-69AE-11D9-BED3-505054503030}"] = 3;   // Benutzerkontenverwaltung
         }
 
-        static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+        public static readonly Dictionary<string, string> Names = new Dictionary<string, string>
         {
             { SecPol.Admins, "VORDEFINIERT\\Administratoren" }, { "S-1-5-32-545", "VORDEFINIERT\\Benutzer" }, { SecPol.Everyone, "Jeder" },
             { "S-1-5-32-551", "VORDEFINIERT\\Sicherungs-Operatoren" }, { "S-1-5-32-555", "VORDEFINIERT\\Remotedesktopbenutzer" }, { SecPol.AuthUsers, "NT-AUTORITÄT\\Authentifizierte Benutzer" },
@@ -305,6 +382,26 @@ try {
                 }
             LocalText = cur.ToString();
             return null;
+        }
+
+        public override AuditSnapshot ReadAudit()
+        {
+            var a = new AuditSnapshot();
+            var sb = new StringBuilder(AuditPol.GpoHeader + "\r\n");
+            foreach (KeyValuePair<string, int> kv in Audit)
+            {
+                a.Values[kv.Key] = kv.Value;
+                sb.Append(Computer).Append(",System,").Append(AuditPol.Find(kv.Key).Name).Append(",").Append(kv.Key).Append(",,,").Append(kv.Value).Append("\r\n");
+            }
+            foreach (KeyValuePair<string, int> kv in AuditGpo) a.Gpo[kv.Key] = kv.Value;
+            a.Text = sb.ToString();
+            return a;
+        }
+
+        public override void SetAudit(IList<KeyValuePair<string, int>> values)
+        {
+            AuditArg(values);
+            foreach (KeyValuePair<string, int> kv in values) Audit[kv.Key.ToUpperInvariant()] = kv.Value;
         }
 
         public override string ResolveAccount(string name)

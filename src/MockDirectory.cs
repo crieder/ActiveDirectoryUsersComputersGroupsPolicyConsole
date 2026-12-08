@@ -21,6 +21,7 @@ namespace Aducgpc
             public string Sysvol;
             public bool NamingContext;
             public byte[][] Pol = new byte[2][];   // Registry.pol Computer, Benutzer
+            public Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);   // weitere SYSVOL-Dateien
         }
 
         readonly Dictionary<string, Entry> byDn = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
@@ -70,6 +71,14 @@ namespace Aducgpc
                         case "_sysvol": e.Sysvol = Str(kv.Value); break;
                         case "_polMachine": e.Pol[0] = SeedPol(kv.Value); break;
                         case "_polUser": e.Pol[1] = SeedPol(kv.Value); break;
+                        case "_files":   // weitere SYSVOL-Dateien als Zeilen; .inf in UTF-16 wie GptTmpl.inf, sonst UTF-8 mit BOM
+                            foreach (KeyValuePair<string, object> f in (Dictionary<string, object>)kv.Value)
+                            {
+                                string text = string.Join("\r\n", ((IEnumerable)f.Value).Cast<object>().Select(x => (string)x)) + "\r\n";
+                                Encoding enc = f.Key.EndsWith(".inf", StringComparison.OrdinalIgnoreCase) ? Encoding.Unicode : Encoding.UTF8;
+                                e.Files[f.Key] = enc.GetPreamble().Concat(enc.GetBytes(text)).ToArray();
+                            }
+                            break;
                         case "_nc": e.NamingContext = true; break;
                         default: e.O.Attrs[kv.Key] = Values(kv.Value); break;
                     }
@@ -260,7 +269,8 @@ namespace Aducgpc
 
         static Entry Clone(Entry e)
         {
-            var c = new Entry { O = new AdObject { Dn = e.O.Dn }, Report = e.Report, Sysvol = e.Sysvol, NamingContext = e.NamingContext, Pol = (byte[][])e.Pol.Clone() };
+            var c = new Entry { O = new AdObject { Dn = e.O.Dn }, Report = e.Report, Sysvol = e.Sysvol, NamingContext = e.NamingContext, Pol = (byte[][])e.Pol.Clone(),
+                Files = new Dictionary<string, byte[]>(e.Files, StringComparer.OrdinalIgnoreCase) };
             foreach (KeyValuePair<string, List<string>> kv in e.O.Attrs) c.O.Attrs[kv.Key] = new List<string>(kv.Value);
             c.O.Complete();
             if (e.Acl != null) c.Acl = new AclInfo { Owner = e.Acl.Owner, Aces = e.Acl.Aces.Select(a => new AceInfo { Trustee = a.Trustee, Type = a.Type, Rights = a.Rights, Inherited = a.Inherited, AppliesTo = a.AppliesTo }).ToList() };
@@ -582,7 +592,7 @@ namespace Aducgpc
                 Entry e = m.Need(n.Dn);
                 foreach (string a in new[] { "flags", "versionNumber", "gPCWQLFilter", "description" })
                     if (src.O.Attr(a) != null) e.O.Attrs[a] = new List<string>(src.O.AttrList(a));
-                e.Report = src.Report; e.Sysvol = src.Sysvol; e.Pol = (byte[][])src.Pol.Clone();
+                e.Report = src.Report; e.Sysvol = src.Sysvol; e.Pol = (byte[][])src.Pol.Clone(); e.Files = new Dictionary<string, byte[]>(src.Files, StringComparer.OrdinalIgnoreCase);
                 if (src.Acl != null) e.Acl = Clone(src).Acl;
                 m.Put(e);
                 return m.GetGpo(n.Dn);
@@ -619,9 +629,20 @@ namespace Aducgpc
                 m.ClearCache();
             }
 
-            public override List<PolEntry> ReadPolicies(GpoInfo g, bool user) { return RegistryPol.Read(m.Need(g.Dn).Pol[user ? 1 : 0]); }
+            static int PolIndex(string rel)
+            {
+                return string.Equals(rel, @"Machine\Registry.pol", StringComparison.OrdinalIgnoreCase) ? 0 : string.Equals(rel, @"User\Registry.pol", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
+            }
 
-            protected override void WritePolicies(GpoInfo g, bool user, byte[] data)
+            public override byte[] ReadGpoFile(GpoInfo g, string rel)
+            {
+                Entry e = m.Need(g.Dn);
+                int i = PolIndex(rel);
+                byte[] b;
+                return i >= 0 ? e.Pol[i] : e.Files.TryGetValue(rel, out b) ? b : null;
+            }
+
+            protected override void WriteGpoFile(GpoInfo g, string rel, byte[] data, bool user, string cse, string tool)
             {
                 Entry e = m.Need(g.Dn);
                 int ad, gpt;
@@ -629,10 +650,11 @@ namespace Aducgpc
                 int.TryParse(e.Sysvol, NumberStyles.Integer, CultureInfo.InvariantCulture, out gpt);
                 int nv = NextVersion(ad, gpt, user);
                 string attr = user ? "gPCUserExtensionNames" : "gPCMachineExtensionNames";
-                e.Pol[user ? 1 : 0] = data;
+                int pi = PolIndex(rel);
+                if (pi >= 0) e.Pol[pi] = data; else e.Files[rel] = data;
                 e.Sysvol = nv.ToString(CultureInfo.InvariantCulture);
                 e.O.Attrs["versionNumber"] = new List<string> { e.Sysvol };
-                e.O.Attrs[attr] = new List<string> { AddExtension(e.O.Attr(attr), AdmCse, user ? AdmToolUser : AdmToolMachine) };
+                e.O.Attrs[attr] = new List<string> { AddExtension(e.O.Attr(attr), cse, tool) };
                 m.Put(e);
             }
 

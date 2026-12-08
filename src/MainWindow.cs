@@ -435,6 +435,7 @@ namespace Aducgpc
                     yield return Tab("Details", () => DetailsTab(n));
                     yield return Tab("Einstellungen", () => SettingsTab(n));
                     yield return Tab("Administrative Vorlagen", () => TemplatesTab(n));
+                    yield return Tab("Sicherheit", () => GpoSecurityTab(n));
                     break;
                 case NodeKind.WmiFilter:
                     yield return Tab("Allgemein", () => WmiTab(n));

@@ -124,7 +124,7 @@ namespace Aducgpc
                 return s;
             });
             yield return Tab("Kontorichtlinien", () => SecAreaTab(n, load, SecArea.Account));
-            yield return Tab("Überwachung", () => SecAreaTab(n, load, SecArea.Audit));
+            yield return Tab("Überwachung", () => SecAuditSwitch(n, load));
             yield return Tab("Benutzerrechte", () => SecAreaTab(n, load, SecArea.Rights));
             yield return Tab("Sicherheitsoptionen", () => SecAreaTab(n, load, SecArea.Options));
             yield return Tab("Sicherungen", () => SecBackupsTab(n));
@@ -207,17 +207,25 @@ namespace Aducgpc
         void EditSecSetting(Node n, SecSnapshot snap, SecSetting s)
         {
             string ro = ReadOnlyReason(snap);
-            if (ro == null && s.Locked) ro = "„" + s.Name + "“ wird vom GPO „" + s.Gpo + "“ vorgegeben. Eine lokale Änderung würde beim nächsten Abgleich der Gruppenrichtlinien wieder überschrieben. Ändern Sie den Wert im GPO.";
+            if (ro == null && s.Locked) ro = LockedText(s.Name, s.Gpo);
             if (ro != null) { Msg.Show(this, ro, "ADUCGPC – " + s.Name, MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            string newRaw = AskSecValue(n.Sec, snap, s);
+            string newRaw = AskSecValue(n.Sec.ResolveAccount, snap.SidNames, s);
             if (newRaw == null || SecPol.SameRaw(s, s.Local, newRaw)) return;
             ApplySecChanges(n, snap, new List<SecChange> { new SecChange(s, newRaw) });
         }
 
+        static string LockedText(string name, string gpo)
+        {
+            return "„" + name + "“ wird vom " + (gpo.StartsWith("GPO", StringComparison.Ordinal) ? gpo : "GPO „" + gpo + "“") + " vorgegeben. "
+                + "Eine lokale Änderung würde beim nächsten Abgleich der Gruppenrichtlinien wieder überschrieben. Ändern Sie den Wert im GPO.";
+        }
+
         // Editor je nach Art; liefert den neuen Rohwert oder null (abgebrochen).
-        string AskSecValue(SecHost host, SecSnapshot snap, SecSetting s)
+        // define (nur GPOs): „Diese Richtlinieneinstellung definieren“; abgewählt zählt der Wert nicht. Mit OK bestätigt: define.Tag = true.
+        string AskSecValue(Func<string, string> resolve, IDictionary<string, string> sidNames, SecSetting s, CheckBox define = null)
         {
             var rows = new List<KeyValuePair<string, FrameworkElement>>();
+            if (define != null) rows.Add(Form.Row(null, define));
             Func<string> result = null;
             string intro = s.Name + (s.Unit != null ? "\n(" + s.Unit + ")" : "");
             string current = SecPol.Plain(s, s.Local);
@@ -272,7 +280,7 @@ namespace Aducgpc
                         break;
                     }
                 case SecKind.Accounts:
-                    return AskAccounts(host, snap, s);
+                    return AskAccounts(resolve, sidNames, s, define);
                 default:   // Zahl, Text
                     {
                         var tb = new TextBox { Text = current ?? "" };
@@ -284,6 +292,7 @@ namespace Aducgpc
             string raw = null;
             bool ok2 = Form.Ask(this, "ADUCGPC – Richtlinie bearbeiten", intro, rows, () =>
             {
+                if (define != null && define.IsChecked != true) return true;
                 string err;
                 try { raw = result(); }
                 catch (ArgumentException ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return false; }
@@ -291,15 +300,16 @@ namespace Aducgpc
                 if (err != null) Msg.Show(this, err, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return err == null;
             });
+            if (ok2 && define != null) define.Tag = true;
             return ok2 ? raw : null;
         }
 
         // Konten eines Benutzerrechts: Liste mit Hinzufügen und Entfernen; Namen löst der Zielcomputer auf.
-        string AskAccounts(SecHost host, SecSnapshot snap, SecSetting s)
+        string AskAccounts(Func<string, string> resolve, IDictionary<string, string> sidNames, SecSetting s, CheckBox define)
         {
             var entries = SecPol.Accounts(s.Local);
             var box = new ListBox { Height = 180 };
-            Action fill = () => box.ItemsSource = entries.Select(a => SecPol.AccountName(a, snap.SidNames)).ToList();
+            Action fill = () => box.ItemsSource = entries.Select(a => SecPol.AccountName(a, sidNames)).ToList();
             fill();
             var add = new Button { Content = "Hinzufügen …", Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 6, 0) };
             var remove = new Button { Content = "Entfernen", Padding = new Thickness(8, 1, 8, 1) };
@@ -308,10 +318,10 @@ namespace Aducgpc
                 string name = InputBox.Ask(this, "Konto hinzufügen", "Benutzer oder Gruppe (z. B. DOMÄNE\\Gruppe, VORDEFINIERT\\Administratoren oder eine SID):");
                 if (string.IsNullOrWhiteSpace(name)) return;
                 string resolved = null;
-                if (!Busy("", () => resolved = host.ResolveAccount(name.Trim()), MessageBoxImage.Information)) return;
+                if (!Busy("", () => resolved = resolve(name.Trim()), MessageBoxImage.Information)) return;
                 int bar = resolved.IndexOf('|');
                 string sid = resolved.Substring(0, bar);
-                snap.SidNames[sid] = resolved.Substring(bar + 1);
+                sidNames[sid] = resolved.Substring(bar + 1);
                 if (!entries.Any(x => string.Equals(x.TrimStart('*'), sid, StringComparison.OrdinalIgnoreCase))) entries.Add("*" + sid);
                 fill();
             };
@@ -319,7 +329,9 @@ namespace Aducgpc
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(add); buttons.Children.Add(remove);
             var rows = new List<KeyValuePair<string, FrameworkElement>> { Form.Row("Konten:", box), Form.Row(null, buttons) };
+            if (define != null) rows.Insert(0, Form.Row(null, define));
             if (!Form.Ask(this, "ADUCGPC – Benutzerrecht bearbeiten", s.Name, rows, null)) return null;
+            if (define != null) define.Tag = true;
             return string.Join(",", entries);
         }
 
@@ -417,9 +429,16 @@ namespace Aducgpc
         FrameworkElement SecBackupsTab(Node n)
         {
             SecHost host = n.Sec;
-            var rows = SecBackupStore.List(host.Computer).Select(b => new Row { Name = b.Time.ToString("yyyy-MM-dd HH:mm:ss"), Description = b.Reason, Path = b.File, Tag = b }).ToList();
-            ListView lv = Lists.Make(rows, new Col("Zeitpunkt", "Name", 160), new Col("Anlass", "Description", 460), new Col("Datei", "Path", 420));
-            Action restore = () => { var r = lv.SelectedItem as Row; if (r != null) RestoreSec(n, (SecBackup)r.Tag); };
+            var rows = SecBackupStore.List(host.Computer).Select(b => new Row { Name = b.Time.ToString("yyyy-MM-dd HH:mm:ss"), Type = b.Audit ? "Erweiterte Überwachung" : "Sicherheitsrichtlinie",
+                Description = b.Reason, Path = b.File, Tag = b }).ToList();
+            ListView lv = Lists.Make(rows, new Col("Zeitpunkt", "Name", 160), new Col("Art", "Type", 170), new Col("Anlass", "Description", 400), new Col("Datei", "Path", 380));
+            Action restore = () =>
+            {
+                var r = lv.SelectedItem as Row;
+                if (r == null) return;
+                var b = (SecBackup)r.Tag;
+                if (b.Audit) RestoreAudit(n, b); else RestoreSec(n, b);
+            };
             var cm = new ContextMenu();
             cm.Items.Add(Lists.Mi("Wiederherstellen …", null, (s, e) => restore()));
             cm.Items.Add(Lists.Mi("Ordner öffnen", null, (s, e) =>
@@ -430,7 +449,7 @@ namespace Aducgpc
             }));
             lv.ContextMenu = cm;
             lv.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) restore(); };
-            return Lists.WithNote(rows.Count + " Sicherungen. Vor jeder Änderung legt ADUCGPC hier einen vollständigen Export der lokalen Richtlinie von " + host.Computer + " ab. "
+            return Lists.WithNote(rows.Count + " Sicherungen. Vor jeder Änderung legt ADUCGPC hier einen vollständigen Export der lokalen Richtlinie bzw. der erweiterten Überwachung von " + host.Computer + " ab. "
                 + "„Wiederherstellen“ (Kontextmenü oder Doppelklick) setzt die Werte auf diesen Stand zurück und sichert vorher den aktuellen Stand.\n"
                 + SecBackupStore.Folder, lv);
         }
@@ -466,7 +485,145 @@ namespace Aducgpc
             note.Add("Vorher wird der aktuelle Stand gesichert.");
             WriteSec(n, "Lokale Sicherheitsrichtlinie wiederherstellen", details, string.Join("\n", note), changes, "Vor Wiederherstellen der Sicherung " + b.Time.ToString("yyyy-MM-dd HH:mm:ss"));
         }
-            // ---------- Vorlagen (Ausweichwerte, auf Knopfdruck anwenden) ----------
+
+        // ---------- Erweiterte Überwachung (auditpol) ----------
+
+        // Tab „Überwachung“: klassische Kategorien (secedit) oder Unterkategorien (auditpol), umschaltbar.
+        FrameworkElement SecAuditSwitch(Node n, Lazy<SecSnapshot> load)
+        {
+            var host = new ContentControl();
+            var classic = new RadioButton { Content = "Klassisch (Kategorien)", IsChecked = true, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+            var adv = new RadioButton { Content = "Erweitert (Unterkategorien, auditpol)", VerticalAlignment = VerticalAlignment.Center };
+            FrameworkElement classicView = null, advView = null;
+            Action show = () => host.Content = adv.IsChecked == true ? (advView ?? (advView = SecAuditTab(n, load))) : (classicView ?? (classicView = SecAreaTab(n, load, SecArea.Audit)));
+            classic.Checked += (s, e) => show();
+            adv.Checked += (s, e) => show();
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 6, 0, 2) };
+            bar.Children.Add(classic); bar.Children.Add(adv);
+            var dock = new DockPanel();
+            DockPanel.SetDock(bar, Dock.Top);
+            dock.Children.Add(bar); dock.Children.Add(host);
+            show();
+            return dock;
+        }
+
+        FrameworkElement SecAuditTab(Node n, Lazy<SecSnapshot> load)
+        {
+            SecHost host = n.Sec;
+            return Async(() => Tuple.Create(host.ReadAudit(), load.Value), t =>
+            {
+                AuditSnapshot a = t.Item1;
+                SecSnapshot snap = t.Item2;
+                // Unterkategorien, die das Ziel nicht kennt (ältere Windows-Versionen), erscheinen nicht.
+                var rows = AuditPol.Subs.Where(s => a.Values.ContainsKey(s.Guid)).Select(s =>
+                {
+                    string gpo = AuditLock(snap, a, s);
+                    return new Row { Name = s.Name, Description = s.Category, Value = AuditPol.Text(AuditPol.Get(a.Values, s.Guid)), Type = gpo == null ? "" : "GPO", Tag = s,
+                        Glyph = Glyphs.Lock, GlyphBrush = gpo != null ? (System.Windows.Media.Brush)Glyphs.Dark : System.Windows.Media.Brushes.Transparent };
+                }).ToList();
+                ListView lv = Lists.Make(rows, new Col("Unterkategorie", "Name", 300, true), new Col("Kategorie", "Description", 160), new Col("Einstellung", "Value", 150), new Col("Quelle", "Type", 60));
+                Action edit = () => { var r = lv.SelectedItem as Row; if (r != null) EditAudit(n, snap, a, (AuditSub)r.Tag); };
+                lv.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) edit(); };
+                lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; edit(); } };
+                var cm = new ContextMenu();
+                cm.Items.Add(Lists.Mi("Eigenschaften …", "Eingabe", (s, e) => edit()));
+                cm.Items.Add(Lists.Mi("Aktualisieren", "F5", (s, e) => RefreshCurrent()));
+                lv.ContextMenu = cm;
+                var notes = new List<string> { snap.Computer + ": wirksame erweiterte Überwachungsrichtlinie (auditpol), " + rows.Count + " Unterkategorien. "
+                    + "Mit Schloss markierte Werte gibt ein GPO vor; sie lassen sich hier nicht ändern." };
+                string force = SecInf.Parse(snap.MergedText ?? snap.LocalText).Get(SecInf.RegValues, AuditPol.ForceKey);
+                if (force == null || SecPol.RegData(force) != "1")
+                    notes.Add("Hinweis: Die Sicherheitsoption " + AuditPol.ForceName + " ist nicht aktiv. Klassische Überwachungseinstellungen können diese Werte überschreiben.");
+                string ro = ReadOnlyReason(snap);
+                if (ro != null) notes.Add(ro);
+                return Lists.WithNote(string.Join("\n", notes), lv);
+            });
+        }
+
+        // GPO, das die Unterkategorie vorgibt: direkt (erweiterte Überwachung) oder über die klassische Kategorie, solange das Erzwingen nicht aktiv ist.
+        static string AuditLock(SecSnapshot snap, AuditSnapshot a, AuditSub s)
+        {
+            if (a.Gpo.ContainsKey(s.Guid)) return "GPO (erweiterte Überwachung)";
+            string force = SecInf.Parse(snap.MergedText ?? snap.LocalText).Get(SecInf.RegValues, AuditPol.ForceKey);
+            if (force != null && SecPol.RegData(force) == "1") return null;
+            SecSetting legacy = snap.Settings.FirstOrDefault(x => x.Section == SecInf.EventAudit && x.Key == s.Legacy);
+            return legacy != null && legacy.Locked ? "GPO „" + legacy.Gpo + "“ (klassische Kategorie „" + legacy.Name + "“)" : null;
+        }
+
+        void EditAudit(Node n, SecSnapshot snap, AuditSnapshot a, AuditSub s)
+        {
+            string ro = ReadOnlyReason(snap), gpo = AuditLock(snap, a, s);
+            if (ro == null && gpo != null) ro = LockedText(s.Name, gpo);
+            if (ro != null) { Msg.Show(this, ro, "ADUCGPC – " + s.Name, MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            int? old = AuditPol.Get(a.Values, s.Guid);
+            bool abort;
+            int? nv = AskAudit("ADUCGPC – Überwachung bearbeiten", s, old, null, out abort);
+            if (abort || nv == null || nv == old) return;
+            WriteAudit(n, "Erweiterte Überwachung ändern", new List<string> { s.Category + " / " + s.Name + ": " + AuditPol.Text(old) + " → " + AuditPol.Text(nv) },
+                new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>(s.Guid, nv.Value) }, a.Values, "Vor: " + s.Name);
+        }
+
+        // Konflikt prüfen → sichern (auditpol /backup) → setzen → nachprüfen.
+        void WriteAudit(Node n, string title, List<string> details, List<KeyValuePair<string, int>> values, Dictionary<string, int> shown, string reason)
+        {
+            SecHost host = n.Sec;
+            bool? done = Execute(this, title, details, "Vorher wird die aktuelle Überwachungsrichtlinie gesichert (Tab „Sicherungen“).", log =>
+            {
+                AuditSnapshot before = host.ReadAudit();
+                List<string> conflicts = values.Where(v => { int x, y; return before.Values.TryGetValue(v.Key, out x) != shown.TryGetValue(v.Key, out y) || x != y; })
+                    .Select(v => AuditPol.Find(v.Key).Name).ToList();
+                if (conflicts.Count > 0)
+                    throw new InvalidOperationException("Inzwischen hat jemand anderes geändert: " + string.Join(", ", conflicts) + ".\nEs wurde nichts geändert. Bitte die Ansicht aktualisieren (F5).");
+                SecBackup b = SecBackupStore.Save(host.Computer, before.Text, reason, ".csv");
+                log.Add(" [Sicherung " + System.IO.Path.GetFileName(b.File) + "]");
+                string backupNote = " Der vorherige Stand liegt als Sicherung vor (Tab „Sicherungen“, " + System.IO.Path.GetFileName(b.File) + ").";
+                List<string> bad;
+                try
+                {
+                    host.SetAudit(values);
+                    AuditSnapshot after = host.ReadAudit();
+                    bad = values.Where(v => { int x; return !after.Values.TryGetValue(v.Key, out x) || x != v.Value; }).Select(v => AuditPol.Find(v.Key).Name).ToList();
+                }
+                catch (Exception ex)
+                {
+                    throw new PartialChangeException("Der Stand nach dem Schreiben ist unbekannt, Werte können teilweise gesetzt sein: " + ex.Message + "\n\nBitte die Ansicht aktualisieren (F5)." + backupNote, ex);
+                }
+                if (bad.Count > 0) throw new PartialChangeException("Nicht übernommen: " + string.Join(", ", bad) + "." + backupNote, null);
+            }, "Überwachungsrichtlinie " + host.Computer);
+            if (done != null) RefreshCurrent();
+        }
+
+        void RestoreAudit(Node n, SecBackup b)
+        {
+            SecHost host = n.Sec;
+            AuditSnapshot a = null;
+            SecSnapshot snap = null;
+            string text = null;
+            if (!Busy("Lesen fehlgeschlagen: ", () => { a = host.ReadAudit(); snap = ReadFresh(host); text = SecBackupStore.Read(b); })) return;
+            string ro = ReadOnlyReason(snap);
+            if (ro != null) { Msg.Show(this, ro, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            var notReset = new List<string>();
+            var values = new List<KeyValuePair<string, int>>();
+            foreach (KeyValuePair<string, int> kv in AuditPol.Parse(text))
+            {
+                AuditSub s = AuditPol.Find(kv.Key);
+                if (s == null || AuditPol.Get(a.Values, kv.Key) == kv.Value) continue;
+                string gpo = AuditLock(snap, a, s);
+                if (gpo != null) { notReset.Add(s.Name + " (" + gpo + ")"); continue; }
+                values.Add(kv);
+            }
+            if (values.Count == 0)
+            {
+                Msg.Show(this, "Der aktuelle Stand entspricht bereits dieser Sicherung." + (notReset.Count > 0 ? "\n\nNicht zurückgesetzt:\n" + string.Join("\n", notReset) : ""), "ADUCGPC");
+                return;
+            }
+            var details = new List<string> { "Sicherung vom " + b.Time.ToString("yyyy-MM-dd HH:mm:ss") + (b.Reason.Length > 0 ? " (" + b.Reason + ")" : "") };
+            details.AddRange(values.Select(v => AuditPol.Find(v.Key).Name + ": " + AuditPol.Text(AuditPol.Get(a.Values, v.Key)) + " → " + AuditPol.Text(v.Value)));
+            if (notReset.Count > 0) details.Add("Bleibt unverändert: " + string.Join(", ", notReset));
+            WriteAudit(n, "Erweiterte Überwachung wiederherstellen", details, values, a.Values, "Vor Wiederherstellen der Sicherung " + b.Time.ToString("yyyy-MM-dd HH:mm:ss"));
+        }
+
+        // ---------- Vorlagen (Ausweichwerte, auf Knopfdruck anwenden) ----------
 
         const string GpoHint = "Werte, die ein GPO vorgibt, gelten nur bis zum nächsten Neuanwenden der Sicherheitsrichtlinie durch die Domäne: "
             + "ohne Änderung am GPO spätestens nach 16 Stunden, sofort mit „Domänenrichtlinie wieder anwenden“ (gpupdate /force).";
