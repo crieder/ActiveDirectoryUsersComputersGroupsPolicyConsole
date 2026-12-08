@@ -1,4 +1,4 @@
-// ADUGPC - gemeinsame Oberflächenbausteine: Symbole, Listen, Zeilen, Export.
+// ADUCGPC - gemeinsame Oberflächenbausteine: Symbole, Listen, Zeilen, Export.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public static class Glyphs
     {
@@ -47,7 +47,7 @@ namespace Adugpc
             get
             {
                 if (logoFrames == null)
-                    using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Adugpc.AppIcon.ico"))
+                    using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpc.AppIcon.ico"))
                         logoFrames = s == null ? new List<BitmapFrame>()
                             : new IconBitmapDecoder(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderBy(f => f.PixelWidth).ToList();
                 return logoFrames;

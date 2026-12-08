@@ -1,4 +1,4 @@
-// ADUGPC - Schreibaktionen wie in ADUC: Kontextmenüs für OUs im Baum und für Objekte in der Inhaltsliste.
+// ADUCGPC - Schreibaktionen wie in ADUC: Kontextmenüs für OUs im Baum und für Objekte in der Inhaltsliste.
 // Jede Änderung läuft über Change(): Bestätigung mit genauer Beschreibung, Protokoll, klare Meldung bei fehlenden Rechten.
 using System;
 using System.Collections.Generic;
@@ -7,7 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public partial class MainWindow
     {
@@ -66,7 +66,7 @@ namespace Adugpc
             {
                 AdObject pick = FindObject("Benutzer oder Gruppe", "Wer darf diesen Computer in die Domäne aufnehmen", x => Cls(x) == "user" || Cls(x) == "inetorgperson" || Cls(x) == "group");
                 if (pick == null) return;
-                if (pick.Attr("objectSid") == null) { Msg.Show(this, "Für „" + pick.Name + "“ ist keine SID lesbar.", "ADUGPC"); return; }
+                if (pick.Attr("objectSid") == null) { Msg.Show(this, "Für „" + pick.Name + "“ ist keine SID lesbar.", "ADUCGPC"); return; }
                 joiner = pick; joinName.Text = pick.Name + " (" + Ad.Canonical(Ad.Parent(pick.Dn) ?? pick.Dn) + ")";
             };
             var join = new DockPanel();
@@ -196,7 +196,7 @@ namespace Adugpc
             if (string.IsNullOrWhiteSpace(text)) return null;
             string nc = current != null && current.Domain != null ? current.Domain.Nc : dir.Domains()[0].Nc;
             List<AdObject> found = dir.Search(nc, text.Trim()).Where(filter).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (found.Count == 0) { Msg.Show(this, "Nichts gefunden.", "ADUGPC"); return null; }
+            if (found.Count == 0) { Msg.Show(this, "Nichts gefunden.", "ADUCGPC"); return null; }
             List<string> labels = found.Select(x => x.Name + "  (" + Ad.Canonical(Ad.Parent(x.Dn) ?? x.Dn) + ")").ToList();
             string pick = Picker.Ask(this, title, prompt + ":", labels, labels[0]);
             return pick == null ? null : found[labels.IndexOf(pick)];

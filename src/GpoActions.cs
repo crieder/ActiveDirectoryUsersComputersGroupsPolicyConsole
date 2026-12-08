@@ -1,4 +1,4 @@
-﻿// ADUGPC - Schreibaktionen im Hauptfenster: Kontextmenüs für Domänen, OUs, GPOs und Verknüpfungen.
+﻿// ADUCGPC - Schreibaktionen im Hauptfenster: Kontextmenüs für Domänen, OUs, GPOs und Verknüpfungen.
 // Jede Änderung: Bestätigung mit genauer Beschreibung → bei GPO-Änderungen automatische Sicherung → Ausführen → Protokoll.
 using System;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public partial class MainWindow
     {
@@ -69,7 +69,7 @@ namespace Adugpc
                     if (n.Som == null) break;
                     GpoInfo g = dir.GetGpo(n.Dn);
                     list.Add(Lists.Mi("Bearbeiten …", null, (s, e) => EditGpo(g)));
-                    if (IsSiteDn(n.Som)) { list.Add(new MenuItem { Header = "Standortverknüpfungen ändert ADUGPC noch nicht", IsEnabled = false }); break; }
+                    if (IsSiteDn(n.Som)) { list.Add(new MenuItem { Header = "Standortverknüpfungen ändert ADUCGPC noch nicht", IsEnabled = false }); break; }
                     LinkInfo l = DirectoryBase.Links(dir.Get(n.Som)).FirstOrDefault(x => string.Equals(x.Guid, g.Guid, StringComparison.OrdinalIgnoreCase));
                     if (l == null) break;
                     string where = "Verknüpfung von „" + g.Name + "“ an " + Ad.Canonical(n.Som);
@@ -196,14 +196,14 @@ namespace Adugpc
         {
             List<string> lines = details.ToList();
             string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + dir.SourceLabel + "\nÄnderung jetzt ausführen?";
-            if (Msg.Show(owner, text, "ADUGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
+            if (Msg.Show(owner, text, "ADUCGPC – Änderung bestätigen", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
             string action = title + ": " + string.Join("; ", lines);
             // Erst protokollieren, dann ändern: Lässt sich das Protokoll nicht schreiben, unterbleibt die Änderung.
             string logError = GpoWriter.Log(dir.SourceLabel, action, "Beginn");
             if (logError != null)
             {
-                Msg.Show(owner, "Das Änderungsprotokoll lässt sich nicht schreiben (" + GpoWriter.LogFile + "):\n" + logError + "\n\nOhne Protokoll führt ADUGPC keine Änderung aus; es wurde nichts geändert.",
-                    "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(owner, "Das Änderungsprotokoll lässt sich nicht schreiben (" + GpoWriter.LogFile + "):\n" + logError + "\n\nOhne Protokoll führt ADUCGPC keine Änderung aus; es wurde nichts geändert.",
+                    "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
             var extra = new List<string>();
@@ -225,13 +225,13 @@ namespace Adugpc
                 Msg.Show(owner, partial != null ? "Die Änderung wurde nur teilweise ausgeführt:\n" + ex.Message
                               : denied ? "Keine Berechtigung für diese Änderung.\nIhr Konto darf das hier nicht ändern; es wurde nichts geändert."
                                        : "Die Änderung ist fehlgeschlagen:\n" + ex.Message,
-                    "ADUGPC", MessageBoxButton.OK, denied ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    "ADUCGPC", MessageBoxButton.OK, denied ? MessageBoxImage.Information : MessageBoxImage.Warning);
                 outcome = false;
             }
             finally { Mouse.OverrideCursor = null; }
             logError = GpoWriter.Log(dir.SourceLabel, action + string.Concat(extra), result);
             if (logError != null)
-                Msg.Show(owner, "Das Ergebnis ließ sich nicht protokollieren (" + GpoWriter.LogFile + "):\n" + logError + "\nErgebnis: " + result, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(owner, "Das Ergebnis ließ sich nicht protokollieren (" + GpoWriter.LogFile + "):\n" + logError + "\nErgebnis: " + result, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             return outcome;
         }
 
@@ -298,11 +298,11 @@ namespace Adugpc
 
         void EditGpo(GpoInfo g)
         {
-            if (dir is MockDirectory) { Msg.Show(this, "In der Testdomäne gibt es keinen Gruppenrichtlinien-Editor.", "ADUGPC"); return; }
+            if (dir is MockDirectory) { Msg.Show(this, "In der Testdomäne gibt es keinen Gruppenrichtlinien-Editor.", "ADUCGPC"); return; }
             if (!System.IO.File.Exists(System.IO.Path.Combine(Environment.SystemDirectory, "gpme.msc")))
             {
                 Msg.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor (gpme.msc) ist auf diesem PC nicht installiert.\n\n" +
-                    "Installieren Sie die RSAT-Tools für die Gruppenrichtlinienverwaltung (Einstellungen → System → Optionale Features).", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "Installieren Sie die RSAT-Tools für die Gruppenrichtlinienverwaltung (Einstellungen → System → Optionale Features).", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             try
@@ -312,7 +312,7 @@ namespace Adugpc
             }
             catch (Exception ex)
             {
-                Msg.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor ließ sich nicht starten (RSAT installiert?):\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(this, "Der Gruppenrichtlinienverwaltungs-Editor ließ sich nicht starten (RSAT installiert?):\n" + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -325,14 +325,14 @@ namespace Adugpc
                 BackupInfo b = dir.Writer.Backup(g, "Manuelle Sicherung");
                 GpoWriter.Log(dir.SourceLabel, action + " [Sicherung " + b.Id + "]", "OK");
                 Mouse.OverrideCursor = null;
-                Msg.Show(this, "Sicherung angelegt.\n" + (b.Folder ?? "(Testdomäne: nur im Speicher)"), "ADUGPC");
+                Msg.Show(this, "Sicherung angelegt.\n" + (b.Folder ?? "(Testdomäne: nur im Speicher)"), "ADUCGPC");
             }
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
                 bool denied = GpoWriter.IsAccessDenied(ex);
                 GpoWriter.Log(dir.SourceLabel, action, denied ? "Keine Berechtigung" : "Fehler: " + ex.Message);
-                Msg.Show(this, denied ? "Keine Berechtigung, dieses GPO zu sichern." : "Sicherung fehlgeschlagen:\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Msg.Show(this, denied ? "Keine Berechtigung, dieses GPO zu sichern." : "Sicherung fehlgeschlagen:\n" + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -359,7 +359,7 @@ namespace Adugpc
             {
                 var r = lv.SelectedItem as Row;
                 BackupInfo b = r == null ? null : dir.Writer.Backups().FirstOrDefault(x => x.Id == r.Location);
-                if (b == null) { Msg.Show(w, "Bitte eine Sicherung auswählen.", "ADUGPC"); return; }
+                if (b == null) { Msg.Show(w, "Bitte eine Sicherung auswählen.", "ADUCGPC"); return; }
                 bool ok = Change("GPO wiederherstellen", new[] { "GPO „" + b.GpoName + "“ " + b.GpoGuid, "Stand der Sicherung vom " + b.Time + " (" + b.Reason + ")",
                     "Name, Einstellungen, Status, Sicherheitsfilterung und WMI-Verknüpfung werden zurückgesetzt.",
                     "Nicht zurückgesetzt werden Verknüpfungen an OUs und ein später geänderter Kommentar (Verhalten der GPMC)." },

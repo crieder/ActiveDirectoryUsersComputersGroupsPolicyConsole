@@ -1,4 +1,4 @@
-// ADUGPC - Testdomäne aus einer JSON-Datei (für Demo und Tests, ohne Active Directory).
+// ADUCGPC - Testdomäne aus einer JSON-Datei (für Demo und Tests, ohne Active Directory).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class MockDirectory : DirectoryBase
     {
@@ -34,7 +34,7 @@ namespace Adugpc
 
         public static MockDirectory FromResource()
         {
-            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Adugpc.Demo.json"))
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpc.Demo.json"))
             using (var r = new StreamReader(s, Encoding.UTF8))
                 return FromJson(r.ReadToEnd(), "Testdomäne (Demo)");
         }
@@ -228,7 +228,7 @@ namespace Adugpc
                 using (var s = typeof(MockDirectory).Assembly.GetManifestResourceStream(n))
                 using (var ms = new System.IO.MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
             };
-            return AdmxStore.FromXml("Testdomäne (eingebaute Vorlage)", new[] { Tuple.Create(res("Adugpc.Demo.admx"), res("Adugpc.Demo.adml")) });
+            return AdmxStore.FromXml("Testdomäne (eingebaute Vorlage)", new[] { Tuple.Create(res("Aducgpc.Demo.admx"), res("Aducgpc.Demo.adml")) });
         }
 
         public override string SysvolVersion(GpoInfo g)

@@ -1,4 +1,4 @@
-// ADUGPC - bekannte Verbindungen für den Verbindungsdialog: zuletzt verwendet, aktuelle Domäne, gefundene Domänencontroller.
+// ADUCGPC - bekannte Verbindungen für den Verbindungsdialog: zuletzt verwendet, aktuelle Domäne, gefundene Domänencontroller.
 using System;
 using System.Collections.Generic;
 using System.DirectoryServices.ActiveDirectory;
@@ -8,12 +8,12 @@ using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public static class Connections
     {
         const int MaxRecent = 10;
-        public static string Store = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUGPC", "verbindungen.txt");
+        public static string Store = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "verbindungen.txt");
 
         public static List<string> Recent()
         {

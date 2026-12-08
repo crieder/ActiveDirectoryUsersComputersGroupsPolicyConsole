@@ -1,4 +1,4 @@
-// ADUGPC - Schreiben wie in „Active Directory-Benutzer und -Computer“: OUs, Benutzer, Gruppen, Computer anlegen,
+// ADUCGPC - Schreiben wie in „Active Directory-Benutzer und -Computer“: OUs, Benutzer, Gruppen, Computer anlegen,
 // umbenennen, verschieben, löschen, aktivieren/deaktivieren, Beschreibung, Gruppenmitglieder, Kennwort, Attribute.
 using System;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public enum GroupScope { Global = 2, DomainLocal = 4, Universal = 8 }
 
@@ -106,7 +106,7 @@ namespace Adugpc
 
         public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false, true)); }
 
-        // Positivliste: Nur diese Attribute lassen sich bei DCs, RODCs und krbtgt ändern; alles andere sperrt ADUGPC.
+        // Positivliste: Nur diese Attribute lassen sich bei DCs, RODCs und krbtgt ändern; alles andere sperrt ADUCGPC.
         public static readonly HashSet<string> CriticalSafeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "description", "info", "location", "displayName", "comment", "adminDescription"
@@ -123,7 +123,7 @@ namespace Adugpc
             string why = Ad.CriticalReason(cur);
             string name = "„" + Ad.RdnValue(cur.Dn) + "“";
             if (why != null && why != Ad.CriticalObject && !CriticalSafeAttrs.Contains(attr))
-                throw new InvalidOperationException(name + " ist ein " + why + "; ADUGPC ändert dort nur " + string.Join(", ", CriticalSafeAttrs) + " (nicht „" + attr + "“).");
+                throw new InvalidOperationException(name + " ist ein " + why + "; ADUCGPC ändert dort nur " + string.Join(", ", CriticalSafeAttrs) + " (nicht „" + attr + "“).");
             foreach (object v in newValues ?? new object[0])
             {
                 string s = v as string;
@@ -132,13 +132,13 @@ namespace Adugpc
                 if (string.Equals(attr, "userAccountControl", StringComparison.OrdinalIgnoreCase))
                 {
                     if ((n & (UacServerTrust | UacPartialSecrets)) != 0 && (why == null || why == Ad.CriticalObject))
-                        throw new InvalidOperationException("ADUGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“.");
+                        throw new InvalidOperationException("ADUCGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“.");
                     long old;
                     if (why != null && long.TryParse(cur.Attr("userAccountControl"), out old) && ((old ^ n) & UacDisabled) != 0)
-                        throw new InvalidOperationException(name + " ist ein " + why + "; ADUGPC aktiviert oder deaktiviert es nicht.");
+                        throw new InvalidOperationException(name + " ist ein " + why + "; ADUCGPC aktiviert oder deaktiviert es nicht.");
                 }
                 if (string.Equals(attr, "primaryGroupID", StringComparison.OrdinalIgnoreCase) && (n == 516 || n == 521))
-                    throw new InvalidOperationException("ADUGPC setzt die primäre Gruppe nicht auf „Domänencontroller“ (516) oder „Schreibgeschützte Domänencontroller“ (521).");
+                    throw new InvalidOperationException("ADUCGPC setzt die primäre Gruppe nicht auf „Domänencontroller“ (516) oder „Schreibgeschützte Domänencontroller“ (521).");
             }
         }
 
@@ -148,7 +148,7 @@ namespace Adugpc
             string why = Ad.CriticalReason(o);
             if (why == null) return;
             if (strictOnly && why == Ad.CriticalObject) return;
-            throw new InvalidOperationException("„" + Ad.RdnValue(o.Dn) + "“ ist ein " + why + "; ADUGPC lässt es nicht " + what + ".");
+            throw new InvalidOperationException("„" + Ad.RdnValue(o.Dn) + "“ ist ein " + why + "; ADUCGPC lässt es nicht " + what + ".");
         }
 
         // Unsichere Bits in userAccountControl, die eine Warnung bekommen.
@@ -453,7 +453,7 @@ namespace Adugpc
             return NewDn(dn, newName);
         }
 
-        // Domänencontroller, krbtgt und systemkritische Objekte: Löschen, Verschieben, (De-)Aktivieren sperrt ADUGPC.
+        // Domänencontroller, krbtgt und systemkritische Objekte: Löschen, Verschieben, (De-)Aktivieren sperrt ADUCGPC.
         void NotCritical(string dn, string what, bool strictOnly = false) { GuardCritical(ReadGuard(dn), what, strictOnly); }
 
         // Die für die Sperren nötigen Attribute frisch vom Server lesen.

@@ -1,4 +1,4 @@
-<!-- ADUGPC – Dunkles Design. Wird nur im Dunkelmodus in Application.Resources eingehängt; Hell = Windows-Standard (Aero2). -->
+<!-- ADUCGPC – Dunkles Design. Wird nur im Dunkelmodus in Application.Resources eingehängt; Hell = Windows-Standard (Aero2). -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Color x:Key="C.Window">#202020</Color>

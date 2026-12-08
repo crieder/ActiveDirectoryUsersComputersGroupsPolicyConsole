@@ -1,6 +1,6 @@
-﻿# ADUGPC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
-#   .\build.ps1          -> out\ADUGPC.exe
-#   .\build.ps1 -Test    -> zusätzlich out\ADUGPC.Tests.exe übersetzen und ausführen
+﻿# ADUCGPC übersetzen – nur mit dem in Windows enthaltenen .NET Framework 4.8, ohne SDK.
+#   .\build.ps1          -> out\ADUCGPC.exe
+#   .\build.ps1 -Test    -> zusätzlich out\ADUCGPC.Tests.exe übersetzen und ausführen
 param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -15,18 +15,18 @@ $refs = @(
     "$fw\System.DirectoryServices.dll", "$fw\System.DirectoryServices.Protocols.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Core.dll"
 ) | ForEach-Object { "/r:$_" }
 $src  = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
-$demo = "/resource:$root\src\Demo-Domain.json,Adugpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Adugpc.AppIcon.ico", "/resource:$root\src\Dunkel.xaml,Adugpc.Dunkel.xaml",
-        "/resource:$root\src\Demo.admx,Adugpc.Demo.admx", "/resource:$root\src\Demo.adml,Adugpc.Demo.adml"
+$demo = "/resource:$root\src\Demo-Domain.json,Aducgpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Aducgpc.AppIcon.ico", "/resource:$root\src\Dunkel.xaml,Aducgpc.Dunkel.xaml",
+        "/resource:$root\src\Demo.admx,Aducgpc.Demo.admx", "/resource:$root\src\Demo.adml,Aducgpc.Demo.adml"
 $icon = "/win32icon:$root\assets\AppIcon.ico"
 $common = @('/nologo', '/codepage:65001', '/optimize+', '/platform:anycpu', '/warn:4') + $refs + $demo
 
-& $csc @common /target:winexe $icon "/out:$out\ADUGPC.exe" $src
+& $csc @common /target:winexe $icon "/out:$out\ADUCGPC.exe" $src
 if ($LASTEXITCODE) { throw "Übersetzen fehlgeschlagen ($LASTEXITCODE)" }
-Write-Host "OK: $out\ADUGPC.exe"
+Write-Host "OK: $out\ADUCGPC.exe"
 
 if ($Test) {
-    & $csc @common /target:exe /main:Adugpc.Tests "/out:$out\ADUGPC.Tests.exe" $src "$root\tests\Tests.cs"
+    & $csc @common /target:exe /main:Aducgpc.Tests "/out:$out\ADUCGPC.Tests.exe" $src "$root\tests\Tests.cs"
     if ($LASTEXITCODE) { throw "Tests übersetzen fehlgeschlagen ($LASTEXITCODE)" }
-    & "$out\ADUGPC.Tests.exe"
+    & "$out\ADUCGPC.Tests.exe"
     if ($LASTEXITCODE) { throw "Tests fehlgeschlagen ($LASTEXITCODE)" }
 }

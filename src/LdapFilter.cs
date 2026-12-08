@@ -1,4 +1,4 @@
-// ADUGPC - LDAP-Filter (RFC 4515): Syntax prüfen (gespeicherte Abfragen) und in der Testdomäne auswerten.
+// ADUCGPC - LDAP-Filter (RFC 4515): Syntax prüfen (gespeicherte Abfragen) und in der Testdomäne auswerten.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public abstract class LdapFilter
     {

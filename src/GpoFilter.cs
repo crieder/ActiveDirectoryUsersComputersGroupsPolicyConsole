@@ -1,5 +1,5 @@
-// ADUGPC - Filter für die Liste „Gruppenrichtlinienobjekte“ und gespeicherte Filteransichten als farbige Tabs.
-// Gespeichert wird pro Benutzer in %APPDATA%\ADUGPC\gpo-filter.json, getrennt nach Domäne.
+// ADUCGPC - Filter für die Liste „Gruppenrichtlinienobjekte“ und gespeicherte Filteransichten als farbige Tabs.
+// Gespeichert wird pro Benutzer in %APPDATA%\ADUCGPC\gpo-filter.json, getrennt nach Domäne.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -13,7 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class GpoFilter
     {
@@ -103,7 +103,7 @@ namespace Adugpc
 
     public static class FilterStore
     {
-        public static string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUGPC", "gpo-filter.json");
+        public static string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "gpo-filter.json");
 
         static List<GpoFilter> Load()
         {

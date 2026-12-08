@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ADUGPC: kleine Vorlage für die Testdomäne. Deckt alle Elementarten ab (boolean, decimal, text, multiText, enum, list). -->
+<!-- ADUCGPC: kleine Vorlage für die Testdomäne. Deckt alle Elementarten ab (boolean, decimal, text, multiText, enum, list). -->
 <policyDefinitions xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
   <policyNamespaces>
-    <target prefix="demo" namespace="ADUGPC.Policies.Demo"/>
+    <target prefix="demo" namespace="ADUCGPC.Policies.Demo"/>
   </policyNamespaces>
   <resources minRequiredRevision="1.0"/>
   <categories>
@@ -31,7 +31,7 @@
       </elements>
     </policy>
     <policy name="Sperre" class="Machine" displayName="$(string.Sperre)" explainText="$(string.Sperre_Help)"
-            presentation="$(presentation.Sperre)" key="Software\Policies\ADUGPC\Demo\Sitzung" valueName="SperreAktiv">
+            presentation="$(presentation.Sperre)" key="Software\Policies\ADUCGPC\Demo\Sitzung" valueName="SperreAktiv">
       <parentCategory ref="Sitzung"/>
       <elements>
         <decimal id="Sekunden" valueName="SperreNachSekunden" minValue="60" maxValue="3600"/>
@@ -39,14 +39,14 @@
       </elements>
     </policy>
     <policy name="Server" class="Machine" displayName="$(string.Server)" explainText="$(string.Server_Help)"
-            presentation="$(presentation.Server)" key="Software\Policies\ADUGPC\Demo\Server">
+            presentation="$(presentation.Server)" key="Software\Policies\ADUCGPC\Demo\Server">
       <parentCategory ref="Komponenten"/>
       <elements>
-        <list id="Liste" key="Software\Policies\ADUGPC\Demo\Server\Liste" valuePrefix=""/>
+        <list id="Liste" key="Software\Policies\ADUCGPC\Demo\Server\Liste" valuePrefix=""/>
       </elements>
     </policy>
     <policy name="Anmeldetext" class="Both" displayName="$(string.Anmeldetext)" explainText="$(string.Anmeldetext_Help)"
-            presentation="$(presentation.Anmeldetext)" key="Software\Policies\ADUGPC\Demo\Anmeldung">
+            presentation="$(presentation.Anmeldetext)" key="Software\Policies\ADUCGPC\Demo\Anmeldung">
       <parentCategory ref="Sitzung"/>
       <elements>
         <multiText id="Text" valueName="Hinweistext"/>

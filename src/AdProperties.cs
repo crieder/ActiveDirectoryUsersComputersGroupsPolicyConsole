@@ -1,6 +1,6 @@
-// ADUGPC - Eigenschaften wie in ADUC: Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Verwaltet von,
+// ADUCGPC - Eigenschaften wie in ADUC: Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Verwaltet von,
 // Objekt und Attribut-Editor. Änderungen gehen erst mit „OK“ oder „Übernehmen“ ins AD: vorher eine Bestätigung mit
-// den Änderungen, danach ein Eintrag im Protokoll. Ohne Schreibrechte meldet ADUGPC das klar.
+// den Änderungen, danach ein Eintrag im Protokoll. Ohne Schreibrechte meldet ADUCGPC das klar.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -11,7 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class PropertiesWindow : Window
     {
@@ -377,7 +377,7 @@ namespace Adugpc
                 if (nu == uac) return null;
                 string crit = Ad.CriticalReason(o);
                 if (crit != null && ((nu ^ uac) & AdWriter.UacDisabled) != 0)
-                    throw new FormatException("„" + o.Name + "“ ist ein " + crit + ". ADUGPC aktiviert oder deaktiviert solche Konten nicht.");
+                    throw new FormatException("„" + o.Name + "“ ist ein " + crit + ". ADUCGPC aktiviert oder deaktiviert solche Konten nicht.");
                 lines.AddRange(AdWriter.UacWarnings(uac, nu));
                 if ((uac & AdWriter.UacDisabled) != 0 && (nu & AdWriter.UacDisabled) == 0 && MainWindow.NoPassword(o) && must.IsChecked == true)
                     lines.Add("⚠ Achtung: Für dieses Konto ist noch kein Kennwort gesetzt. Je nach Kennwortrichtlinie lässt es sich dann ohne Kennwort verwenden. Besser zuerst „Kennwort zurücksetzen …“.");
@@ -465,7 +465,7 @@ namespace Adugpc
         {
             List<Change> list;
             try { list = pending.Select(f => f()).Where(c => c != null).ToList(); }
-            catch (FormatException ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+            catch (FormatException ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
             if (list.Count == 0) return true;
             var attrs = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
             var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -500,7 +500,7 @@ namespace Adugpc
         }
 
         // Vor dem Schreiben frisch lesen: Hat jemand das Objekt inzwischen geändert (uSNChanged), wird nichts geschrieben.
-        // So überschreibt ADUGPC nie Werte (z. B. userAccountControl, Mehrfachwerte) mit einem veralteten Stand.
+        // So überschreibt ADUCGPC nie Werte (z. B. userAccountControl, Mehrfachwerte) mit einem veralteten Stand.
         internal static void EnsureUnchanged(DirectoryBase dir, AdObject seen)
         {
             AdObject fresh = dir.Get(seen.Dn);
@@ -515,7 +515,7 @@ namespace Adugpc
             dir.ClearCache();
             AdObject fresh;
             try { fresh = dir.Get(dn); }
-            catch (Exception ex) { Msg.Show(this, "Neu lesen fehlgeschlagen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            catch (Exception ex) { Msg.Show(this, "Neu lesen fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             main.RefreshView();
             if (fresh == null) { Close(); return; }
             o = fresh;
@@ -602,20 +602,20 @@ namespace Adugpc
         void Edit()
         {
             var r = list.SelectedItem as AttrRow;
-            if (r == null) { Msg.Show(owner, "Bitte ein Attribut auswählen.", "ADUGPC"); return; }
+            if (r == null) { Msg.Show(owner, "Bitte ein Attribut auswählen.", "ADUCGPC"); return; }
             if (r.Def == null || !r.Def.Editable)
             {
-                Msg.Show(owner, "„" + r.Name + "“ (" + (r.Def == null ? "Syntax unbekannt" : r.Def.SyntaxName) + ") lässt sich in ADUGPC nicht bearbeiten.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                Msg.Show(owner, "„" + r.Name + "“ (" + (r.Def == null ? "Syntax unbekannt" : r.Def.SyntaxName) + ") lässt sich in ADUCGPC nicht bearbeiten.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             if (AttrFormat.SecretAttrs.Contains(r.Name))
             {
-                Msg.Show(owner, "„" + r.Name + "“ enthält geheime Daten (Kennwort, LAPS, BitLocker); ADUGPC zeigt und ändert es nicht.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                Msg.Show(owner, "„" + r.Name + "“ enthält geheime Daten (Kennwort, LAPS, BitLocker); ADUCGPC zeigt und ändert es nicht.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             if (!r.Writable || r.Def.SystemOnly)
             {
-                Msg.Show(owner, "„" + r.Name + "“ kann Ihr Konto nicht ändern (keine Berechtigung, oder das System verwaltet das Attribut selbst).", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                Msg.Show(owner, "„" + r.Name + "“ kann Ihr Konto nicht ändern (keine Berechtigung, oder das System verwaltet das Attribut selbst).", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             List<object> values = AttrValueDialog.Ask(owner, r.Def, r.Values);
@@ -639,9 +639,9 @@ namespace Adugpc
             }
             else if (shown.Count == 0)
             {
-                // Leeren: Die alten Werte werden vorher in eine Datei gesichert; ab 2 Werten fragt ADUGPC ein zweites Mal.
+                // Leeren: Die alten Werte werden vorher in eine Datei gesichert; ab 2 Werten fragt ADUCGPC ein zweites Mal.
                 if (r.Values.Count > 1 && Msg.Show(owner, "Wirklich alle " + r.Values.Count + " Werte von „" + r.Name + "“ entfernen?\nDie alten Werte werden vorher in eine Datei gesichert.",
-                        "ADUGPC – Leeren bestätigen", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                        "ADUCGPC – Leeren bestätigen", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 string saved;
                 try
                 {
@@ -649,7 +649,7 @@ namespace Adugpc
                     if (raw.Count != r.Values.Count) throw new InvalidOperationException("auf dem Server stehen jetzt " + raw.Count + " statt " + r.Values.Count + " Werte; bitte neu laden");
                     saved = SaveValues(o.Dn, r.Name, raw);
                 }
-                catch (Exception ex) { Msg.Show(owner, "Die alten Werte ließen sich nicht sichern (" + ex.Message + "). Es wurde nichts geändert.", "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+                catch (Exception ex) { Msg.Show(owner, "Die alten Werte ließen sich nicht sichern (" + ex.Message + "). Es wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 var changes = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase) { { r.Name, values } };
                 lines.Add("Alt: " + (r.Values.Count > 1 ? "alle " + r.Values.Count + " Werte" : r.Values[0]) + " – gesichert in " + saved);
                 lines.Add("Neu: <nicht festgelegt>");
@@ -685,7 +685,7 @@ namespace Adugpc
                 try { foreach (object v in dir.RawValues(o.Dn, r.Name)) rawByShown[AttrFormat.Display(r.Name, v)] = v; }
                 catch (Exception) { }
                 try { remove = removed.Select(v => rawByShown.ContainsKey(v) ? rawByShown[v] : AttrFormat.ToWire(r.Def, v)).ToList(); }
-                catch (FormatException ex) { Msg.Show(owner, "Ein zu entfernender Wert lässt sich nicht genau bestimmen: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+                catch (FormatException ex) { Msg.Show(owner, "Ein zu entfernender Wert lässt sich nicht genau bestimmen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
                 List<object> add = addIdx.Select(i => values[i]).ToList();
                 lines.Add("Bisher: " + r.Values.Count + " Werte, danach: " + (r.Values.Count - removed.Count + add.Count) + " Werte");
                 if (removed.Count > 0) lines.Add("Entfernen: " + string.Join("; ", removed));
@@ -704,7 +704,7 @@ namespace Adugpc
 
     public partial class AttributeEditor
     {
-        // Alte Werte vor dem Leeren sichern: %LOCALAPPDATA%\ADUGPC\Wertesicherung\JJJJMMTT-HHMMSS-Attribut.txt
+        // Alte Werte vor dem Leeren sichern: %LOCALAPPDATA%\ADUCGPC\Wertesicherung\JJJJMMTT-HHMMSS-Attribut.txt
         // Je Wert eine Zeile: Text wie gespeichert, Binärwerte und mehrzeiliger Text als „base64:…“. Nie überschreiben.
         internal static string SaveValues(string dn, string attr, List<object> values)
         {

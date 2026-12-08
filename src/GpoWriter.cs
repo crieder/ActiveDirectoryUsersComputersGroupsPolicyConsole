@@ -1,6 +1,6 @@
-﻿// ADUGPC - Schreiben: GPO-Verknüpfungen, Vererbung, GPOs anlegen/ändern/löschen, Sicherung und Wiederherstellung.
+﻿// ADUCGPC - Schreiben: GPO-Verknüpfungen, Vererbung, GPOs anlegen/ändern/löschen, Sicherung und Wiederherstellung.
 // Echtes AD über die COM-Schnittstelle der Gruppenrichtlinienverwaltung (GPMC), Testdomäne im Speicher.
-// Jede Änderung wird mit Benutzer und Uhrzeit in %LOCALAPPDATA%\ADUGPC\Aenderungen.log protokolliert.
+// Jede Änderung wird mit Benutzer und Uhrzeit in %LOCALAPPDATA%\ADUCGPC\Aenderungen.log protokolliert.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -12,7 +12,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class BackupInfo
     {
@@ -34,7 +34,7 @@ namespace Adugpc
 
     public abstract class GpoWriter
     {
-        public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ADUGPC");
+        public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ADUCGPC");
         public static string LogFile { get { return Path.Combine(DataFolder, "Aenderungen.log"); } }
         static string BackupIndex { get { return Path.Combine(DataFolder, "Sicherungen.json"); } }
         public static string BackupRoot { get { return Path.Combine(DataFolder, "Sicherungen"); } }
@@ -174,10 +174,10 @@ namespace Adugpc
             List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
             // Jeder Eintrag muss genau „[LDAP://…;Zahl]“ sein (wie DirectoryBase.Links zählt); sonst stimmt die Reihenfolge nicht.
             if (string.Concat(items) != raw || items.Any(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^\[LDAP://[^;\]\[]+;\d+\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
-                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUGPC ändert es nicht.");
+                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUCGPC ändert es nicht.");
             string g = gpoGuid.Trim('{', '}');
             List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf("{" + g + "}", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            if (hits.Count != 1) throw new InvalidOperationException(hits.Count == 0 ? "Die Verknüpfung wurde nicht gefunden." : "Das GPO ist hier mehrfach verknüpft; ADUGPC ändert die Reihenfolge nicht.");
+            if (hits.Count != 1) throw new InvalidOperationException(hits.Count == 0 ? "Die Verknüpfung wurde nicht gefunden." : "Das GPO ist hier mehrfach verknüpft; ADUCGPC ändert die Reihenfolge nicht.");
             if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", "Die Reihenfolge muss zwischen 1 und " + items.Count + " liegen.");
             if (items.Count - hits[0] != fromOrder)
                 throw new InvalidOperationException("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt " + (items.Count - hits[0]) + " statt " + fromOrder + "); es wurde nichts geändert. Bitte die Ansicht aktualisieren.");
@@ -317,7 +317,7 @@ namespace Adugpc
         T Sta<T>(Func<object, object, T> work)   // work(gpm, constants)
         {
             Type t = Type.GetTypeFromProgID("GPMgmt.GPM");
-            if (t == null) throw new InvalidOperationException("Für Änderungen an Gruppenrichtlinien braucht ADUGPC die Gruppenrichtlinienverwaltung (RSAT) auf diesem PC.");
+            if (t == null) throw new InvalidOperationException("Für Änderungen an Gruppenrichtlinien braucht ADUCGPC die Gruppenrichtlinienverwaltung (RSAT) auf diesem PC.");
             T result = default(T);
             Exception error = null;
             var th = new Thread(() =>

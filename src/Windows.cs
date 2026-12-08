@@ -1,4 +1,4 @@
-// ADUGPC - Inhaltsliste (Tab „Inhalt“), Suche, Eingabedialog.
+// ADUCGPC - Inhaltsliste (Tab „Inhalt“), Suche, Eingabedialog.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,7 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     // Objektliste wie in ADUC (erweiterte Ansicht). Doppelklick auf einen Container öffnet ihn,
     // auf ein Objekt die Eigenschaften; Umschalt öffnet ein neues Fenster ab dieser Stelle.
@@ -136,12 +136,12 @@ namespace Adugpc
         static readonly string[][] Topics =
         {
             new[] { "Baum und Fenster", "Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert, Strg+F sucht." },
-            new[] { "Änderungen", "Jede Änderung zeigt vorher, was geändert wird, und läuft erst nach „OK“. Sie wird vorher und mit Ergebnis protokolliert (" + GpoWriter.LogFile + "); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUGPC nie. Fehlen Ihrem Konto die Rechte, meldet ADUGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller." },
-            new[] { "Neu anlegen", "Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Computer. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS). Ein neues Computerkonto erhält ein Zufallskennwort; nur mit „Prä-Windows 2000“ ist es wie in ADUC der Name in Kleinbuchstaben. Namen prüft ADUGPC vor dem Anlegen, etwas strenger als ADUC: Computer höchstens 15 Zeichen, nur Buchstaben, Ziffern und Bindestrich (kein Unterstrich, wegen DNS); Anmeldenamen höchstens 20, Gruppennamen höchstens 64 Zeichen." },
+            new[] { "Änderungen", "Jede Änderung zeigt vorher, was geändert wird, und läuft erst nach „OK“. Sie wird vorher und mit Ergebnis protokolliert (" + GpoWriter.LogFile + "); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUCGPC nie. Fehlen Ihrem Konto die Rechte, meldet ADUCGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUCGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUCGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller." },
+            new[] { "Neu anlegen", "Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Computer. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS). Ein neues Computerkonto erhält ein Zufallskennwort; nur mit „Prä-Windows 2000“ ist es wie in ADUC der Name in Kleinbuchstaben. Namen prüft ADUCGPC vor dem Anlegen, etwas strenger als ADUC: Computer höchstens 15 Zeichen, nur Buchstaben, Ziffern und Bindestrich (kein Unterstrich, wegen DNS); Anmeldenamen höchstens 20, Gruppennamen höchstens 64 Zeichen." },
             new[] { "Eigenschaften", "Doppelklick auf ein Objekt. Benutzer: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren, Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation. Gruppen, Computer und OUs: Allgemein und „Verwaltet von“. Änderungen mit „Übernehmen“ oder „OK“." },
-            new[] { "Attribut-Editor", "Im Eigenschaften-Fenster: alle Attribute des Objekts, auf Wunsch nur die mit Werten. Doppelklick bearbeitet; ADUGPC prüft das Format (Zahl, Datum, Hex, DN …). Bei mehrwertigen Attributen (z. B. member) schreibt ADUGPC nur die hinzugefügten und entfernten Werte; alle übrigen bleiben unberührt, auch bei Gruppen mit mehr als 1500 Mitgliedern. Vor dem Leeren eines Attributs sichert ADUGPC die alten Werte im Ordner „Wertesicherung“ neben dem Protokoll; ab zwei Werten fragt es ein zweites Mal. Was Ihr Konto nicht schreiben darf, bleibt gesperrt. Wie in ADSIEdit lassen sich auch Systemobjekte wie „RID Set“ oder „NTDS Settings“ bearbeiten; dort nur mit genauer Kenntnis ändern." },
+            new[] { "Attribut-Editor", "Im Eigenschaften-Fenster: alle Attribute des Objekts, auf Wunsch nur die mit Werten. Doppelklick bearbeitet; ADUCGPC prüft das Format (Zahl, Datum, Hex, DN …). Bei mehrwertigen Attributen (z. B. member) schreibt ADUCGPC nur die hinzugefügten und entfernten Werte; alle übrigen bleiben unberührt, auch bei Gruppen mit mehr als 1500 Mitgliedern. Vor dem Leeren eines Attributs sichert ADUCGPC die alten Werte im Ordner „Wertesicherung“ neben dem Protokoll; ab zwei Werten fragt es ein zweites Mal. Was Ihr Konto nicht schreiben darf, bleibt gesperrt. Wie in ADSIEdit lassen sich auch Systemobjekte wie „RID Set“ oder „NTDS Settings“ bearbeiten; dort nur mit genauer Kenntnis ändern." },
             new[] { "Gespeicherte Abfragen", "Im Baum unter „Gespeicherte Abfragen“: Rechtsklick → Neue Abfrage. Vorlagen (z. B. deaktivierte Konten, seit 90 Tagen nicht angemeldet) oder ein eigener LDAP-Filter. {TAGE:n} steht beim Ausführen für „vor n Tagen“. Export und Import als Datei; gespeichert wird nur auf diesem PC." },
-            new[] { "Gruppenrichtlinien", "GPOs erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, WMI- und Sicherheitsfilter, Sicherung und Wiederherstellung, Administrative Vorlagen. Vor jeder Änderung an einem bestehenden GPO legt ADUGPC eine Sicherung an (außer beim Wiederherstellen aus einer Sicherung). Änderungen an GPOs und Verknüpfungen brauchen die Gruppenrichtlinienverwaltung (RSAT). „Bearbeiten …“ öffnet den Gruppenrichtlinienverwaltungs-Editor (RSAT)." },
+            new[] { "Gruppenrichtlinien", "GPOs erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, WMI- und Sicherheitsfilter, Sicherung und Wiederherstellung, Administrative Vorlagen. Vor jeder Änderung an einem bestehenden GPO legt ADUCGPC eine Sicherung an (außer beim Wiederherstellen aus einer Sicherung). Änderungen an GPOs und Verknüpfungen brauchen die Gruppenrichtlinienverwaltung (RSAT). „Bearbeiten …“ öffnet den Gruppenrichtlinienverwaltungs-Editor (RSAT)." },
             new[] { "Design", "Ansicht → Design: Hell, Dunkel oder wie Windows." }
         };
 
@@ -149,7 +149,7 @@ namespace Adugpc
         {
             var w = new Window
             {
-                Title = "ADUGPC – Kurzanleitung", Owner = owner, Width = 640, Height = 560, Icon = Glyphs.AppIcon, ShowInTaskbar = false,
+                Title = "ADUCGPC – Kurzanleitung", Owner = owner, Width = 640, Height = 560, Icon = Glyphs.AppIcon, ShowInTaskbar = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
             };
             var p = new StackPanel { Margin = new Thickness(16) };

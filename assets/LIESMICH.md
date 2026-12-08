@@ -1,4 +1,4 @@
-# ADUGPC – App-Icon (Entwurf A „Baum“, Owner-Wahl 04.12.2026)
+# ADUCGPC – App-Icon (Entwurf A „Baum“, Owner-Wahl 04.12.2026)
 
 | Datei | Zweck |
 |---|---|

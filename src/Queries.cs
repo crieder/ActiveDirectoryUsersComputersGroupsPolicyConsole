@@ -1,5 +1,5 @@
-// ADUGPC - Gespeicherte Abfragen wie in ADUC: Name, Beschreibung, Stamm, Unterordner, LDAP-Filter.
-// Gespeichert in %APPDATA%\ADUGPC\abfragen.json (nur auf diesem PC, keine Änderung im AD). Export/Import als JSON-Datei.
+// ADUCGPC - Gespeicherte Abfragen wie in ADUC: Name, Beschreibung, Stamm, Unterordner, LDAP-Filter.
+// Gespeichert in %APPDATA%\ADUCGPC\abfragen.json (nur auf diesem PC, keine Änderung im AD). Export/Import als JSON-Datei.
 // Platzhalter {TAGE:n} im Filter steht beim Ausführen für „vor n Tagen“ (FILETIME), z. B. für lastLogonTimestamp.
 using System;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class SavedQuery
     {
@@ -29,7 +29,7 @@ namespace Adugpc
 
     public static class QueryStore
     {
-        public static string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUGPC", "abfragen.json");
+        public static string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "abfragen.json");
 
         // Vorlagen für den Dialog; {0} wird durch den eingegebenen Wert ersetzt.
         public static readonly string[][] Templates =
@@ -183,7 +183,7 @@ namespace Adugpc
             cm.Items.Add(Lists.Mi("Abfrage exportieren …", null, (s, e) => ExportQueries(new List<SavedQuery> { cur }, cur.Name)));
             cm.Items.Add(Lists.Mi("Abfrage löschen", null, (s, e) =>
             {
-                if (Msg.Show(this, "Gespeicherte Abfrage „" + cur.Name + "“ löschen?\n(Nur die Abfrage auf diesem PC; im Active Directory ändert sich nichts.)", "ADUGPC",
+                if (Msg.Show(this, "Gespeicherte Abfrage „" + cur.Name + "“ löschen?\n(Nur die Abfrage auf diesem PC; im Active Directory ändert sich nichts.)", "ADUCGPC",
                         MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK)
                     SaveQuery(() => QueryStore.Remove(cur.Id));
             }));
@@ -192,7 +192,7 @@ namespace Adugpc
         void SaveQuery(Action save)
         {
             try { save(); }
-            catch (Exception ex) { Msg.Show(this, "Die Abfragen ließen sich nicht speichern:\n" + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            catch (Exception ex) { Msg.Show(this, "Die Abfragen ließen sich nicht speichern:\n" + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             foreach (MainWindow w in Application.Current.Windows.OfType<MainWindow>()) w.ReloadQueries();
         }
 
@@ -216,20 +216,20 @@ namespace Adugpc
 
         void ExportQueries(List<SavedQuery> list, string name)
         {
-            if (list.Count == 0) { Msg.Show(this, "Es gibt keine gespeicherten Abfragen.", "ADUGPC"); return; }
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "ADUGPC-Abfragen (*.json)|*.json", FileName = name + ".json" };
+            if (list.Count == 0) { Msg.Show(this, "Es gibt keine gespeicherten Abfragen.", "ADUCGPC"); return; }
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "ADUCGPC-Abfragen (*.json)|*.json", FileName = name + ".json" };
             if (dlg.ShowDialog(this) != true) return;
             try { File.WriteAllText(dlg.FileName, QueryStore.Serialize(list), new UTF8Encoding(false)); }
-            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void ImportQueries()
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "ADUGPC-Abfragen (*.json)|*.json" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "ADUCGPC-Abfragen (*.json)|*.json" };
             if (dlg.ShowDialog(this) != true) return;
             int n = 0;
             SaveQuery(() => n = QueryStore.Import(File.ReadAllText(dlg.FileName, Encoding.UTF8)));
-            if (n > 0) Msg.Show(this, n + (n == 1 ? " Abfrage importiert." : " Abfragen importiert."), "ADUGPC");
+            if (n > 0) Msg.Show(this, n + (n == 1 ? " Abfrage importiert." : " Abfragen importiert."), "ADUCGPC");
         }
     }
 

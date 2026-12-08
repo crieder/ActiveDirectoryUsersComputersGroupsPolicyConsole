@@ -1,4 +1,4 @@
-// ADUGPC - Tab „Administrative Vorlagen“ eines GPO: konfigurierte Richtlinien (Computer und Benutzer) anzeigen,
+// ADUCGPC - Tab „Administrative Vorlagen“ eines GPO: konfigurierte Richtlinien (Computer und Benutzer) anzeigen,
 // hinzufügen und ändern (Aktiviert / Deaktiviert / Nicht konfiguriert, Werte). Schreiben über GpoWriter.SetPolicy
 // mit Bestätigung, Sicherung und Protokoll; alles Weitere über „Erweitert bearbeiten …“ im Gruppenrichtlinien-Editor.
 using System;
@@ -11,7 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public partial class MainWindow
     {
@@ -71,7 +71,7 @@ namespace Adugpc
             {
                 var r = lv.SelectedItem as Row;
                 Tuple<AdmxPolicy, bool> pu;
-                if (r == null || !map.TryGetValue(r, out pu)) { Msg.Show(this, "Bitte eine Einstellung mit Vorlage auswählen. Zusätzliche Registrierungseinstellungen lassen sich nur im Gruppenrichtlinien-Editor ändern.", "ADUGPC"); return; }
+                if (r == null || !map.TryGetValue(r, out pu)) { Msg.Show(this, "Bitte eine Einstellung mit Vorlage auswählen. Zusätzliche Registrierungseinstellungen lassen sich nur im Gruppenrichtlinien-Editor ändern.", "ADUCGPC"); return; }
                 EditPolicy(g, pu.Item1, pu.Item2, t.Pol[pu.Item2 ? 1 : 0]);
             };
             bool canWrite = dir.Writer != null && t.Store != null;
@@ -177,7 +177,7 @@ namespace Adugpc
             Action take = () =>
             {
                 var r = lv.SelectedItem as Row;
-                if (r == null) { Msg.Show(w, "Bitte eine Einstellung auswählen.", "ADUGPC"); return; }
+                if (r == null) { Msg.Show(w, "Bitte eine Einstellung auswählen.", "ADUCGPC"); return; }
                 result = Tuple.Create(map[r], scope.SelectedIndex == 1);
                 w.DialogResult = true;
             };
@@ -272,7 +272,7 @@ namespace Adugpc
                 st = rb[1].IsChecked == true ? PolicyState.Enabled : rb[2].IsChecked == true ? PolicyState.Disabled : PolicyState.NotConfigured;
                 vals = getters.ToDictionary(kv => kv.Key, kv => kv.Value());
                 try { PolicyLogic.Apply(p, new List<PolEntry>(), st, vals); }   // Eingaben prüfen, bevor bestätigt wird
-                catch (InvalidOperationException ex) { Msg.Show(w, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                catch (InvalidOperationException ex) { Msg.Show(w, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
                 w.DialogResult = true;
             };
             root.Children.Add(head); root.Children.Add(bar); root.Children.Add(grid);

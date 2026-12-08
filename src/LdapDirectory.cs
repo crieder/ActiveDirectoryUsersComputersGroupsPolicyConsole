@@ -1,5 +1,5 @@
-// ADUGPC - Zugriff auf Active Directory über LDAP/ADSI (ohne RSAT); Schreiben über AdWriter.
-// Angemeldet wird mit dem aktuellen Windows-Konto; ADUGPC fragt und speichert keine Kennwörter.
+// ADUCGPC - Zugriff auf Active Directory über LDAP/ADSI (ohne RSAT); Schreiben über AdWriter.
+// Angemeldet wird mit dem aktuellen Windows-Konto; ADUCGPC fragt und speichert keine Kennwörter.
 using System;
 using System.Collections.Generic;
 using System.DirectoryServices;
@@ -13,7 +13,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class LdapDirectory : DirectoryBase
     {

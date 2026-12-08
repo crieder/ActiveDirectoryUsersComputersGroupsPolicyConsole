@@ -1,4 +1,4 @@
-// ADUGPC - Administrative Vorlagen: ADMX/ADML lesen und eine Richtlinie gegen Registry.pol auswerten bzw. anwenden.
+// ADUCGPC - Administrative Vorlagen: ADMX/ADML lesen und eine Richtlinie gegen Registry.pol auswerten bzw. anwenden.
 // Regeln wie im Gruppenrichtlinien-Editor: valueName/enabledValue/disabledValue, enabledList/disabledList, Elemente
 // (boolean, decimal, longDecimal, text, multiText, enum, list); deaktiviert = Löschmarken „**del.“ bzw. „**delvals.“.
 using System;
@@ -8,7 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public enum PolicyState { NotConfigured, Enabled, Disabled }
 

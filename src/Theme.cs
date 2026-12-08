@@ -1,4 +1,4 @@
-// ADUGPC - Design Hell / Dunkel / System. Hell ist der unveränderte Windows-Standard; Dunkel hängt Dunkel.xaml ein,
+// ADUCGPC - Design Hell / Dunkel / System. Hell ist der unveränderte Windows-Standard; Dunkel hängt Dunkel.xaml ein,
 // färbt die Symbole um und schaltet den Fenstertitel über DWM dunkel. „System“ folgt der Windows-App-Einstellung live.
 using System;
 using System.IO;
@@ -9,7 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using Microsoft.Win32;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public enum ThemeMode { Hell, Dunkel, System }
 
@@ -21,7 +21,7 @@ namespace Adugpc
         static ResourceDictionary dark;
         static bool applied;
 
-        static string SettingsFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUGPC", "design.txt"); } }
+        static string SettingsFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "design.txt"); } }
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
@@ -65,7 +65,7 @@ namespace Adugpc
             if (d)
             {
                 if (dark == null)
-                    using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream("Adugpc.Dunkel.xaml"))
+                    using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Dunkel.xaml"))
                         dark = (ResourceDictionary)XamlReader.Load(s);
                 if (!merged.Contains(dark)) merged.Add(dark);
             }
@@ -97,7 +97,7 @@ namespace Adugpc
     }
 }
 
-namespace Adugpc
+namespace Aducgpc
 {
     using System.Collections.Generic;
     using System.Windows.Controls;

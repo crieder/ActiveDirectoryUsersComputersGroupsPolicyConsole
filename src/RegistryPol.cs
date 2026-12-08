@@ -1,4 +1,4 @@
-// ADUGPC - Registry.pol (PReg, Version 1) lesen und schreiben.
+// ADUCGPC - Registry.pol (PReg, Version 1) lesen und schreiben.
 // Aufbau: "PReg" 01 00 00 00, dann Einträge [Schlüssel;Wert;Typ;Größe;Daten] – Klammern, Semikolons und Texte in UTF-16LE.
 using System;
 using System.Collections.Generic;
@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class PolEntry
     {

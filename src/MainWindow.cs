@@ -1,4 +1,4 @@
-// ADUGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
+// ADUCGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
 // Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
 using System;
 using System.Collections.Generic;
@@ -12,7 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public enum NodeKind { Root, Forest, DomainsFolder, Domain, Ou, Container, GpoLink, GposFolder, Gpo, WmiFolder, WmiFilter, SitesFolder, Site, QueriesFolder, Query }
 
@@ -21,7 +21,7 @@ namespace Adugpc
         public NodeKind Kind;
         public string Title, Dn, Glyph, Suffix;
         public string Som;  // bei Verknüpfungen: Domäne, OU oder Standort, an dem das GPO verknüpft ist
-        public bool Logo;   // Stammknoten „ADUGPC“ zeigt das Logo statt eines Symbols
+        public bool Logo;   // Stammknoten „ADUCGPC“ zeigt das Logo statt eines Symbols
         public Brush Brush;
         public DomainInfo Domain;
         public SavedQuery Query;   // bei gespeicherten Abfragen
@@ -57,8 +57,8 @@ namespace Adugpc
         {
             this.dir = dir;
             this.focusDn = focusDn;
-            Node rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUGPC", Logo = true };
-            Title = rootNode.Logo ? "ADUGPC" : "ADUGPC – " + rootNode.Title;
+            Node rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUCGPC", Logo = true };
+            Title = rootNode.Logo ? "ADUCGPC" : "ADUCGPC – " + rootNode.Title;
             Width = 1180; Height = 740;
             Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
@@ -113,7 +113,7 @@ namespace Adugpc
             };
             var help = new MenuItem { Header = "_Hilfe" };
             help.Items.Add(Lists.Mi("Kurzanleitung", "F1", (s, e) => HelpWindow.Show(this)));
-            help.Items.Add(Lists.Mi("Info über ADUGPC", null, (s, e) => About()));
+            help.Items.Add(Lists.Mi("Info über ADUCGPC", null, (s, e) => About()));
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
 
             var grid = new Grid();
@@ -546,7 +546,7 @@ namespace Adugpc
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi("Tab löschen …", null, (s, e) =>
             {
-                if (Msg.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUGPC",
+                if (Msg.Show(this, "Die gespeicherte Ansicht „" + f.Name + "“ löschen?\nIm Active Directory ändert sich dadurch nichts.", "ADUCGPC",
                     MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
                 if (!TrySave(() => FilterStore.Remove(f.Id))) return;
                 if (t.IsSelected) tabs.SelectedIndex = 0;
@@ -616,7 +616,7 @@ namespace Adugpc
         bool TrySave(Action save)
         {
             try { save(); return true; }
-            catch (Exception ex) { Msg.Show(this, "Die Ansicht konnte nicht gespeichert werden: " + ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+            catch (Exception ex) { Msg.Show(this, "Die Ansicht konnte nicht gespeichert werden: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         }
 
         static string HeaderText(TabItem t)
@@ -820,10 +820,10 @@ namespace Adugpc
             try
             {
                 AdObject o = dir.Get(dn);
-                if (o == null) { Msg.Show(this, "Das Objekt wurde nicht gefunden.", "ADUGPC"); return; }
+                if (o == null) { Msg.Show(this, "Das Objekt wurde nicht gefunden.", "ADUCGPC"); return; }
                 new PropertiesWindow(o, this, dir).Show();
             }
-            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void NewWindowFromFocus()
@@ -856,11 +856,11 @@ namespace Adugpc
         {
             var t = tabs.SelectedItem as TabItem;
             ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
-            if (lv == null) { Msg.Show(this, "Dieser Tab enthält keine Liste.", "ADUGPC"); return; }
+            if (lv == null) { Msg.Show(this, "Dieser Tab enthält keine Liste.", "ADUCGPC"); return; }
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV-Datei (*.csv)|*.csv", FileName = (current == null ? "Liste" : current.Title) + " - " + HeaderText(t) + ".csv" };
             if (dlg.ShowDialog(this) != true) return;
             try { Lists.ExportCsv(lv, dlg.FileName); }
-            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         void SearchDialog()
@@ -881,14 +881,14 @@ namespace Adugpc
         {
             var w = new Window
             {
-                Title = "Info über ADUGPC", Owner = this, Icon = Glyphs.AppIcon, SizeToContent = SizeToContent.WidthAndHeight,
+                Title = "Info über ADUCGPC", Owner = this, Icon = Glyphs.AppIcon, SizeToContent = SizeToContent.WidthAndHeight,
                 ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
                 FontFamily = FontFamily, FontSize = 12
             };
             var name = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             name.Children.Add(Glyphs.Logo(48, new Thickness(0, 0, 12, 0)));
             var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            title.Children.Add(new TextBlock { Text = "ADUGPC", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            title.Children.Add(new TextBlock { Text = "ADUCGPC", FontSize = 22, FontWeight = FontWeights.SemiBold });
             title.Children.Add(new TextBlock { Text = "Version " + App.Version, Foreground = Glyphs.Dark });
             name.Children.Add(title);
             var ok = new Button { Content = "OK", Width = 80, IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

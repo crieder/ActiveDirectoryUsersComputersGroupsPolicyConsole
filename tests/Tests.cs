@@ -1,9 +1,9 @@
-// ADUGPC - Logiktests gegen die eingebaute Testdomäne corp.test.
+// ADUCGPC - Logiktests gegen die eingebaute Testdomäne corp.test.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public static class Tests
     {
@@ -54,7 +54,7 @@ namespace Adugpc
 
             // Abfragen speichern, exportieren, importieren
             string keep = QueryStore.FilePath;
-            QueryStore.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-abfragen-" + Guid.NewGuid().ToString("N") + ".json");
+            QueryStore.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-test-abfragen-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
                 QueryStore.Put(new SavedQuery { Name = "Deaktiviert", BaseDn = dom, Filter = QueryStore.Templates[1][1], Subtree = true });
@@ -312,7 +312,7 @@ namespace Adugpc
             Check(new GpoFilter { Text = " a ", Status = null }.SameCriteria(new GpoFilter { Text = "a", Status = GpoFilter.All }), "SameCriteria mit Leerwerten");
 
             // Gespeicherte Ansichten
-            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-" + Guid.NewGuid().ToString("N"), "gpo-filter.json");
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-test-" + Guid.NewGuid().ToString("N"), "gpo-filter.json");
             FilterStore.FilePath = tmp;
             Eq(0, FilterStore.For("corp.test").Count, "noch keine Ansichten");
             var fa = new GpoFilter { Domain = "corp.test", Name = "Basis", Color = "#C0504D", Text = "basis" };
@@ -339,7 +339,7 @@ namespace Adugpc
             Check(mv[0].Guid == dl[1].Guid && mv[0].Order == 1 && mv[0].Enforced && mv[1].Order == 2, "Verschieben nach oben behält Erzwungen");
 
             // Schreiben in der Testdomäne (eigene Instanz)
-            GpoWriter.DataFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-test-" + Guid.NewGuid().ToString("N"));
+            GpoWriter.DataFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-test-" + Guid.NewGuid().ToString("N"));
             MockDirectory m = MockDirectory.FromResource();
             GpoWriter w = m.Writer;
             DomainInfo md = m.Domains()[0];
@@ -405,7 +405,7 @@ namespace Adugpc
             Check(Ad.IsDisabled(m.Get(usr)) && m.Get(usr).Attr("sAMAccountName") == "mmuster", "Benutzer deaktiviert angelegt");
             Check(MainWindow.NoPassword(m.Get(usr)), "neuer Benutzer ohne Kennwort erkannt (Warnung beim Aktivieren)");
             string oldStore = Connections.Store;
-            Connections.Store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adugpc-verbindungen-" + Guid.NewGuid().ToString("N") + ".txt");
+            Connections.Store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-verbindungen-" + Guid.NewGuid().ToString("N") + ".txt");
             try
             {
                 for (int i = 1; i <= 12; i++) Connections.Remember("dc" + i + ".firma.local");
@@ -484,7 +484,7 @@ namespace Adugpc
             Dictionary<string, string> sv = PolicyLogic.Values(pol("Sperre"), cm);
             Check(sv["Sekunden"] == "600" && sv["Hinweis"] == "1", "Sperre-Werte gelesen");
             Eq("srv-file01\nsrv-print01", PolicyLogic.Values(pol("Server"), cm)["Liste"], "Liste gelesen");
-            Eq("Software\\Policies\\ADUGPC\\Demo\\Extra|Unbekannt", string.Join(",", PolicyLogic.Unmatched(store.Policies, cm).Select(x => x.Key + "|" + x.Value)), "Eintrag ohne Vorlage erkannt");
+            Eq("Software\\Policies\\ADUCGPC\\Demo\\Extra|Unbekannt", string.Join(",", PolicyLogic.Unmatched(store.Policies, cm).Select(x => x.Key + "|" + x.Value)), "Eintrag ohne Vorlage erkannt");
             List<PolEntry> ku = w3.ReadPolicies(kiosk, true);
             Eq(PolicyState.Enabled, PolicyLogic.State(pol("TaskMgr"), ku), "Task-Manager aktiviert");
             Eq("1", PolicyLogic.Values(pol("Hintergrund"), ku)["Stil"], "Enum-Auswahl gelesen");
@@ -525,7 +525,7 @@ namespace Adugpc
             {
                 try
                 {
-                    using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Adugpc.Dunkel.xaml"))
+                    using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Dunkel.xaml"))
                         keys = ((System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(s)).Count;
                 }
                 catch (Exception ex) { xamlError = ex.Message; }

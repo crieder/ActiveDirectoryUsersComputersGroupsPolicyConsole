@@ -1,4 +1,4 @@
-// ADUGPC - Datenmodell und gemeinsame Logik für LDAP und Testdomäne.
+// ADUCGPC - Datenmodell und gemeinsame Logik für LDAP und Testdomäne.
 // C# 5 (eingebauter csc von .NET Framework 4.8).
 using System;
 using System.Collections.Generic;
@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Adugpc
+namespace Aducgpc
 {
     public class AdObject
     {
@@ -265,7 +265,7 @@ namespace Adugpc
                     if (t.Length == 0) throw new FormatException("Bitte einen Wert eingeben; zum Leeren „Löschen“ verwenden.");
                     return text;
             }
-            throw new FormatException("Attribute mit der Syntax „" + d.SyntaxName + "“ lassen sich in ADUGPC nicht bearbeiten.");
+            throw new FormatException("Attribute mit der Syntax „" + d.SyntaxName + "“ lassen sich in ADUCGPC nicht bearbeiten.");
         }
 
         // Anmeldezeiten (logonHours): 21 Byte, Bit 0 von Byte 0 = Sonntag 00–01 Uhr UTC. Das Raster ist in Ortszeit,
@@ -365,7 +365,7 @@ namespace Adugpc
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
         {
-            hint = "Die Einstellungen zeigt ADUGPC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
+            hint = "Die Einstellungen zeigt ADUCGPC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
             return null;
         }
 
@@ -812,7 +812,7 @@ namespace Adugpc
         }
 
         // Systemkritische Objekte (Domänencontroller, krbtgt, isCriticalSystemObject): Löschen, Verschieben und
-        // Deaktivieren sperrt ADUGPC. Liefert den Grund oder null.
+        // Deaktivieren sperrt ADUCGPC. Liefert den Grund oder null.
         public const string CriticalObject = "systemkritisches Objekt";
 
         public static string CriticalReason(AdObject o)

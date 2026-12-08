@@ -1,9 +1,9 @@
-// ADUGPC - Einstieg, Startparameter, Verbindungsdialog.
-//   ADUGPC.exe                     aktuelle Domäne des angemeldeten Benutzers
-//   ADUGPC.exe /server dc01.firma.local
-//   ADUGPC.exe /demo               eingebaute Testdomäne corp.test
-//   ADUGPC.exe /mock datei.json    Testdomäne aus Datei
-//   ADUGPC.exe /design hell|dunkel|system   Design nur für diesen Start
+// ADUCGPC - Einstieg, Startparameter, Verbindungsdialog.
+//   ADUCGPC.exe                     aktuelle Domäne des angemeldeten Benutzers
+//   ADUCGPC.exe /server dc01.firma.local
+//   ADUCGPC.exe /demo               eingebaute Testdomäne corp.test
+//   ADUCGPC.exe /mock datei.json    Testdomäne aus Datei
+//   ADUCGPC.exe /design hell|dunkel|system   Design nur für diesen Start
 //   Prüfhilfe: /snapshot bild.png [/select "A>B>C"] [/tab "Name"] [/newwindow]
 using System;
 using System.Reflection;
@@ -12,15 +12,15 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-[assembly: AssemblyTitle("ADUGPC")]
-[assembly: AssemblyProduct("ADUGPC")]
+[assembly: AssemblyTitle("ADUCGPC")]
+[assembly: AssemblyProduct("ADUCGPC")]
 [assembly: AssemblyCompany("Software.Solutions.ForYou.at")]
 [assembly: AssemblyCopyright("Copyright © 2026 Software.Solutions.ForYou.at")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 [assembly: AssemblyInformationalVersion("1.0.0")]
 
-namespace Adugpc
+namespace Aducgpc
 {
     public static class App
     {
@@ -57,7 +57,7 @@ namespace Adugpc
             {
                 string file = LogError(e.Exception);
                 if (snapshot != null) { app.Shutdown(4); e.Handled = true; return; }
-                Msg.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUGPC", MessageBoxButton.OK, MessageBoxImage.Error);
+                Msg.Show("Unerwarteter Fehler: " + e.Exception.Message + "\n\nDetails: " + file, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
             DirectoryBase dir;
@@ -83,7 +83,7 @@ namespace Adugpc
 
         static string LogError(Exception ex)
         {
-            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ADUGPC-Fehler.log");
+            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ADUCGPC-Fehler.log");
             try { System.IO.File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + ex + Environment.NewLine + Environment.NewLine); }
             catch (System.IO.IOException) { }
             return file;
@@ -96,7 +96,7 @@ namespace Adugpc
             {
                 var w = new Window
                 {
-                    Title = "ADUGPC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                    Title = "ADUCGPC – Verbindung", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                     WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, Icon = Glyphs.AppIcon
                 };
                 // Bearbeitbares Auswahlfeld: zuletzt verwendet, aktuelle Domäne, gefundene DCs; freie Eingabe bleibt möglich.
