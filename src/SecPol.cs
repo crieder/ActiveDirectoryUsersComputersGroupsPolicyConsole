@@ -536,6 +536,26 @@ namespace Aducgpc
             return list;
         }
 
+        // Vorlage anwenden: nur die Werte, die in der Vorlage stehen (fehlende bleiben, wie sie sind).
+        // Von einem GPO vorgegebene Werte nur mit includeLocked; sonst stehen sie in skipped.
+        public static List<SecChange> TemplateChanges(List<SecSetting> settings, string templateText, string currentText, bool includeLocked, List<string> skipped)
+        {
+            SecInf t = SecInf.Parse(templateText), cur = SecInf.Parse(currentText);
+            var list = new List<SecChange>();
+            foreach (string section in new[] { SecInf.SysAccess, SecInf.EventAudit, SecInf.Rights, SecInf.RegValues })
+                foreach (KeyValuePair<string, string> kv in t.Entries(section))
+                {
+                    string k = kv.Key;
+                    SecSetting s = settings.FirstOrDefault(x => x.Section == section && string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase))
+                        ?? new SecSetting { Section = section, Key = k, Name = k, Kind = section == SecInf.Rights ? SecKind.Accounts : SecKind.Text, Local = cur.Get(section, k) };
+                    bool differs = !SameRaw(s, s.Local, kv.Value) || (s.Locked && !SameRaw(s, s.Effective, kv.Value));
+                    if (!differs) continue;
+                    if (s.Locked && !includeLocked) { skipped.Add(s.Name + " (GPO „" + s.Gpo + "“)"); continue; }
+                    list.Add(new SecChange(s, kv.Value));
+                }
+            return list;
+        }
+
         // Nach dem Schreiben: Stimmen die Werte? Liefert die Abweichungen.
         public static List<string> Verify(IEnumerable<SecChange> changes, string afterText)
         {
@@ -570,6 +590,57 @@ namespace Aducgpc
             }
             catch (Exception) { return null; }
         }
+    }
+
+    // Vorlagen (für alle Computer): %LOCALAPPDATA%\ADUCGPC\Sicherheitsvorlagen\<Name>.inf
+    public class SecTemplate { public string File, Name, Info; public DateTime Time; public int Count; }
+
+    public static class SecTemplateStore
+    {
+        public static string Folder { get { return Path.Combine(GpoWriter.DataFolder, "Sicherheitsvorlagen"); } }
+
+        public static string CheckName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Bitte einen Namen eingeben.";
+            if (name.Trim().Length > 80 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Trim().EndsWith(".", StringComparison.Ordinal))
+                return "Der Name darf höchstens 80 Zeichen haben und keine der Zeichen \\ / : * ? \" < > | enthalten.";
+            return null;
+        }
+
+        public static string PathOf(string name) { return Path.Combine(Folder, name.Trim() + ".inf"); }
+
+        // Nur die vier Bereiche der Richtlinie kommen in die Vorlage.
+        public static SecTemplate Save(string name, string infText, string info)
+        {
+            SecInf all = SecInf.Parse(infText), t = new SecInf();
+            foreach (string section in new[] { SecInf.SysAccess, SecInf.EventAudit, SecInf.Rights, SecInf.RegValues })
+                foreach (KeyValuePair<string, string> kv in all.Entries(section)) t.Set(section, kv.Key, kv.Value);
+            Directory.CreateDirectory(Folder);
+            string file = PathOf(name);
+            File.WriteAllText(file, "; ADUCGPC-Vorlage: " + info.Replace("\r", " ").Replace("\n", " ") + "\r\n" + t.ToString(), Encoding.Unicode);
+            return Load(file);
+        }
+
+        static SecTemplate Load(string file)
+        {
+            string text = File.ReadAllText(file);
+            string first = text.Split('\n')[0].Trim().TrimStart('﻿');
+            SecInf inf = SecInf.Parse(text);
+            return new SecTemplate
+            {
+                File = file, Name = Path.GetFileNameWithoutExtension(file), Time = File.GetLastWriteTime(file),
+                Info = first.StartsWith("; ADUCGPC-Vorlage: ", StringComparison.Ordinal) ? first.Substring(19) : "",
+                Count = inf.Sections.Where(s => s.Key != "Unicode" && s.Key != "Version").Sum(s => s.Value.Count)
+            };
+        }
+
+        public static List<SecTemplate> List()
+        {
+            if (!Directory.Exists(Folder)) return new List<SecTemplate>();
+            return Directory.GetFiles(Folder, "*.inf").Select(Load).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        public static string Read(SecTemplate t) { return File.ReadAllText(t.File); }
     }
 
     // Sicherungen je Computer: %LOCALAPPDATA%\ADUCGPC\Sicherheitsrichtlinie\<Computer>\JJJJMMTT-HHMMSS.inf

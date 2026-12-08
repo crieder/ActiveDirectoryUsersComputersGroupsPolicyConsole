@@ -167,6 +167,29 @@ namespace Aducgpc
             Eq(0, r2.Count, "Nur in der Sicherung fehlende Werte: keine Änderung");
             Eq(1, notReset.Count, "Nicht zurücksetzbar gemeldet");
             Eq(3, host.Configures, "Testcomputer: drei Schreibvorgänge");
+
+            // Vorlagen: nur Werte aus der Vorlage, GPO-Werte nur mit Häkchen, gpupdate setzt GPO-Werte zurück
+            var th = new MockSecHost("CLIENT03");
+            SecSnapshot ts = th.Read();
+            List<SecSetting> tset = SecPol.Build(ts, null);
+            string tpl = "[System Access]\r\nMinimumPasswordLength = 10\r\nPasswordHistorySize = 0\r\n[Privilege Rights]\r\nSeDebugPrivilege = *S-1-5-32-544\r\n";
+            var skip = new List<string>();
+            List<SecChange> tc = SecPol.TemplateChanges(tset, tpl, ts.LocalText, false, skip);
+            Eq(1, tc.Count, "Vorlage ohne GPO-Werte: nur Debuggen ändert sich");
+            Eq(1, skip.Count, "Vorlage: GPO-Wert Kennwortlänge übersprungen");
+            skip.Clear();
+            tc = SecPol.TemplateChanges(tset, tpl, ts.LocalText, true, skip);
+            Eq(2, tc.Count, "Vorlage mit GPO-Werten: Kennwortlänge und Debuggen");
+            Check(tc.Any(c => c.Setting.Key == "MinimumPasswordLength" && c.Setting.Locked), "Kennwortlänge als GPO-Wert markiert");
+            string tAreas;
+            th.Configure(SecPol.DeltaInf(tc, out tAreas), tAreas);
+            Eq(0, SecPol.Verify(tc, th.ExportLocal()).Count, "Vorlage geschrieben und geprüft");
+            Eq("42", SecInf.Parse(th.LocalText).Get(SecInf.SysAccess, "MaximumPasswordAge"), "Werte außerhalb der Vorlage unverändert");
+            th.GpUpdate();
+            Eq("8", SecInf.Parse(th.LocalText).Get(SecInf.SysAccess, "MinimumPasswordLength"), "Nach gpupdate gilt wieder der GPO-Wert");
+            Eq(0, SecPol.TemplateChanges(SecPol.Build(th.Read(), null), "[System Access]\r\nPasswordHistorySize = 0\r\n", th.LocalText, false, new List<string>()).Count, "Gleiche Werte: keine Änderung");
+            Check(SecTemplateStore.CheckName("Notfall Domäne") == null, "Vorlagenname gültig");
+            Check(SecTemplateStore.CheckName("a/b") != null && SecTemplateStore.CheckName(" ") != null && SecTemplateStore.CheckName("x.") != null, "Ungültige Vorlagennamen abgelehnt");
         }
 
         // Kontodetails, Computerkonten, Attribut-Editor, gespeicherte Abfragen

@@ -22,6 +22,8 @@ namespace Aducgpc
         public abstract string Configure(string inf, string areas);
         // Konto auf dem Zielrechner auflösen → SID.
         public abstract string ResolveAccount(string name);
+        // Computerrichtlinie der Domäne sofort neu anwenden (gpupdate /target:computer /force); liefert die Ausgabe.
+        public abstract string GpUpdate();
 
         public static bool IsElevated
         {
@@ -89,6 +91,12 @@ try {
   $o = & secedit.exe /configure /db ""$t\d.sdb"" /cfg ""$t\d.inf"" /areas %AREAS% /log ""$t\d.log"" /quiet
   '##EXIT ' + $LASTEXITCODE
   if ($LASTEXITCODE -ne 0 -and (Test-Path ""$t\d.log"")) { '##LOG ' + (B ((Get-Content ""$t\d.log"" | Select-Object -Last 25) -join ""`n"")) }
+";
+
+        const string GpUpdateBody = @"
+  $o = & gpupdate.exe /target:computer /force 2>&1 | Out-String
+  '##EXIT ' + $LASTEXITCODE
+  '##LOG ' + (B $o)
 ";
 
         const string ResolveBody = @"
@@ -195,6 +203,15 @@ try {
             throw new InvalidOperationException("secedit /configure ist fehlgeschlagen (Code " + (code ?? "?") + ")" + (log != null ? ":\n" + log : "."));
         }
 
+        public override string GpUpdate()
+        {
+            var r = Run(GpUpdateBody);
+            string code = r.Where(kv => kv.Key == "EXIT").Select(kv => kv.Value).FirstOrDefault();
+            string log = (r.Where(kv => kv.Key == "LOG").Select(kv => kv.Value).FirstOrDefault() ?? "").Trim();
+            if (code != "0") throw new InvalidOperationException("gpupdate ist fehlgeschlagen (Code " + (code ?? "?") + ")" + (log.Length > 0 ? ":\n" + log : "."));
+            return log;
+        }
+
         public override string ResolveAccount(string name)
         {
             KeyValuePair<string, string> s = Run(ResolveBody.Replace("%NAME%", B64(name))).FirstOrDefault(kv => kv.Key == "SID");
@@ -266,6 +283,15 @@ try {
         }
 
         public override string ExportLocal() { return LocalText; }
+
+        // Testcomputer: Die GPO-Werte gelten wieder (wie nach gpupdate).
+        public override string GpUpdate()
+        {
+            SecInf cur = SecInf.Parse(LocalText);
+            foreach (KeyValuePair<string, string> kv in GpoValues) { string[] p = kv.Key.Split('|'); cur.Set(p[0], p[1], kv.Value); }
+            LocalText = cur.ToString();
+            return "Die Computerrichtlinie wurde erfolgreich aktualisiert.";
+        }
 
         public override string Configure(string inf, string areas)
         {

@@ -124,10 +124,11 @@ namespace Aducgpc
                 return s;
             });
             yield return Tab("Kontorichtlinien", () => SecAreaTab(n, load, SecArea.Account));
-            yield return Tab("Überwachungsrichtlinie", () => SecAreaTab(n, load, SecArea.Audit));
-            yield return Tab("Zuweisen von Benutzerrechten", () => SecAreaTab(n, load, SecArea.Rights));
+            yield return Tab("Überwachung", () => SecAreaTab(n, load, SecArea.Audit));
+            yield return Tab("Benutzerrechte", () => SecAreaTab(n, load, SecArea.Rights));
             yield return Tab("Sicherheitsoptionen", () => SecAreaTab(n, load, SecArea.Options));
             yield return Tab("Sicherungen", () => SecBackupsTab(n));
+            yield return Tab("Vorlagen", () => SecTemplatesTab(n));
         }
 
         FrameworkElement NotElevatedNote()
@@ -326,11 +327,11 @@ namespace Aducgpc
         // ---------- Schreiben ----------
 
         // Erster Grund, der eine Änderung verbietet (GPO-Sperre, Aussperren); null = erlaubt.
-        static string FirstBlock(IEnumerable<SecChange> changes)
+        static string FirstBlock(IEnumerable<SecChange> changes, bool allowLocked = false)
         {
             foreach (SecChange c in changes)
             {
-                string block = c.Setting.Locked ? "„" + c.Setting.Name + "“ wird vom GPO „" + c.Setting.Gpo + "“ vorgegeben und lässt sich hier nicht ändern."
+                string block = c.Setting.Locked && !allowLocked ? "„" + c.Setting.Name + "“ wird vom GPO „" + c.Setting.Gpo + "“ vorgegeben und lässt sich hier nicht ändern."
                     : SecPol.BlockReason(c.Setting, c.Setting.Local, c.NewRaw);
                 if (block != null) return block;
             }
@@ -457,6 +458,136 @@ namespace Aducgpc
             if (notReset.Count > 0) note.Add("Bleibt unverändert: " + string.Join(", ", notReset));
             note.Add("Vorher wird der aktuelle Stand gesichert.");
             WriteSec(n, "Lokale Sicherheitsrichtlinie wiederherstellen", details, string.Join("\n", note), changes, "Vor Wiederherstellen der Sicherung " + b.Time.ToString("yyyy-MM-dd HH:mm:ss"));
+        }
+            // ---------- Vorlagen (Ausweichwerte, auf Knopfdruck anwenden) ----------
+
+        const string GpoHint = "Werte, die ein GPO vorgibt, gelten nur bis zum nächsten Neuanwenden der Sicherheitsrichtlinie durch die Domäne: "
+            + "ohne Änderung am GPO spätestens nach 16 Stunden, sofort mit „Domänenrichtlinie wieder anwenden“ (gpupdate /force).";
+
+        FrameworkElement SecTemplatesTab(Node n)
+        {
+            var rows = SecTemplateStore.List().Select(t => new Row { Name = t.Name, Description = t.Info, Value = t.Count.ToString(), Changed = t.Time.ToString("yyyy-MM-dd HH:mm"), Tag = t }).ToList();
+            ListView lv = Lists.Make(rows, new Col("Vorlage", "Name", 220), new Col("Herkunft", "Description", 320), new Col("Werte", "Value", 60), new Col("Gespeichert", "Changed", 130));
+            Func<SecTemplate> sel = () => { var r = lv.SelectedItem as Row; return r == null ? null : (SecTemplate)r.Tag; };
+            Action apply = () => ApplyTemplate(n, sel());
+            lv.MouseDoubleClick += (s, e) => { if (Lists.Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) apply(); };
+            var cm = new ContextMenu();
+            cm.Items.Add(Lists.Mi("Vorlage anwenden …", null, (s, e) => apply()));
+            cm.Items.Add(Lists.Mi("Vorlage löschen …", null, (s, e) =>
+            {
+                SecTemplate t = sel();
+                if (t == null || Msg.Show(this, "Vorlage „" + t.Name + "“ löschen?\n" + t.File, "ADUCGPC", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+                try { System.IO.File.Delete(t.File); } catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                RefreshCurrent();
+            }));
+            cm.Items.Add(Lists.Mi("Ordner öffnen", null, (s, e) => { if (System.IO.Directory.Exists(SecTemplateStore.Folder)) Process.Start("explorer.exe", "\"" + SecTemplateStore.Folder + "\""); }));
+            lv.ContextMenu = cm;
+
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 6) };
+            Action<string, Action> button = (text, act) =>
+            {
+                var b = new Button { Content = text, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 8, 0) };
+                b.Click += (s, e) => act();
+                bar.Children.Add(b);
+            };
+            button("Vorlage von diesem Computer speichern …", () => SaveTemplate(n));
+            button("Vorlage anwenden …", () =>
+            {
+                if (sel() != null) { apply(); return; }
+                Msg.Show(this, rows.Count == 0 ? "Es gibt noch keine Vorlage. Speichern Sie zuerst eine." : "Bitte zuerst eine Vorlage in der Liste wählen.", "ADUCGPC");
+            });
+            button("Domänenrichtlinie wieder anwenden", () => ReapplyDomainPolicy(n));
+            var dock = new DockPanel();
+            FrameworkElement note = Lists.Note(rows.Count + " Vorlagen. Eine Vorlage hält Werte der Sicherheitsrichtlinie fest, etwa als Ausweichwerte, wenn die Domäne nicht erreichbar ist. "
+                + "Angewendet wird sie nur auf Knopfdruck, mit Bestätigung, Sicherung und den Sperren gegen Aussperren. Windows hat keinen eigenen Rückfall auf lokale Werte: "
+                + "Ohne Domäne bleibt der zuletzt angewandte Stand der GPOs aktiv. " + GpoHint + "\n" + SecTemplateStore.Folder);
+            DockPanel.SetDock(note, Dock.Top); DockPanel.SetDock(bar, Dock.Top);
+            dock.Children.Add(note); dock.Children.Add(bar); dock.Children.Add(lv);
+            return dock;
+        }
+
+        void SaveTemplate(Node n)
+        {
+            var name = new TextBox();
+            var source = new ComboBox { ItemsSource = new[] { "Wirksame Werte (lokal und aus GPOs)", "Nur lokale Werte" }, SelectedIndex = 0 };
+            var rows = new List<KeyValuePair<string, FrameworkElement>> { Form.Row("Name:", name), Form.Row("Werte:", source) };
+            if (!Form.Ask(this, "ADUCGPC – Vorlage speichern", "Werte der Sicherheitsrichtlinie von „" + n.Title + "“ als Vorlage speichern.", rows, () =>
+            {
+                string err = SecTemplateStore.CheckName(name.Text);
+                if (err == null && System.IO.File.Exists(SecTemplateStore.PathOf(name.Text))
+                    && Msg.Show(this, "Die Vorlage „" + name.Text.Trim() + "“ gibt es schon. Ersetzen?", "ADUCGPC", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+                    return false;
+                if (err != null) Msg.Show(this, err, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                return err == null;
+            })) return;
+            bool merged = source.SelectedIndex == 0;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                SecSnapshot snap = n.Sec.Read();
+                string text = merged ? snap.MergedText ?? snap.LocalText : snap.LocalText;
+                SecTemplateStore.Save(name.Text, text, (merged ? "Wirksame Werte" : "Lokale Werte") + " von " + snap.Computer + ", " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            }
+            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            finally { Mouse.OverrideCursor = null; }
+            RefreshCurrent();
+        }
+
+        void ApplyTemplate(Node n, SecTemplate t)
+        {
+            if (t == null) return;
+            SecHost host = n.Sec;
+            var overwrite = new CheckBox { Content = "Auch Werte überschreiben, die ein GPO vorgibt" };
+            var hint = new TextBlock { Text = GpoHint, TextWrapping = TextWrapping.Wrap, Foreground = Glyphs.Dark };
+            var rows = new List<KeyValuePair<string, FrameworkElement>> { Form.Row(null, overwrite), Form.Row(null, hint) };
+            if (!Form.Ask(this, "ADUCGPC – Vorlage anwenden", "Vorlage „" + t.Name + "“ (" + t.Info + ") auf „" + n.Title + "“ anwenden. "
+                + "Werte, die nicht in der Vorlage stehen, bleiben unverändert. Vor dem Schreiben sehen Sie alle Änderungen.", rows, null)) return;
+            bool includeLocked = overwrite.IsChecked == true;
+            SecSnapshot snap;
+            string current, text;
+            List<SecSetting> settings;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                text = SecTemplateStore.Read(t);
+                snap = host.Read();
+                current = snap.LocalText;
+                snap.Settings = settings = SecPol.Build(snap, SecPol.LoadIndirect);
+            }
+            catch (Exception ex) { Mouse.OverrideCursor = null; Msg.Show(this, "Lesen fehlgeschlagen: " + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            finally { Mouse.OverrideCursor = null; }
+            string ro = ReadOnlyReason(snap);
+            if (ro != null) { Msg.Show(this, ro, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            var skipped = new List<string>();
+            List<SecChange> changes = SecPol.TemplateChanges(settings, text, current, includeLocked, skipped);
+            if (changes.Count == 0)
+            {
+                Msg.Show(this, "Die Werte der Vorlage gelten bereits." + (skipped.Count > 0 ? "\n\nVon einem GPO vorgegeben und nicht überschrieben:\n" + string.Join("\n", skipped) : ""), "ADUCGPC");
+                return;
+            }
+            string block = FirstBlock(changes, true);
+            if (block != null) { Msg.Show(this, "Diese Vorlage lässt sich nicht anwenden:\n" + block + "\n\nEs wurde nichts geändert.", "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            string lockout = SecPol.CheckLockout(settings, changes);
+            if (lockout != null) { Msg.Show(this, lockout, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            var details = new List<string> { "Vorlage „" + t.Name + "“" };
+            details.AddRange(changes.Select(c => (c.Setting.Locked ? "[GPO „" + c.Setting.Gpo + "“] " : "") + c.Setting.Name + ": "
+                + SecPol.Display(c.Setting, c.Setting.Locked ? c.Setting.Effective : c.Setting.Local, snap.SidNames) + " → " + SecPol.Display(c.Setting, c.NewRaw, snap.SidNames)));
+            var note = changes.SelectMany(c => SecPol.Warnings(c.Setting, c.NewRaw, host.Remote)).Distinct().ToList();
+            if (changes.Any(c => c.Setting.Locked)) note.Add("⚠ Überschreibt Werte aus GPOs. " + GpoHint);
+            if (skipped.Count > 0) note.Add("Von einem GPO vorgegeben, bleibt unverändert: " + string.Join(", ", skipped));
+            note.Add("Vorher wird der aktuelle Stand gesichert (Tab „Sicherungen“).");
+            WriteSec(n, "Sicherheitsvorlage anwenden", details, string.Join("\n", note), changes, "Vor Anwenden der Vorlage " + t.Name);
+        }
+
+        void ReapplyDomainPolicy(Node n)
+        {
+            SecHost host = n.Sec;
+            string output = null;
+            bool? done = Execute(this, "Domänenrichtlinie wieder anwenden", new[] { "gpupdate /target:computer /force auf " + host.Computer },
+                "Setzt alle Werte, die GPOs vorgeben, sofort wieder auf den Stand der Domäne. Lokale Werte ohne GPO bleiben, wie sie sind.", log => output = host.GpUpdate(),
+                "Sicherheitsrichtlinie " + host.Computer);
+            if (done == true) Msg.Show(this, "Die Domänenrichtlinie wurde neu angewendet." + (string.IsNullOrEmpty(output) ? "" : "\n\n" + output), "ADUCGPC");
+            if (done != null) RefreshCurrent();
         }
     }
 }
