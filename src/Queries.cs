@@ -83,13 +83,16 @@ namespace Adugpc
 
         public static string Serialize(IEnumerable<SavedQuery> list) { return new JavaScriptSerializer().Serialize(list.ToList()); }
 
-        static void Write(List<SavedQuery> all)
+        static void Write(List<SavedQuery> all) { WriteAtomic(FilePath, Serialize(all)); }
+
+        // Erst in eine .tmp-Datei schreiben, dann ersetzen: Bei einem Abbruch bleibt die alte Datei erhalten.
+        public static void WriteAtomic(string path, string text)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-            string tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, Serialize(all), new UTF8Encoding(false));
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-            else File.Move(tmp, FilePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
         }
 
         public static void Put(SavedQuery q)

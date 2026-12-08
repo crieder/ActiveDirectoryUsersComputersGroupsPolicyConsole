@@ -4,7 +4,7 @@ Windows-Werkzeug, das „Active Directory-Benutzer und -Computer“ und die Grup
 Aufbau und Kernfunktionen folgen der Gruppenrichtlinienverwaltung. Bei jeder Domäne, OU und jedem Container zeigt der erste Tab
 **„Inhalt“** die Objekte wie in ADUC in der erweiterten Ansicht.
 
-ADUGPC liest und schreibt: Jede Änderung im Active Directory wird vorher mit allen alten und neuen Werten bestätigt und protokolliert, GPOs werden vorher gesichert. Ohne Schreibrechte meldet ADUGPC das und ändert nichts. Hilfe → Kurzanleitung (F1) erklärt die Bedienung.
+ADUGPC liest und schreibt: Jede Änderung im Active Directory wird vorher angezeigt, bestätigt und protokolliert. Änderungen an einem bestehenden GPO werden vorher automatisch gesichert (außer beim Wiederherstellen aus einer Sicherung). Fehlen die nötigen Rechte, meldet ADUGPC das. Wurde eine mehrteilige Änderung nur teilweise ausgeführt, zeigt und protokolliert ADUGPC, welche Schritte erledigt sind. Hilfe → Kurzanleitung (F1) erklärt die Bedienung.
 
 Hersteller: **Software.Solutions.ForYou.at**
 
@@ -28,9 +28,9 @@ Hersteller: **Software.Solutions.ForYou.at**
 
 ## Voraussetzungen
 
-- Windows 10/11 oder Windows Server mit .NET Framework 4.8 (in Windows enthalten). Keine Installation, kein RSAT.
+- Windows 10/11 oder Windows Server mit .NET Framework 4.8 (in Windows enthalten). Keine Installation.
 - Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUGPC speichert keine Kennwörter (nur „Kennwort zurücksetzen“ fragt das neue Kennwort ab).
-- Der Tab „Einstellungen“ (HTML-Bericht) braucht die installierte Gruppenrichtlinienverwaltung (GPMC); ohne sie erscheint ein Hinweis.
+- Änderungen an GPOs und GPO-Verknüpfungen sowie der Tab „Einstellungen“ (HTML-Bericht) brauchen die installierte Gruppenrichtlinienverwaltung (GPMC, auf Clients Teil von RSAT); ohne sie erscheint ein Hinweis. Anzeigen und das Bearbeiten von Benutzern, Gruppen, Computern und OUs gehen ohne.
 
 ## Start
 

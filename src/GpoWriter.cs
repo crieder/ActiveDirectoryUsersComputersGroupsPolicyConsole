@@ -307,15 +307,12 @@ namespace Adugpc
                     }
                 }
             }
-            catch (UnauthorizedAccessException ex) { throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern.", ex); }
             catch (Exception ex)
             {
                 if (IsAccessDenied(ex)) throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern.", ex);
                 throw;
             }
         }
-
-        public static bool Available { get { return Type.GetTypeFromProgID("GPMgmt.GPM") != null; } }
 
         T Sta<T>(Func<object, object, T> work)   // work(gpm, constants)
         {

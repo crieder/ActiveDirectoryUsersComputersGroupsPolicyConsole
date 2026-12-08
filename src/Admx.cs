@@ -46,7 +46,7 @@ namespace Adugpc
     {
         public ElementKind Kind;
         public string Id, Key, ValueName, Label, ValuePrefix;
-        public bool Required, Expandable, StoreAsText, Additive, ExplicitValue, Soft;
+        public bool Required, Expandable, StoreAsText, Additive, ExplicitValue;
         public ulong Min, Max = uint.MaxValue;
         public PolValue TrueValue, FalseValue;
         public List<PolItem> TrueList = new List<PolItem>(), FalseList = new List<PolItem>();
@@ -248,7 +248,7 @@ namespace Adugpc
                     if (ulong.TryParse(el.GetAttribute("maxValue"), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) e.Max = n;
                     else if (e.Kind == ElementKind.LongDecimal) e.Max = ulong.MaxValue;
                     break;
-                case "text": e.Kind = ElementKind.Text; e.Expandable = el.GetAttribute("expandable") == "true"; e.Soft = el.GetAttribute("soft") == "true"; break;
+                case "text": e.Kind = ElementKind.Text; e.Expandable = el.GetAttribute("expandable") == "true"; break;
                 case "multiText": e.Kind = ElementKind.MultiText; break;
                 case "enum":
                     e.Kind = ElementKind.Enum;

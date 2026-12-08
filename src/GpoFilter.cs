@@ -119,14 +119,7 @@ namespace Adugpc
             return new List<GpoFilter>();
         }
 
-        static void Write(List<GpoFilter> all)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-            string tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(all), new UTF8Encoding(false));
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-            else File.Move(tmp, FilePath);
-        }
+        static void Write(List<GpoFilter> all) { QueryStore.WriteAtomic(FilePath, new JavaScriptSerializer().Serialize(all)); }
 
         public static List<GpoFilter> For(string domain)
         {

@@ -1,6 +1,6 @@
 // ADUGPC - Eigenschaften wie in ADUC: Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Verwaltet von,
 // Objekt und Attribut-Editor. Änderungen gehen erst mit „OK“ oder „Übernehmen“ ins AD: vorher eine Bestätigung mit
-// allen alten und neuen Werten, danach ein Eintrag im Protokoll. Ohne Schreibrechte meldet ADUGPC das klar.
+// den Änderungen, danach ein Eintrag im Protokoll. Ohne Schreibrechte meldet ADUGPC das klar.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -675,8 +675,10 @@ namespace Adugpc
             else
             {
                 // Mehrwertig: nur die Unterschiede schreiben (Entfernen/Hinzufügen); alle übrigen Werte bleiben unberührt.
-                var removed = r.Values.Where(v => !shown.Contains(v, StringComparer.Ordinal)).ToList();
-                var addIdx = Enumerable.Range(0, shown.Count).Where(i => !r.Values.Contains(shown[i], StringComparer.Ordinal)).ToList();
+                var shownSet = new HashSet<string>(shown, StringComparer.Ordinal);
+                var oldSet = new HashSet<string>(r.Values, StringComparer.Ordinal);
+                var removed = r.Values.Where(v => !shownSet.Contains(v)).ToList();
+                var addIdx = Enumerable.Range(0, shown.Count).Where(i => !oldSet.Contains(shown[i])).ToList();
                 List<object> remove;
                 // Zu entfernende Werte als Rohwerte vom Server (auch lange Binärwerte, die die Anzeige kürzt).
                 var rawByShown = new Dictionary<string, object>(StringComparer.Ordinal);
