@@ -185,7 +185,7 @@ namespace Aducgpc
             {
                 if (res.Item2 == null) return Lists.WithNote("Ändern geht nur mit der Gruppenrichtlinienverwaltung (" + res.Item3 + "). Rechte des GPO:", DelegationTab(n.Dn));
                 GpoInfo g = res.Item1;
-                ListView lv = Lists.Make(res.Item2, new Col("Gruppen und Benutzer", "Trustee", 300, true), new Col("Zulässige Berechtigungen", "LevelText", 320), new Col("Geerbt", "Inherited", 70));
+                ListView lv = Lists.Make(res.Item2, new Col("Gruppen und Benutzer", "Trustee", 300), new Col("Zulässige Berechtigungen", "LevelText", 320), new Col("Geerbt", "Inherited", 70));
                 Func<GpoDelegate> sel = () => lv.SelectedItem as GpoDelegate;
                 var add = new Button { Content = "Hinzufügen …", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
                 var change = new Button { Content = "Berechtigung ändern …", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), IsEnabled = false };
