@@ -2,7 +2,8 @@
 
 ## Unveröffentlicht
 
-- **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften, „Im Hauptfenster zeigen“ springt zum Objekt.
+- **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer, Gruppenrichtlinienobjekte (Anzeigename oder GUID) oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, „Verknüpfungen zeigen“ zum GPO-Tab „Bereich“.
+- **Tippen springt** in allen Listen und im Baum zum ersten passenden Eintrag, wie im Explorer und in der MMC. Schnell getippte Buchstaben gelten als Anfang des Namens, nach einer Sekunde Pause beginnt die Suche neu.
 - **Adressfeld** (Strg+L) mit dem Distinguished Name des angezeigten Containers bzw. Objekts. Eingabe springt dorthin, auch bei anderer Schreibweise, fehlenden DC-Teilen, kanonischem Pfad (`corp.test/Firma/Vertrieb`) oder einem Teilnamen (eindeutiger Treffer oder Vorschlagsliste). Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren Container und markiert das Feld.
 
 ## 1.1.0

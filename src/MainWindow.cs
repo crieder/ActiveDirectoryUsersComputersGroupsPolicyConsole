@@ -181,6 +181,9 @@ namespace Aducgpc
                 if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) OpenWindow((Node)item.Tag, null);
                 else item.IsExpanded = !item.IsExpanded;
             };
+            Lists.TypeAhead(tree, () => VisibleItems(tree).Cast<object>().ToList(),
+                o => { var n = ((TreeViewItem)o).Tag as Node; return n == null ? null : n.Title; }, () => tree.SelectedItem,
+                o => { var t = (TreeViewItem)o; t.IsSelected = true; t.BringIntoView(); t.Focus(); });
             tabs.SelectionChanged += (s, e) =>
             {
                 if (e.OriginalSource != tabs) return;
@@ -247,6 +250,16 @@ namespace Aducgpc
             if (n.Kind == NodeKind.SecPolFolder || n.Kind == NodeKind.SecPolComputer) AddSecPolItems(cm, n);
             AttachWriteMenu(cm, () => n);
             return cm;
+        }
+
+        // Sichtbare Baumknoten in Anzeigereihenfolge (aufgeklappte Äste).
+        static IEnumerable<TreeViewItem> VisibleItems(ItemsControl parent)
+        {
+            foreach (TreeViewItem t in parent.Items.OfType<TreeViewItem>())
+            {
+                yield return t;
+                if (t.IsExpanded) foreach (TreeViewItem c in VisibleItems(t)) yield return c;
+            }
         }
 
         static bool HasChildren(Node n)

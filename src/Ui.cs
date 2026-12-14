@@ -188,7 +188,49 @@ namespace Aducgpc
             lv.SetResourceReference(Control.ForegroundProperty, SystemColors.ControlTextBrushKey);   // statt des Aero2-Standards #042271
             VirtualizingPanel.SetIsVirtualizing(lv, true);
             lv.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(OnHeaderClick));
+            TypeAhead(lv);
             return lv;
+        }
+
+        // Tippen springt zum ersten passenden Eintrag wie im Explorer und in der MMC: schnell getippte Zeichen bilden ein Präfix,
+        // nach 1 s Pause beginnt die Suche neu (ab dem Eintrag nach dem markierten). Eingabefelder bleiben unberührt.
+        public static void TypeAhead(Control host, Func<IList<object>> items, Func<object, string> text, Func<object> current, Action<object> select)
+        {
+            string prefix = "";
+            DateTime last = DateTime.MinValue;
+            host.PreviewTextInput += (s, e) =>
+            {
+                if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+                DateTime now = DateTime.UtcNow;
+                bool fresh = (now - last).TotalMilliseconds > 1000;
+                last = now;
+                prefix = fresh ? e.Text : prefix + e.Text;
+                IList<object> all = items();
+                int start = all.IndexOf(current());
+                int from = fresh ? start + 1 : Math.Max(start, 0);
+                for (int i = 0; i < all.Count; i++)
+                {
+                    object o = all[(from + i) % all.Count];
+                    string t = text(o);
+                    if (t != null && t.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase)) { select(o); break; }
+                }
+                e.Handled = true;
+            };
+        }
+
+        public static void TypeAhead(ListBox lb)
+        {
+            lb.IsTextSearchEnabled = false;
+            TypeAhead(lb, () => lb.Items.Cast<object>().ToList(), o => o == null ? null : o.ToString(), () => lb.SelectedItem, o =>
+            {
+                lb.SelectedItem = o;
+                lb.ScrollIntoView(o);
+                lb.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var it = lb.ItemContainerGenerator.ContainerFromItem(o) as ListBoxItem;
+                    if (it != null) it.Focus();
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            });
         }
 
         static void OnHeaderClick(object sender, RoutedEventArgs e)

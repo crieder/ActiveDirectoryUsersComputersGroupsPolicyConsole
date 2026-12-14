@@ -316,6 +316,11 @@ namespace Aducgpc
             Eq(0, find(FindKind.Groups, firma, "anna").Count, "Suche: Gruppe findet keinen Benutzer");
             Eq("Anna Berger", string.Join("|", find(FindKind.Users, nc, "BERGER")), "Suche: Groß-/Kleinschreibung egal");
             Eq(0, find(FindKind.All, nc, "x*)(y").Count, "Suche: Sonderzeichen maskiert");
+            Func<string, string, string> gpos = (b, t) => string.Join("|", m.Search(b, t, FindKind.Gpos).Select(o => o.Attr("displayName")).OrderBy(x => x));
+            Eq("Default Domain Controllers Policy|Default Domain Policy", gpos(nc, "default"), "Suche: GPOs nach Anzeigename");
+            Eq("Default Domain Policy", gpos(vertrieb, "31b2f340"), "Suche: GPO nach GUID, auch aus einem Container heraus");
+            Check(m.Search(nc, "", FindKind.Gpos).All(Ad.IsGpo) && m.Search(nc, "", FindKind.Gpos).Count == m.Gpos(m.Domains()[0]).Count, "Suche: alle GPOs der Domäne");
+            Check(!find(FindKind.Gpos, nc, "").Contains("Anna Berger"), "Suche: GPO-Auswahl liefert keine Benutzer");
 
             Eq("OU=Vertrieb,OU=Firma,DC=corp,DC=test|OU=Innendienst,OU=Vertrieb,OU=Firma,DC=corp,DC=test",
                 string.Join("|", Ad.PathBetween(firma, "OU=Innendienst," + vertrieb)), "DN-Pfad zwischen zwei Containern");

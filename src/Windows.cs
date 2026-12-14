@@ -161,9 +161,17 @@ namespace Aducgpc
 
             list = Lists.Make(new List<Row>(), new Col("Name", "Name", 240, true), new Col("Typ", "Type", 190), new Col("Ordner", "Path", 280), new Col("Beschreibung", "Description", 220));
             ContextMenu cm = Lists.WireOpen(list, Open);
-            cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { AdObject o = Selected; if (o != null) owner.ShowProperties(o.Dn); }));
-            cm.Items.Add(Lists.Mi("Im Hauptfenster zeigen", null, (s, e) => { AdObject o = Selected; if (o != null) owner.NavigateTo(o); }));
+            MenuItem props = Lists.Mi("Eigenschaften", null, (s, e) => { AdObject o = Selected; if (o != null) owner.ShowProperties(o.Dn); });
+            MenuItem show = Lists.Mi("Im Hauptfenster zeigen", null, (s, e) => { AdObject o = Selected; if (o != null) owner.NavigateTo(o); });
+            MenuItem links = Lists.Mi("Verknüpfungen zeigen", null, (s, e) => { AdObject o = Selected; if (o != null) owner.ShowGpo(o.Dn, "Bereich"); });
+            foreach (MenuItem mi in new[] { props, show, links }) cm.Items.Add(mi);
             cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => { AdObject o = Selected; if (o != null) MainWindow.CopyText(o.Dn); }));
+            cm.Opened += (s, e) =>
+            {
+                bool gpo = Ad.IsGpo(Selected);
+                props.Visibility = show.Visibility = gpo ? Visibility.Collapsed : Visibility.Visible;
+                links.Visibility = gpo ? Visibility.Visible : Visibility.Collapsed;
+            };
 
             var dock = new DockPanel();
             foreach (FrameworkElement el in new FrameworkElement[] { row1, row2 }) { DockPanel.SetDock(el, Dock.Top); dock.Children.Add(el); }
@@ -189,18 +197,31 @@ namespace Aducgpc
             {
                 if (me != run) return;
                 if (t.IsFaulted) { info.Text = "Fehler beim Suchen: " + t.Exception.GetBaseException().Message; return; }
-                List<Row> rows = t.Result.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
+                List<Row> rows = t.Result.Select(FindRow).OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
                 list.ItemsSource = rows;
                 info.Text = rows.Count == 0 ? "Keine Objekte gefunden." : rows.Count + (rows.Count == 1 ? " Objekt gefunden." : " Objekte gefunden.")
                     + (rows.Count >= 5000 ? " Es werden höchstens 5000 angezeigt; bitte genauer suchen." : "");
             });
         }
 
+        // GPOs mit Anzeigename, die GUID steht in der Beschreibung.
+        static Row FindRow(AdObject o)
+        {
+            Row r = Row.ForObject(o);
+            if (Ad.IsGpo(o)) { r.Name = o.Attr("displayName") ?? o.Name; r.Description = o.Name; }
+            return r;
+        }
+
         void Open(bool newWindow)
         {
             AdObject o = Selected;
             if (o == null) return;
-            if (newWindow) owner.OpenWindowForObject(o);
+            if (Ad.IsGpo(o))
+            {
+                if (newWindow) owner.OpenWindow(new Node { Kind = NodeKind.Gpo, Title = o.Attr("displayName") ?? o.Name, Dn = o.Dn, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
+                else owner.ShowGpo(o.Dn, null);
+            }
+            else if (newWindow) owner.OpenWindowForObject(o);
             else if (o.IsContainer) owner.NavigateTo(o);
             else owner.ShowProperties(o.Dn);
         }
@@ -212,7 +233,7 @@ namespace Aducgpc
         static readonly string[][] Topics =
         {
             new[] { "Baum und Fenster", "Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert." },
-            new[] { "Suchen und Adressfeld", "Strg+F sucht wie in ADUC nach Benutzern, Kontakten, Gruppen oder Computern, in der ganzen Domäne oder im aktuellen Container; Doppelklick öffnet die Eigenschaften, „Im Hauptfenster zeigen“ springt zum Objekt. Das Adressfeld (Strg+L) zeigt den Distinguished Name des angezeigten Containers bzw. Objekts zum Markieren und Kopieren. Eingabe + Eingabetaste springt dorthin: ein DN (Groß-/Kleinschreibung und Leerzeichen egal, fehlende DC-Teile ergänzt ADUCGPC), corp.test/Firma/Vertrieb, Firma/Vertrieb oder ein einzelner (Teil-)Name; bei mehreren Treffern erscheint eine Vorschlagsliste. Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren vorhandenen Container und markiert das Feld rot." },
+            new[] { "Suchen und Adressfeld", "Strg+F sucht wie in ADUC nach Benutzern, Kontakten, Gruppen, Computern oder Gruppenrichtlinienobjekten (Anzeigename oder GUID), in der ganzen Domäne oder im aktuellen Container; Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, bei GPOs „Verknüpfungen zeigen“ zum Tab „Bereich“. In Listen und im Baum springt die Markierung beim Tippen zum ersten passenden Eintrag; schnell getippte Buchstaben gelten als Anfang, nach einer Sekunde Pause beginnt die Suche neu. Das Adressfeld (Strg+L) zeigt den Distinguished Name des angezeigten Containers bzw. Objekts zum Markieren und Kopieren. Eingabe + Eingabetaste springt dorthin: ein DN (Groß-/Kleinschreibung und Leerzeichen egal, fehlende DC-Teile ergänzt ADUCGPC), corp.test/Firma/Vertrieb, Firma/Vertrieb oder ein einzelner (Teil-)Name; bei mehreren Treffern erscheint eine Vorschlagsliste. Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren vorhandenen Container und markiert das Feld rot." },
             new[] { "Änderungen", "Jede Änderung zeigt vorher, was geändert wird, und läuft erst nach „OK“. Sie wird vorher und mit Ergebnis protokolliert (" + GpoWriter.LogFile + "); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUCGPC nie. Fehlen Ihrem Konto die Rechte, meldet ADUCGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUCGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUCGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller." },
             new[] { "Neu anlegen", "Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Computer. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS). Ein neues Computerkonto erhält ein Zufallskennwort; nur mit „Prä-Windows 2000“ ist es wie in ADUC der Name in Kleinbuchstaben. Namen prüft ADUCGPC vor dem Anlegen, etwas strenger als ADUC: Computer höchstens 15 Zeichen, nur Buchstaben, Ziffern und Bindestrich (kein Unterstrich, wegen DNS); Anmeldenamen höchstens 20, Gruppennamen höchstens 64 Zeichen." },
             new[] { "Eigenschaften", "Doppelklick auf ein Objekt. Benutzer: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren, Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation. Gruppen, Computer und OUs: Allgemein und „Verwaltet von“. Änderungen mit „Übernehmen“ oder „OK“." },

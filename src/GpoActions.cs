@@ -397,6 +397,7 @@ namespace Aducgpc
             DockPanel.SetDock(buttons, Dock.Bottom);
             dock.Children.Add(buttons);
             var list = new ListBox { ItemsSource = items };
+            Lists.TypeAhead(list);
             if (current != null) list.SelectedItem = current;
             dock.Children.Add(list);
             filter.TextChanged += (s, e) =>

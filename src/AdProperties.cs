@@ -752,6 +752,7 @@ namespace Aducgpc
             var box = new TextBox { Text = d.Single && current.Count > 0 ? current[0] : "" };
             AutomationProperties.SetName(box, d.Single ? "Wert" : "Neuer Wert");
             var values = new ListBox { Height = 140, ItemsSource = new List<string>(current), Margin = new Thickness(0, 6, 0, 0) };
+            Lists.TypeAhead(values);
             AutomationProperties.SetName(values, "Werte");
             var error = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
             List<object> result = null;
@@ -923,6 +924,7 @@ namespace Aducgpc
             AutomationProperties.SetName(box, "Computername");
             var add = new Button { Content = "Hinzufügen", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0), IsEnabled = !readOnly };
             var list = new ListBox { Height = 130, ItemsSource = items, Margin = new Thickness(0, 6, 0, 0) };
+            Lists.TypeAhead(list);
             AutomationProperties.SetName(list, "Computer");
             var remove = new Button { Content = "Entfernen", Padding = new Thickness(10, 1, 10, 1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), IsEnabled = !readOnly };
             var error = new TextBlock { Foreground = Glyphs.Red };

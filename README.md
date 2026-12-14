@@ -26,7 +26,7 @@ Hersteller: **Software.Solutions.ForYou.at**
   Überwachung, Benutzerrechte, Sicherheitsoptionen) und erweiterte Überwachung (`audit.csv`) bearbeiten: zeilengenau, mit Versionserhöhung, Sicherung, Konfliktprüfung und Sperren gegen Aussperren.
 - **Neues Fenster von hier**: Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe, im Baum, in Listen und in Suchergebnissen.
   Bei einem Objekt wird sein Container die Wurzel und das Objekt markiert.
-- Suche wie in ADUC nach Benutzern, Kontakten, Gruppen oder Computern (Strg+F), Adressfeld mit dem Distinguished Name, das auch DN, kanonische Pfade und Teilnamen annimmt (Strg+L), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
+- Suche wie in ADUC nach Benutzern, Kontakten, Gruppen, Computern oder GPOs (Strg+F), Tippen springt in Listen und im Baum zum passenden Eintrag, Adressfeld mit dem Distinguished Name, das auch DN, kanonische Pfade und Teilnamen annimmt (Strg+L), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
 
 ## Voraussetzungen
 

@@ -351,6 +351,8 @@ namespace Aducgpc
         // Suche wie „Suchen“ in ADUC: Objektart und Teil von Name, Anzeigename oder Anmeldename (leer: alle dieser Art), Teilbaum ohne den Stamm.
         public List<AdObject> Search(string baseDn, string text, FindKind kind = FindKind.All)
         {
+            DomainInfo d = kind == FindKind.Gpos ? DomainOf(baseDn) : null;
+            if (d != null) baseDn = "CN=Policies,CN=System," + d.Nc;   // GPOs liegen nur dort, auch wenn ein Container gewählt ist
             return Query(baseDn, Find.Filter(kind, text), true).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
         }
         // Eigene LDAP-Abfrage (gespeicherte Abfragen); filter ist bereits mit LdapFilter.Parse geprüft.
@@ -651,6 +653,11 @@ namespace Aducgpc
         public static bool IsContainerClass(string cls)
         {
             return cls != null && !LeafClasses.Contains(cls);
+        }
+
+        public static bool IsGpo(AdObject o)
+        {
+            return o != null && string.Equals(o.Class, "groupPolicyContainer", StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool IsOu(AdObject o)

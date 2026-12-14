@@ -309,6 +309,7 @@ namespace Aducgpc
         {
             var entries = SecPol.Accounts(s.Local);
             var box = new ListBox { Height = 180 };
+            Lists.TypeAhead(box);
             Action fill = () => box.ItemsSource = entries.Select(a => SecPol.AccountName(a, sidNames)).ToList();
             fill();
             var add = new Button { Content = "Hinzufügen …", Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 6, 0) };

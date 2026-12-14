@@ -10,11 +10,11 @@ using System.Windows.Input;
 
 namespace Aducgpc
 {
-    public enum FindKind { UsersContactsGroups, Users, Groups, Computers, All }
+    public enum FindKind { UsersContactsGroups, Users, Groups, Computers, Gpos, All }
 
     public static class Find
     {
-        public static readonly string[] KindNames = { "Benutzer, Kontakte und Gruppen", "Benutzer", "Gruppen", "Computer", "Alle Objekte" };
+        public static readonly string[] KindNames = { "Benutzer, Kontakte und Gruppen", "Benutzer", "Gruppen", "Computer", "Gruppenrichtlinienobjekte", "Alle Objekte" };
 
         static readonly string[] KindFilters =
         {
@@ -22,6 +22,7 @@ namespace Aducgpc
             "(&(objectCategory=person)(objectClass=user))",
             "(objectClass=group)",
             "(objectClass=computer)",
+            "(objectClass=groupPolicyContainer)",   // name = GUID, displayName = Anzeigename
             "(objectClass=*)"
         };
 
@@ -299,6 +300,7 @@ namespace Aducgpc
         // Objekt im Baum und in der Inhaltsliste zeigen: Container öffnen, sonst den Container öffnen und das Objekt markieren.
         public void NavigateTo(AdObject o)
         {
+            if (Ad.IsGpo(o)) { ShowGpo(o.Dn, null); return; }
             string target = o.IsContainer ? o.Dn : Ad.Parent(o.Dn);
             if (target == null || !SelectTreeFor(target)) { OpenWindowForObject(o); return; }
             if (tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
@@ -311,16 +313,7 @@ namespace Aducgpc
         // Baum bis zum tiefsten angezeigten Vorfahren von dn aufklappen und markieren; false, wenn dn außerhalb dieses Fensters liegt.
         bool SelectTreeFor(string dn)
         {
-            DomainInfo d = dir.DomainOf(dn);
-            var item = tree.Items.Count > 0 ? tree.Items[0] as TreeViewItem : null;
-            while (item != null && !((Node)item.Tag).IsAd)
-            {
-                NodeKind k = ((Node)item.Tag).Kind;
-                if (k == NodeKind.Root) item = TreeStep(item, n => n.Kind == NodeKind.Forest);
-                else if (k == NodeKind.Forest) item = TreeStep(item, n => n.Kind == NodeKind.DomainsFolder);
-                else if (k == NodeKind.DomainsFolder && d != null) item = TreeStep(item, n => n.Kind == NodeKind.Domain && Ad.SameDn(n.Dn, d.Nc));
-                else item = null;
-            }
+            TreeViewItem item = AdRootItem(dir.DomainOf(dn));
             if (item == null || !Ad.IsUnder(dn, ((Node)item.Tag).Dn)) return false;
             foreach (string step in Ad.PathBetween(((Node)item.Tag).Dn, dn))
             {
@@ -332,6 +325,43 @@ namespace Aducgpc
             item.IsSelected = true;
             item.BringIntoView();
             return true;
+        }
+
+        // Vom Stammknoten bis zur Domäne d aufklappen (oder bis zum ersten AD-Knoten, wenn das Fenster tiefer beginnt).
+        TreeViewItem AdRootItem(DomainInfo d)
+        {
+            var item = tree.Items.Count > 0 ? tree.Items[0] as TreeViewItem : null;
+            while (item != null && !((Node)item.Tag).IsAd)
+            {
+                NodeKind k = ((Node)item.Tag).Kind;
+                if (k == NodeKind.Root) item = TreeStep(item, n => n.Kind == NodeKind.Forest);
+                else if (k == NodeKind.Forest) item = TreeStep(item, n => n.Kind == NodeKind.DomainsFolder);
+                else if (k == NodeKind.DomainsFolder && d != null) item = TreeStep(item, n => n.Kind == NodeKind.Domain && Ad.SameDn(n.Dn, d.Nc));
+                else item = null;
+            }
+            return item;
+        }
+
+        // GPO im Baum unter „Gruppenrichtlinienobjekte“ öffnen, optional einen Tab wählen; außerhalb dieses Fensters in einem neuen.
+        public void ShowGpo(string dn, string tab)
+        {
+            DomainInfo d = dir.DomainOf(dn);
+            TreeViewItem item = d == null ? null : AdRootItem(d);
+            if (item != null && ((Node)item.Tag).Kind == NodeKind.Domain)
+            {
+                item = TreeStep(item, n => n.Kind == NodeKind.GposFolder);
+                item = item == null ? null : TreeStep(item, n => n.Kind == NodeKind.Gpo && Ad.SameDn(n.Dn, dn));
+            }
+            else item = null;
+            if (item == null)
+            {
+                OpenWindow(new Node { Kind = NodeKind.Gpo, Title = dir.GetGpo(dn).Name, Dn = dn, Domain = d, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
+                return;
+            }
+            item.IsSelected = true;
+            item.BringIntoView();
+            SelectTab(tab);
+            Activate();
         }
 
         TreeViewItem TreeStep(TreeViewItem parent, Func<Node, bool> match)
