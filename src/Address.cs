@@ -285,9 +285,13 @@ namespace Aducgpc
         // Nach dem Sprung wie im Browser: Fokus zur Anzeige, damit das Feld wieder den aktuellen DN zeigt.
         void LeaveAddress()
         {
-            var item = tree.SelectedItem as TreeViewItem;
-            if (item != null) item.Focus();
-            ShowAddress(addrShown);
+            addr.Text = addrShown;   // frisch aufgeklappte Knoten nehmen den Fokus erst nach dem Layout an
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var item = tree.SelectedItem as TreeViewItem;
+                if (item != null) item.Focus();
+                ShowAddress(addrShown);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         // Objekt im Baum und in der Inhaltsliste zeigen: Container öffnen, sonst den Container öffnen und das Objekt markieren.
