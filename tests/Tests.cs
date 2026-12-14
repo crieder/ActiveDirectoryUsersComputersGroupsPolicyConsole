@@ -734,9 +734,15 @@ namespace Aducgpc
             BackupInfo bk = w.Backup(m.GetGpo(neu.Dn), "Test");
             GpoInfo kopie = w.Copy(m.GetGpo(neu.Dn), "Kopie");
             Check(kopie.Status == t2.Status && m.WmiName(kopie) == "Windows 11" && m.FindGpLinks(kopie.Guid).Count == 0, "Kopie mit Einstellungen, ohne Verknüpfung");
+            string site = "CN=Wien,CN=Sites,CN=Configuration,DC=corp,DC=test";
+            w.Link(site, m.GetGpo(neu.Dn));
+            w.Link("DC=corp,DC=test", m.GetGpo(neu.Dn));
+            Eq(3, w.LinkedSoms(m.GetGpo(neu.Dn)).Count, "GPO an OU, Domäne und Standort verknüpft");
             w.Delete(m.GetGpo(neu.Dn));
             Check(m.Get(neu.Dn) == null, "GPO gelöscht");
             Eq("1 Vertrieb-Laufwerke|2 Drucker-Test (aus)", linkNames(vertrieb), "Verknüpfung mit gelöscht");
+            Check(m.FindGpLinks(neu.Guid).Count == 0, "Fall 7.18: kein verwaister gPLink an Domäne, OU oder Standort");
+            Check(DirectoryBase.Links(m.Get(site)).Count == 1 && DirectoryBase.Links(m.Get("DC=corp,DC=test")).Count == 2, "Andere Verknüpfungen an Domäne und Standort bleiben");
             Eq(1, w.Backups().Count, "Sicherung im Speicher");
             Check(!System.IO.File.Exists(System.IO.Path.Combine(GpoWriter.DataFolder, "Sicherungen.json")), "Testdomäne schreibt keine Sicherungsliste");
             w.Restore(bk);

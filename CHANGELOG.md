@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Behoben: Beim Löschen eines GPO blieben im echten AD seine Verknüpfungen als verwaiste gPLink-Einträge stehen. ADUCGPC entfernt jetzt wie die GPMC vorher alle Verknüpfungen auf genau dieses GPO, an Domäne, OUs und Standorten.
 - **Neu → Kontakt** wie in ADUC: Vorname, Initialen, Nachname, vollständiger Name und Anzeigename.
 - **GPO-Delegierung** wie in der Gruppenrichtlinienverwaltung: Gruppen und Benutzer mit Stufe Lesen, Einstellungen bearbeiten oder Einstellungen bearbeiten, löschen, Sicherheit ändern hinzufügen, ändern und entfernen, mit Sicherung vorher. Sicherheitsfilterung, SYSTEM und Domänencontroller bleiben unangetastet.
 - **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer, Gruppenrichtlinienobjekte (Anzeigename oder GUID) oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, „Verknüpfungen zeigen“ zum GPO-Tab „Bereich“.

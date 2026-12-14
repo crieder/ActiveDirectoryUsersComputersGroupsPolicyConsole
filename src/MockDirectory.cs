@@ -573,13 +573,12 @@ namespace Aducgpc
             public override void SetStatus(GpoInfo g, int flags) { SetAttr(g, "flags", flags.ToString(CultureInfo.InvariantCulture)); }
             public override void SetComment(GpoInfo g, string comment) { SetAttr(g, "description", string.IsNullOrEmpty(comment) ? null : comment); }
 
-            public override void Delete(GpoInfo g)
+            // Wie GPMgmt: nur das GPO; die Verknüpfungen entfernt GpoWriter.Delete vorher.
+            protected override void DeleteGpo(GpoInfo g)
             {
                 Entry e = m.Need(g.Dn);
                 m.all.Remove(e);
                 m.byDn.Remove(e.O.Dn);
-                foreach (AdObject o in m.FindGpLinks(g.Guid).ToList())   // wie GPMC: Verknüpfungen in der Domäne entfernen
-                    if (Ad.IsUnder(o.Dn, m.DomainOf(g.Dn).Nc)) Unlink(o.Dn, g.Guid);
                 m.ClearCache();
             }
 

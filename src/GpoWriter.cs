@@ -68,7 +68,29 @@ namespace Aducgpc
         public abstract void Rename(GpoInfo g, string name);
         public abstract void SetStatus(GpoInfo g, int flags);
         public abstract void SetComment(GpoInfo g, string comment);
-        public abstract void Delete(GpoInfo g);
+        // Wie die GPMC: erst alle Verknüpfungen auf genau dieses GPO entfernen (Domäne, OUs, Standorte), dann das GPO löschen.
+        // GPMgmt löscht beim GPO selbst keine Verknüpfungen; ohne diesen Schritt blieben verwaiste gPLink-Einträge stehen.
+        public void Delete(GpoInfo g)
+        {
+            foreach (string som in LinkedSoms(g)) Unlink(som, g.Guid);
+            DeleteGpo(g);
+            dir.ClearCache();
+        }
+
+        protected abstract void DeleteGpo(GpoInfo g);
+
+        // Orte, deren gPLink auf dieses GPO zeigt. Verglichen wird der volle DN, weil z. B. die Default Domain Policy in jeder Domäne dieselbe GUID hat.
+        public List<string> LinkedSoms(GpoInfo g)
+        {
+            dir.ClearCache();
+            return dir.FindGpLinks(g.Guid).Where(o => DirectoryBase.Links(o).Any(l => SameGpo(l.GpoDn, g.Dn))).Select(o => o.Dn).ToList();
+        }
+
+        static bool SameGpo(string linkDn, string gpoDn)
+        {
+            string d = linkDn ?? "";
+            return string.Equals(d.Substring(d.LastIndexOf('/') + 1), gpoDn, StringComparison.OrdinalIgnoreCase);
+        }
         public abstract GpoInfo Copy(GpoInfo g, string newName);
         public abstract void SetWmiFilter(GpoInfo g, WmiFilterInfo f);
         public abstract void AddSecurityFilter(GpoInfo g, string trustee);
@@ -472,9 +494,14 @@ namespace Aducgpc
             return Call(gpm, "GetDomain", dns, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
         }
 
+        // Domäne und OU über GPMDomain.GetSOM, Standorte über den Standortcontainer der Gesamtstruktur.
         object Som(object gpm, object c, string somDn)
         {
-            return Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetSOM", somDn);
+            int i = somDn.IndexOf(",CN=Sites,CN=Configuration,", StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetSOM", somDn);
+            string forest = Ad.DnsFromDn(somDn), server = serverFor(forest);
+            object sites = Call(gpm, "GetSitesContainer", forest, forest, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
+            return Call(sites, "GetSite", Ad.Split(somDn)[0].Substring(3));
         }
 
         object Gpo(object gpm, object c, GpoInfo g)
@@ -562,7 +589,7 @@ namespace Aducgpc
 
         public override void SetComment(GpoInfo g, string comment) { Sta((gpm, c) => Set(Gpo(gpm, c, g), "Description", comment ?? "")); }
 
-        public override void Delete(GpoInfo g) { Sta((gpm, c) => Call(Gpo(gpm, c, g), "Delete")); }
+        protected override void DeleteGpo(GpoInfo g) { Sta((gpm, c) => Call(Gpo(gpm, c, g), "Delete")); }
 
         public override GpoInfo Copy(GpoInfo g, string newName)
         {

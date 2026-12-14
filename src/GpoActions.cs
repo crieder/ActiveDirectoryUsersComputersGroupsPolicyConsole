@@ -163,8 +163,8 @@ namespace Aducgpc
             yield return Lists.Mi("Jetzt sichern", null, (s, e) => BackupNow(g));
             yield return Lists.Mi("Löschen …", null, (s, e) =>
             {
-                int links = dir.FindGpLinks(g.Guid).Count;
-                Change("GPO löschen", new[] { what, links == 0 ? "Das GPO ist nirgends verknüpft." : "Auch seine Verknüpfungen in der Domäne werden gelöscht (" + links + " Verknüpfungsorte).",
+                int links = dir.Writer.LinkedSoms(g).Count;
+                Change("GPO löschen", new[] { what, links == 0 ? "Das GPO ist nirgends verknüpft." : "Vorher werden seine Verknüpfungen entfernt (" + links + " Verknüpfungsorte: Domäne, OUs, Standorte).",
                     "Über „Sicherungen verwalten“ lässt es sich wiederherstellen." }, g, w => w.Delete(g), n, true);
             });
         }
