@@ -72,7 +72,16 @@ namespace Aducgpc
         // GPMgmt löscht beim GPO selbst keine Verknüpfungen; ohne diesen Schritt blieben verwaiste gPLink-Einträge stehen.
         public void Delete(GpoInfo g)
         {
-            foreach (string som in LinkedSoms(g)) Unlink(som, g.Guid);
+            int done = 0;
+            foreach (string som in LinkedSoms(g))
+            {
+                try { Unlink(som, g.Guid); done++; }
+                catch (Exception ex)
+                {
+                    if (done == 0) throw;
+                    throw new PartialChangeException(done + " Verknüpfungen wurden entfernt, an „" + Ad.Canonical(som) + "“ nicht (" + ex.Message.Trim() + "). Das GPO wurde nicht gelöscht.", ex);
+                }
+            }
             DeleteGpo(g);
             dir.ClearCache();
         }
