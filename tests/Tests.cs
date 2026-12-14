@@ -302,6 +302,40 @@ namespace Aducgpc
 
         // Kontodetails, Computerkonten, Attribut-Editor, gespeicherte Abfragen
         // Suche und Adressfeld gegen corp.test
+        static void ContactAndDelegationTests()
+        {
+            MockDirectory m = MockDirectory.FromResource();
+            const string vertrieb = "OU=Vertrieb,OU=Firma,DC=corp,DC=test";
+            // Neu → Kontakt
+            string c = m.AdWriter.CreateContact(vertrieb, "Eva", "K", "Lang", "Eva K. Lang", "Eva Lang (Lieferant)");
+            AdObject co = m.Get(c);
+            Check(co != null && co.Class == "contact" && co.Attr("displayName") == "Eva Lang (Lieferant)" && co.Attr("initials") == "K" && co.Attr("sAMAccountName") == null, "Kontakt angelegt, ohne Konto");
+            Check(m.Search(vertrieb, "Eva", FindKind.UsersContactsGroups).Any(o => o.Dn == c), "Kontakt in der Suche");
+            Check(Throws<FormatException>(() => m.AdWriter.CreateContact(vertrieb, "A", "ABCDEFG", "B", "A B", "")), "Kontakt: Initialen höchstens 6 Zeichen");
+            Check(Throws<InvalidOperationException>(() => m.AdWriter.CreateContact(vertrieb, "Eva", "K", "Lang", "Eva K. Lang", "")), "Kontakt: doppelter Name abgelehnt");
+
+            // GPO-Delegierung wie GPMC
+            GpoWriter w = m.Writer;
+            GpoInfo g = m.Gpos(m.Domains()[0]).First(x => x.Name == "Vertrieb-Laufwerke");
+            Func<string, string> lvl = t => string.Join("|", w.Delegation(g).Where(d => GpoWriter.SameTrustee(d, t)).Select(d => d.LevelText));
+            Eq("Lesen (durch Sicherheitsfilterung)", lvl("GG-Vertrieb"), "Delegierung: Sicherheitsfilter als Lesen (durch Sicherheitsfilterung)");
+            Eq("Einstellungen bearbeiten, löschen, Sicherheit ändern", lvl("CORP\\Domänen-Admins"), "Delegierung: Stufe wie GPMC");
+            w.SetDelegation(g, "GG-Vertrieb-Leitung", GpoLevel.Edit);
+            Eq("Einstellungen bearbeiten", lvl("GG-Vertrieb-Leitung"), "Delegierung hinzugefügt");
+            w.SetDelegation(g, "CORP\\GG-Vertrieb-Leitung", GpoLevel.Read);
+            Eq("Lesen", lvl("GG-Vertrieb-Leitung"), "Delegierung geändert, kein zweiter Eintrag");
+            w.SetDelegation(g, "GG-Vertrieb", GpoLevel.Edit);
+            Eq("Lesen (durch Sicherheitsfilterung)|Einstellungen bearbeiten", lvl("GG-Vertrieb"), "Delegierung: Sicherheitsfilter bleibt beim Ändern");
+            Check(m.SecurityFilter(g).Contains("CORP\\GG-Vertrieb"), "Sicherheitsfilterung unverändert");
+            w.RemoveDelegation(g, "GG-Vertrieb-Leitung");
+            Eq("", lvl("GG-Vertrieb-Leitung"), "Delegierung entfernt");
+            Check(Throws<InvalidOperationException>(() => w.RemoveDelegation(g, "GG-Vertrieb")), "Delegierung: Sicherheitsfilter nur dort entfernen");
+            Check(Throws<InvalidOperationException>(() => w.RemoveDelegation(g, "NT-AUTORITÄT\\SYSTEM")), "Delegierung: SYSTEM bleibt");
+            Check(Throws<InvalidOperationException>(() => w.RemoveDelegation(g, "GG-Gibtsnicht")), "Delegierung: Unbekannter nicht entfernbar");
+            Check(Throws<InvalidOperationException>(() => w.SetDelegation(g, "GG-Gibtsnicht", GpoLevel.Read)), "Delegierung: unbekannter Trustee abgelehnt");
+            Check(Throws<ArgumentException>(() => w.SetDelegation(g, "GG-Vertrieb-Leitung", GpoLevel.Apply)), "Delegierung: Übernehmen nur über Sicherheitsfilter");
+        }
+
         static void AddressTests()
         {
             MockDirectory m = MockDirectory.FromResource();
@@ -867,6 +901,7 @@ namespace Aducgpc
             PhaseOne(dom);
             SecPolTests();
             GpoSecTests();
+            ContactAndDelegationTests();
             AddressTests();
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");

@@ -47,6 +47,7 @@ namespace Aducgpc
                 neu.Items.Add(Lists.Mi("Organisationseinheit …", null, (s, e) => NewOu(parentDn)));
             neu.Items.Add(Lists.Mi("Benutzer …", null, (s, e) => NewUser(parentDn)));
             neu.Items.Add(Lists.Mi("Gruppe …", null, (s, e) => NewGroup(parentDn)));
+            neu.Items.Add(Lists.Mi("Kontakt …", null, (s, e) => NewContact(parentDn)));
             neu.Items.Add(Lists.Mi("Computer …", null, (s, e) => NewComputer(parentDn)));
             return neu;
         }
@@ -255,6 +256,32 @@ namespace Aducgpc
             bool sec = type.SelectedIndex == 0;
             Change("Gruppe erstellen", new[] { "In: " + Ad.Canonical(parentDn), "Name: " + n + " (" + s3 + ")", "Typ: " + Ad.GroupTypeName(AdWriter.GroupType(gs, sec).ToString()) },
                 null, x => dir.AdWriter.CreateGroup(parentDn, n, s3, gs, sec), null);
+        }
+
+        // Wie ADUC „Neues Objekt – Kontakt“: vollständiger und Anzeigename folgen Vor- und Nachname, bis man sie selbst ändert.
+        void NewContact(string parentDn)
+        {
+            TextBox given = new TextBox(), ini = new TextBox(), sn = new TextBox(), full = new TextBox(), disp = new TextBox();
+            bool fullTouched = false, dispTouched = false;
+            Action auto = () =>
+            {
+                string i = ini.Text.Trim();
+                if (!fullTouched) full.Text = string.Join(" ", new[] { given.Text.Trim(), i.Length > 0 ? i + "." : "", sn.Text.Trim() }.Where(x => x.Length > 0));
+                if (!dispTouched) disp.Text = full.Text;
+            };
+            given.TextChanged += (s, e) => auto();
+            ini.TextChanged += (s, e) => auto();
+            sn.TextChanged += (s, e) => auto();
+            full.TextChanged += (s, e) => { if (!dispTouched) disp.Text = full.Text; };
+            full.PreviewTextInput += (s, e) => fullTouched = true;
+            disp.PreviewTextInput += (s, e) => dispTouched = true;
+            var hint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
+            if (!Form.Ask(this, "Neuer Kontakt", "Erstellen in: " + Ad.Canonical(parentDn),
+                new[] { Form.Row("Vorname:", given), Form.Row("Initialen:", ini), Form.Row("Nachname:", sn), Form.Row("Vollständiger Name:", full), Form.Row("Anzeigename:", disp), Form.Row(null, hint) },
+                () => (hint.Text = AdWriter.CheckName(full.Text) ?? AdWriter.CheckInitials(ini.Text) ?? "").Length == 0)) return;
+            string g = given.Text.Trim(), i2 = ini.Text.Trim(), s2 = sn.Text.Trim(), cn = full.Text.Trim(), dn2 = disp.Text.Trim();
+            Change("Kontakt erstellen", new[] { "In: " + Ad.Canonical(parentDn), "Name: " + cn, "Anzeigename: " + (dn2.Length > 0 ? dn2 : "–") },
+                null, x => dir.AdWriter.CreateContact(parentDn, g, i2, s2, cn, dn2), null);
         }
 
         void ResetPassword(AdObject o)

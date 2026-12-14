@@ -476,7 +476,7 @@ namespace Aducgpc
                     yield return Tab("Inhalt", () => NodeListTab(n));
                     yield break;
             }
-            yield return Tab("Delegierung", () => DelegationTab(n.Dn));
+            yield return Tab("Delegierung", () => n.Kind == NodeKind.Gpo || n.Kind == NodeKind.GpoLink ? GpoDelegationTab(n) : DelegationTab(n.Dn));
         }
 
         public static FrameworkElement Async<T>(Func<T> fetch, Func<T, FrameworkElement> build)

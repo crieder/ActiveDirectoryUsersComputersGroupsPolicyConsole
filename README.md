@@ -13,11 +13,11 @@ Hersteller: **Software.Solutions.ForYou.at**
 - Baum wie in der Gruppenrichtlinienverwaltung, Stammknoten „ADUCGPC“ mit Logo: Gesamtstruktur, Domänen, OUs mit GPO-Verknüpfungen (erzwungen 🔒, deaktiviert grau,
   Vererbung deaktiviert ⓘ), Gruppenrichtlinienobjekte, WMI-Filter, Standorte.
 - Domäne/OU: **Inhalt**, Verknüpfte Gruppenrichtlinienobjekte, Gruppenrichtlinienvererbung, Delegierung.
-- GPO: Bereich (Verknüpfungen, Sicherheitsfilterung, WMI-Filter), Details (Versionen AD/SYSVOL), Einstellungen, Delegierung.
+- GPO: Bereich (Verknüpfungen, Sicherheitsfilterung, WMI-Filter), Details (Versionen AD/SYSVOL), Einstellungen, Delegierung (Gruppen und Benutzer hinzufügen, Stufe ändern, entfernen wie in der GPMC).
 - Objekte: Eigenschaften zum Bearbeiten wie in ADUC: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren,
   Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation, Verwaltet von, Mitglied von, Mitglieder, Objekt (Löschschutz) und
   **Attribut-Editor** mit Schreibzugriff (Syntaxprüfung, nur was das eigene Konto schreiben darf).
-- Neu anlegen: Organisationseinheit, Benutzer, Gruppe, **Computer** (wer beitreten darf, Prä-Windows 2000, Vorab-Bereitstellung mit GUID/UUID oder MAC für WDS).
+- Neu anlegen: Organisationseinheit, Benutzer, Gruppe, Kontakt, **Computer** (wer beitreten darf, Prä-Windows 2000, Vorab-Bereitstellung mit GUID/UUID oder MAC für WDS).
 - Umbenennen, Verschieben, Löschen, Aktivieren/Deaktivieren, Kennwort zurücksetzen, Mitgliedschaften, Löschschutz.
 - **Lokale Sicherheitsrichtlinie** (wie secpol.msc): Kontorichtlinien, Überwachungsrichtlinie, Zuweisen von Benutzerrechten und Sicherheitsoptionen für diesen Computer (als Administrator) oder einen anderen per WinRM. Werte aus GPOs und alle Werte auf Domänencontrollern sind nur lesbar. Vor jeder Änderung wird der Stand nach `%LOCALAPPDATA%\ADUCGPC\Sicherheitsrichtlinie\` gesichert und kann wiederhergestellt werden. Schreibt nur die geänderten Werte (`secedit /configure` mit eigener Datenbank) und prüft sie danach. Sperren verhindern, dass sich Administratoren aussperren. Vorlagen speichern Werte und wenden sie auf Knopfdruck an (z. B. Ausweichwerte ohne Domäne); Werte aus GPOs nur nach Bestätigung und bis zum nächsten Neuanwenden der Domänenrichtlinie, `gpupdate /force` per Knopf. Erweiterte Überwachungsrichtlinie (60 Unterkategorien) über `auditpol`, mit Sicherung und Wiederherstellen.
 - **Gespeicherte Abfragen**: Vorlagen oder eigener LDAP-Filter, `{TAGE:n}` für „vor n Tagen“, Export/Import; gespeichert in `%APPDATA%\ADUCGPC\abfragen.json`.

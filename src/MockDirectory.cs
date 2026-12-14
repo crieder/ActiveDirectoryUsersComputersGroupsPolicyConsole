@@ -318,6 +318,12 @@ namespace Aducgpc
                 return Add(parentDn, "CN=" + EscapeRdn(name), "group", "sAMAccountName", sam, "groupType", GroupType(scope, security).ToString(CultureInfo.InvariantCulture));
             }
 
+            public override string CreateContact(string parentDn, string givenName, string initials, string surname, string cn, string displayName)
+            {
+                ValidateContact(cn, initials);
+                return Add(parentDn, "CN=" + EscapeRdn(cn), "contact", "givenName", givenName, "initials", initials, "sn", surname, "displayName", displayName);
+            }
+
             // DN eines Objekts samt Unterobjekten ändern und Verweise (member/memberOf) nachziehen.
             string Relocate(string dn, string newDn)
             {
@@ -620,6 +626,42 @@ namespace Aducgpc
                     acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen", Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
                 m.ClearCache();
             }
+
+            static GpoLevel LevelOf(string rights)
+            {
+                string r = rights ?? "";
+                if (r.Contains(ApplyGroupPolicy)) return GpoLevel.Apply;
+                for (int i = 0; i < Settable.Length; i++) if (r == LevelName(Settable[i])) return Settable[i];
+                return GpoLevel.Custom;
+            }
+
+            public override List<GpoDelegate> Delegation(GpoInfo g)
+            {
+                return m.Acl(g.Dn).Aces.Where(a => a.Type == "Zulassen").Select(a => new GpoDelegate { Trustee = a.Trustee, Level = LevelOf(a.Rights), IsInherited = a.Inherited == "Ja" }).ToList();
+            }
+
+            public override void SetDelegation(GpoInfo g, string trustee, GpoLevel level)
+            {
+                if (!Settable.Contains(level)) throw new ArgumentException("Diese Stufe lässt sich nicht direkt setzen.");
+                CheckDelegation(Delegation(g), trustee, false);
+                if (!trustee.Contains("\\") && m.Search(m.Domains()[0].Nc, trustee.Trim()).All(o => !string.Equals(o.Attr("sAMAccountName"), trustee.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("„" + trustee + "“ wurde nicht gefunden.");
+                AclInfo acl = OwnAcl(g);
+                bool apply = acl.Aces.Any(a => Match(a, trustee) && LevelOf(a.Rights) == GpoLevel.Apply);
+                acl.Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != "Ja" && LevelOf(a.Rights) != GpoLevel.Apply);
+                if (!(apply && level == GpoLevel.Read))
+                    acl.Aces.Add(new AceInfo { Trustee = trustee.Contains("\\") ? trustee.Trim() : "CORP\\" + trustee.Trim(), Type = "Zulassen", Rights = LevelName(level), Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                m.ClearCache();
+            }
+
+            public override void RemoveDelegation(GpoInfo g, string trustee)
+            {
+                CheckDelegation(Delegation(g), trustee, true);
+                OwnAcl(g).Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != "Ja");
+                m.ClearCache();
+            }
+
+            static bool Match(AceInfo a, string trustee) { return SameTrustee(new GpoDelegate { Trustee = a.Trustee }, trustee); }
 
             static int PolIndex(string rel)
             {

@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- **Neu → Kontakt** wie in ADUC: Vorname, Initialen, Nachname, vollständiger Name und Anzeigename.
+- **GPO-Delegierung** wie in der Gruppenrichtlinienverwaltung: Gruppen und Benutzer mit Stufe Lesen, Einstellungen bearbeiten oder Einstellungen bearbeiten, löschen, Sicherheit ändern hinzufügen, ändern und entfernen, mit Sicherung vorher. Sicherheitsfilterung, SYSTEM und Domänencontroller bleiben unangetastet.
 - **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer, Gruppenrichtlinienobjekte (Anzeigename oder GUID) oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, „Verknüpfungen zeigen“ zum GPO-Tab „Bereich“.
 - **Tippen springt** in allen Listen und im Baum zum ersten passenden Eintrag, wie im Explorer und in der MMC. Schnell getippte Buchstaben gelten als Anfang des Namens, nach einer Sekunde Pause beginnt die Suche neu.
 - **Adressfeld** (Strg+L) mit dem Distinguished Name des angezeigten Containers bzw. Objekts. Eingabe springt dorthin, auch bei anderer Schreibweise, fehlenden DC-Teilen, kanonischem Pfad (`corp.test/Firma/Vertrieb`) oder einem Teilnamen (eindeutiger Treffer oder Vorschlagsliste). Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren Container und markiert das Feld.

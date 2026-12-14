@@ -32,6 +32,19 @@ namespace Aducgpc
         public NoPermissionException(string message, Exception inner) : base(message, inner) { }
     }
 
+    // Berechtigungsstufen wie im Tab „Delegierung“ der GPMC.
+    public enum GpoLevel { Read, Apply, Edit, EditSecurityDelete, Custom }
+
+    public class GpoDelegate
+    {
+        public string Trustee { get; set; }
+        public string Sid { get; set; }
+        public GpoLevel Level { get; set; }
+        public bool IsInherited { get; set; }
+        public string LevelText { get { return GpoWriter.LevelName(Level); } }
+        public string Inherited { get { return Ad.YesNo(IsInherited); } }
+    }
+
     public abstract class GpoWriter
     {
         public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ADUCGPC");
@@ -61,6 +74,59 @@ namespace Aducgpc
         public abstract void AddSecurityFilter(GpoInfo g, string trustee);
         // Entfernt das Recht „Gruppenrichtlinie übernehmen“. Bei Authentifizierten Benutzern bleibt „Lesen“ (MS16-072: Computer müssen das GPO lesen können).
         public abstract void RemoveSecurityFilter(GpoInfo g, string trustee);
+
+        // ---- Delegierung (wie GPMC): Lesen, Einstellungen bearbeiten, dazu löschen und Sicherheit ändern ----
+        public abstract List<GpoDelegate> Delegation(GpoInfo g);
+        // Setzt die Stufe (Read, Edit oder EditSecurityDelete) und ersetzt eine vorhandene Delegierung des Trustees; „Übernehmen“ (Sicherheitsfilter) bleibt.
+        public abstract void SetDelegation(GpoInfo g, string trustee, GpoLevel level);
+        public abstract void RemoveDelegation(GpoInfo g, string trustee);
+
+        public static readonly GpoLevel[] Settable = { GpoLevel.Read, GpoLevel.Edit, GpoLevel.EditSecurityDelete };
+
+        public static string LevelName(GpoLevel l)
+        {
+            switch (l)
+            {
+                case GpoLevel.Read: return "Lesen";
+                case GpoLevel.Apply: return "Lesen (durch Sicherheitsfilterung)";
+                case GpoLevel.Edit: return "Einstellungen bearbeiten";
+                case GpoLevel.EditSecurityDelete: return "Einstellungen bearbeiten, löschen, Sicherheit ändern";
+                default: return "Benutzerdefiniert";
+            }
+        }
+
+        // Ohne diese Konten verarbeiten Domänencontroller und Computer das GPO nicht mehr.
+        public static bool IsSystemTrustee(string trustee, string sid)
+        {
+            string t = trustee ?? "";
+            return sid == "S-1-5-18" || sid == "S-1-5-9" || t.EndsWith("\\SYSTEM", StringComparison.OrdinalIgnoreCase) || t == "SYSTEM"
+                || t.EndsWith("ENTERPRISE DOMAIN CONTROLLERS", StringComparison.OrdinalIgnoreCase) || t.EndsWith("DOMÄNENCONTROLLER DER ORGANISATION", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Gemeinsame Regeln vor dem Schreiben; liefert die vorhandenen eigenen Einträge des Trustees.
+        public static List<GpoDelegate> CheckDelegation(List<GpoDelegate> all, string trustee, bool remove)
+        {
+            if (string.IsNullOrWhiteSpace(trustee)) throw new ArgumentException("Bitte eine Gruppe oder einen Benutzer angeben.");
+            List<GpoDelegate> mine = all.Where(d => SameTrustee(d, trustee)).ToList();
+            if (mine.Any(d => d.Level == GpoLevel.Custom && !d.IsInherited))
+                throw new InvalidOperationException("„" + trustee + "“ hat benutzerdefinierte Berechtigungen. Diese bitte in der Gruppenrichtlinienverwaltung unter „Erweitert“ ändern.");
+            if (remove)
+            {
+                if (mine.Count == 0) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Delegierung.");
+                if (mine.All(d => d.IsInherited)) throw new InvalidOperationException("Die Berechtigung von „" + trustee + "“ ist geerbt und lässt sich hier nicht entfernen.");
+                if (mine.Any(d => d.Level == GpoLevel.Apply)) throw new InvalidOperationException("„" + trustee + "“ steht in der Sicherheitsfilterung. Bitte dort entfernen („Sicherheitsfilter entfernen“).");
+                if (mine.Any(d => IsSystemTrustee(d.Trustee, d.Sid))) throw new InvalidOperationException("„" + trustee + "“ braucht das GPO für die Verarbeitung und bleibt in der Delegierung.");
+            }
+            return mine;
+        }
+
+        public static bool SameTrustee(GpoDelegate d, string trustee)
+        {
+            string t = (trustee ?? "").Trim();
+            if (string.Equals(d.Sid, t, StringComparison.OrdinalIgnoreCase) || string.Equals(d.Trustee, t, StringComparison.OrdinalIgnoreCase)) return true;
+            int i = (d.Trustee ?? "").IndexOf('\\');
+            return i >= 0 && t.IndexOf('\\') < 0 && string.Equals(d.Trustee.Substring(i + 1), t, StringComparison.OrdinalIgnoreCase);
+        }
 
         public static bool IsAuthenticatedUsers(string trustee)
         {
@@ -551,6 +617,72 @@ namespace Aducgpc
                 if (hit == null) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Sicherheitsfilterung.");
                 Call(si, "Remove", hit);
                 if (IsAuthenticatedUsers(trustee)) Call(si, "Add", Call(gpm, "CreatePermission", "S-1-5-11", Prop(c, "PermGPORead"), false));
+                Call(gpo, "SetSecurityInfo", si);
+            });
+        }
+
+        static readonly string[] PermNames = { "PermGPORead", "PermGPOApply", "PermGPOEdit", "PermGPOEditSecurityAndDelete", "PermGPOCustom" };
+
+        static GpoLevel LevelOf(object c, int perm)
+        {
+            for (int i = 0; i < PermNames.Length; i++) if ((int)Prop(c, PermNames[i]) == perm) return (GpoLevel)i;
+            return GpoLevel.Custom;
+        }
+
+        // Liest die Einträge der GPMC-Sicherheitsinfo (je Trustee und Stufe einer).
+        static List<KeyValuePair<GpoDelegate, object>> Entries(object c, object si)
+        {
+            var list = new List<KeyValuePair<GpoDelegate, object>>();
+            int n = (int)Prop(si, "Count");
+            for (int i = 1; i <= n; i++)
+            {
+                object p = Prop(si, "Item", i);
+                object t = Prop(p, "Trustee");
+                string dom = (string)Prop(t, "TrusteeDomain"), name = (string)Prop(t, "TrusteeName");
+                list.Add(new KeyValuePair<GpoDelegate, object>(new GpoDelegate
+                {
+                    Trustee = string.IsNullOrEmpty(dom) ? name : dom + "\\" + name, Sid = (string)Prop(t, "TrusteeSid"),
+                    Level = LevelOf(c, (int)Prop(p, "Permission")), IsInherited = (bool)Prop(p, "Inherited")
+                }, p));
+            }
+            return list;
+        }
+
+        public override List<GpoDelegate> Delegation(GpoInfo g)
+        {
+            return Sta<List<GpoDelegate>>((gpm, c) => Entries(c, Call(Gpo(gpm, c, g), "GetSecurityInfo")).Select(e => e.Key).ToList());
+        }
+
+        public override void SetDelegation(GpoInfo g, string trustee, GpoLevel level)
+        {
+            if (!Settable.Contains(level)) throw new ArgumentException("Diese Stufe lässt sich nicht direkt setzen.");
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                object si = Call(gpo, "GetSecurityInfo");
+                var entries = Entries(c, si);
+                CheckDelegation(entries.Select(e => e.Key).ToList(), trustee, false);
+                bool apply = false;
+                foreach (var e in entries.Where(e => SameTrustee(e.Key, trustee) && !e.Key.IsInherited))
+                {
+                    if (e.Key.Level == GpoLevel.Apply) apply = true;
+                    else Call(si, "Remove", e.Value);
+                }
+                if (!(apply && level == GpoLevel.Read))
+                    Call(si, "Add", Call(gpm, "CreatePermission", trustee.Trim(), Prop(c, PermNames[(int)level]), false));
+                Call(gpo, "SetSecurityInfo", si);
+            });
+        }
+
+        public override void RemoveDelegation(GpoInfo g, string trustee)
+        {
+            Sta((gpm, c) =>
+            {
+                object gpo = Gpo(gpm, c, g);
+                object si = Call(gpo, "GetSecurityInfo");
+                var entries = Entries(c, si);
+                CheckDelegation(entries.Select(e => e.Key).ToList(), trustee, true);
+                foreach (var e in entries.Where(e => SameTrustee(e.Key, trustee) && !e.Key.IsInherited)) Call(si, "Remove", e.Value);
                 Call(gpo, "SetSecurityInfo", si);
             });
         }

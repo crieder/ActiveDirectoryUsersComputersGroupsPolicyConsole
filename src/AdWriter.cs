@@ -18,6 +18,8 @@ namespace Aducgpc
         public abstract string CreateOu(string parentDn, string name, bool protect);
         public abstract string CreateUser(string parentDn, string givenName, string surname, string cn, string sam, string upn);
         public abstract string CreateGroup(string parentDn, string name, string sam, GroupScope scope, bool security);
+        // Wie ADUC „Neu → Kontakt“: kein Konto, nur Name, Anzeigename und Namensteile.
+        public abstract string CreateContact(string parentDn, string givenName, string initials, string surname, string cn, string displayName);
         public abstract string Rename(string dn, string newName);       // liefert den neuen DN
         public abstract string Move(string dn, string newParentDn);     // liefert den neuen DN
         public abstract void Delete(string dn);                         // nur leere Container
@@ -103,6 +105,10 @@ namespace Aducgpc
         }
 
         public static void ValidateUser(string cn, string sam, string upn) { Must(CheckName(cn)); Must(CheckSam(sam, false)); Must(CheckUpn(upn)); }
+
+        public static string CheckInitials(string initials) { return (initials ?? "").Trim().Length > 6 ? "Initialen höchstens 6 Zeichen." : null; }
+
+        public static void ValidateContact(string cn, string initials) { Must(CheckName(cn)); Must(CheckInitials(initials)); }
 
         public static void ValidateGroup(string name, string sam) { Must(CheckName(name)); Must(CheckSam(sam, false, true)); }
 
@@ -442,6 +448,18 @@ namespace Aducgpc
             {
                 c.Properties["sAMAccountName"].Value = sam;
                 c.Properties["groupType"].Value = GroupType(scope, security);
+            });
+        }
+
+        public override string CreateContact(string parentDn, string givenName, string initials, string surname, string cn, string displayName)
+        {
+            ValidateContact(cn, initials);
+            return Create(parentDn, "CN=" + EscapeRdn(cn), "contact", c =>
+            {
+                if (!string.IsNullOrEmpty(givenName)) c.Properties["givenName"].Value = givenName;
+                if (!string.IsNullOrEmpty(initials)) c.Properties["initials"].Value = initials;
+                if (!string.IsNullOrEmpty(surname)) c.Properties["sn"].Value = surname;
+                if (!string.IsNullOrEmpty(displayName)) c.Properties["displayName"].Value = displayName;
             });
         }
 

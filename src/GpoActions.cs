@@ -169,6 +169,73 @@ namespace Aducgpc
             });
         }
 
+        // Tab „Delegierung“ eines GPO wie in der GPMC: Stufen statt einzelner Rechte, Hinzufügen, Ändern, Entfernen.
+        // Ohne GPMC bleibt die lesende Rechteliste.
+        FrameworkElement GpoDelegationTab(Node n)
+        {
+            return Async(() =>
+            {
+                GpoInfo g = dir.GetGpo(n.Dn);
+                try
+                {
+                    return Tuple.Create(g, dir.Writer.Delegation(g).OrderBy(d => d.Trustee, StringComparer.CurrentCultureIgnoreCase).ToList(), (string)null);
+                }
+                catch (Exception ex) { return Tuple.Create(g, (List<GpoDelegate>)null, ex.GetBaseException().Message); }
+            }, res =>
+            {
+                if (res.Item2 == null) return Lists.WithNote("Ändern geht nur mit der Gruppenrichtlinienverwaltung (" + res.Item3 + "). Rechte des GPO:", DelegationTab(n.Dn));
+                GpoInfo g = res.Item1;
+                ListView lv = Lists.Make(res.Item2, new Col("Gruppen und Benutzer", "Trustee", 300, true), new Col("Zulässige Berechtigungen", "LevelText", 320), new Col("Geerbt", "Inherited", 70));
+                Func<GpoDelegate> sel = () => lv.SelectedItem as GpoDelegate;
+                var add = new Button { Content = "Hinzufügen …", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
+                var change = new Button { Content = "Berechtigung ändern …", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), IsEnabled = false };
+                var remove = new Button { Content = "Entfernen", Padding = new Thickness(10, 2, 10, 2), IsEnabled = false };
+                lv.SelectionChanged += (s, e) =>
+                {
+                    GpoDelegate d = sel();
+                    change.IsEnabled = d != null && !d.IsInherited && d.Level != GpoLevel.Custom;
+                    remove.IsEnabled = d != null && !d.IsInherited && d.Level != GpoLevel.Custom && d.Level != GpoLevel.Apply && !GpoWriter.IsSystemTrustee(d.Trustee, d.Sid);
+                };
+                add.Click += (s, e) => EditDelegation(g, n, null);
+                change.Click += (s, e) => { if (sel() != null) EditDelegation(g, n, sel()); };
+                remove.Click += (s, e) => { if (sel() != null) RemoveDelegation(g, n, sel()); };
+                var cm = new ContextMenu();
+                cm.Items.Add(Lists.Mi("Berechtigung ändern …", null, (s, e) => change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+                cm.Items.Add(Lists.Mi("Entfernen", null, (s, e) => remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+                cm.Opened += (s, e) => { ((MenuItem)cm.Items[0]).IsEnabled = change.IsEnabled; ((MenuItem)cm.Items[1]).IsEnabled = remove.IsEnabled; };
+                lv.ContextMenu = cm;
+                var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 6, 6, 2) };
+                bar.Children.Add(add); bar.Children.Add(change); bar.Children.Add(remove);
+                var dock = new DockPanel();
+                DockPanel.SetDock(bar, Dock.Top);
+                dock.Children.Add(bar);
+                dock.Children.Add(lv);
+                return dock;
+            });
+        }
+
+        // Hinzufügen (d == null) oder Stufe ändern; vorher Sicherung wie bei jeder GPO-Änderung.
+        void EditDelegation(GpoInfo g, Node n, GpoDelegate d)
+        {
+            var who = new TextBox { Text = d != null ? d.Trustee : "", IsReadOnly = d != null };
+            var level = new ComboBox { ItemsSource = GpoWriter.Settable.Select(GpoWriter.LevelName).ToList(), SelectedIndex = d != null ? Math.Max(0, Array.IndexOf(GpoWriter.Settable, d.Level)) : 0 };
+            var hint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
+            if (!Form.Ask(this, d == null ? "Delegierung hinzufügen" : "Berechtigung ändern", "GPO: " + g.Name,
+                new[] { Form.Row("Gruppe oder Benutzer:", who), Form.Row(null, new TextBlock { Text = "DOMÄNE\\Name oder Anmeldename", Foreground = Glyphs.Dark }), Form.Row("Berechtigungen:", level), Form.Row(null, hint) },
+                () => (hint.Text = string.IsNullOrWhiteSpace(who.Text) ? "Bitte eine Gruppe oder einen Benutzer angeben." : "").Length == 0)) return;
+            string t = who.Text.Trim();
+            GpoLevel l = GpoWriter.Settable[level.SelectedIndex];
+            if (d != null && d.Level == l) return;
+            var lines = new List<string> { "GPO „" + g.Name + "“ " + g.Guid, "Gruppe oder Benutzer: " + t, "Berechtigungen: " + (d != null ? d.LevelText + " → " : "") + GpoWriter.LevelName(l) };
+            if (l == GpoLevel.EditSecurityDelete) lines.Add("⚠ Damit darf „" + t + "“ das GPO auch löschen und seine Berechtigungen ändern.");
+            Change(d == null ? "Delegierung hinzufügen" : "Delegierung ändern", lines, g, w => w.SetDelegation(g, t, l), null);
+        }
+
+        void RemoveDelegation(GpoInfo g, Node n, GpoDelegate d)
+        {
+            Change("Delegierung entfernen", new[] { "GPO „" + g.Name + "“ " + g.Guid, "Entfernen: " + d.Trustee + " (" + d.LevelText + ")" }, g, w => w.RemoveDelegation(g, d.Trustee), null);
+        }
+
         string AskName(string title, string prompt, string value)
         {
             string s = InputBox.Ask(this, title, prompt, value);
