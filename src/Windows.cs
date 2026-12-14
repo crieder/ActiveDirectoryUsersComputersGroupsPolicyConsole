@@ -208,7 +208,7 @@ namespace Aducgpc
         static Row FindRow(AdObject o)
         {
             Row r = Row.ForObject(o);
-            if (Ad.IsGpo(o)) { r.Name = o.Attr("displayName") ?? o.Name; r.Description = o.Name; }
+            if (Ad.IsGpo(o)) { r.Name = Ad.Label(o); r.Description = o.Name; }
             return r;
         }
 
@@ -218,7 +218,7 @@ namespace Aducgpc
             if (o == null) return;
             if (Ad.IsGpo(o))
             {
-                if (newWindow) owner.OpenWindow(new Node { Kind = NodeKind.Gpo, Title = o.Attr("displayName") ?? o.Name, Dn = o.Dn, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
+                if (newWindow) owner.OpenWindow(new Node { Kind = NodeKind.Gpo, Title = Ad.Label(o), Dn = o.Dn, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
                 else owner.ShowGpo(o.Dn, null);
             }
             else if (newWindow) owner.OpenWindowForObject(o);

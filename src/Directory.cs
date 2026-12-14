@@ -660,6 +660,12 @@ namespace Aducgpc
             return o != null && string.Equals(o.Class, "groupPolicyContainer", StringComparison.OrdinalIgnoreCase);
         }
 
+        // Angezeigter Name: bei GPOs der Anzeigename statt der GUID.
+        public static string Label(AdObject o)
+        {
+            return IsGpo(o) ? o.Attr("displayName") ?? o.Name : o.Name;
+        }
+
         public static bool IsOu(AdObject o)
         {
             return o != null && string.Equals(o.Class, "organizationalUnit", StringComparison.OrdinalIgnoreCase);

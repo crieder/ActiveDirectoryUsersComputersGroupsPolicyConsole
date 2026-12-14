@@ -341,6 +341,8 @@ namespace Aducgpc
             Eq(vertrieb, go("Vertrieb"), "Adresse: genauer Name vor Teiltreffern");
             Eq("CN=Anna Berger," + vertrieb, go("aberger"), "Adresse: Anmeldename");
             Eq("Auswahl:3", go("PC-000"), "Adresse: mehrere Treffer als Vorschläge");
+            Eq("CN={31B2F340-016D-11D2-945F-00C04FB984F9},CN=Policies,CN=System," + nc, go("default domain policy"), "Adresse: GPO über Anzeigenamen");
+            Check(Address.Resolve(m, "Default Domain", firma).Choices.Select(Ad.Label).Contains("Default Domain Policy"), "Adresse: Vorschläge zeigen GPO-Anzeigenamen");
             Eq(nc, go("corp.test"), "Adresse: Domäne");
             Eq("CN=Users," + nc, go("cn=users"), "Adresse: Container ohne DC-Teile");
             Eq("nah:Gibtsnicht:" + vertrieb, go("OU=Gibtsnicht,OU=Vertrieb,OU=Firma,DC=corp,DC=test"), "Adresse: nächsthöherer Container");

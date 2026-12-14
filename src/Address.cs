@@ -150,11 +150,11 @@ namespace Aducgpc
             var r = new AddressResult();
             DomainInfo d = domains.FirstOrDefault(x => string.Equals(x.Dns, word, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Dns.Split('.')[0], word, StringComparison.OrdinalIgnoreCase));
             if (d != null) { r.Obj = dir.Get(d.Nc); r.Exact = r.Obj != null; return r; }
-            Func<AdObject, bool> exact = o => string.Equals(o.Name, word, StringComparison.OrdinalIgnoreCase)
+            Func<AdObject, bool> exact = o => string.Equals(Ad.Label(o), word, StringComparison.OrdinalIgnoreCase)
                 || string.Equals((o.Attr("sAMAccountName") ?? "").TrimEnd('$'), word.TrimEnd('$'), StringComparison.OrdinalIgnoreCase);
-            Func<AdObject, int> rank = o => (exact(o) ? 0 : (o.Name ?? "").StartsWith(word, StringComparison.OrdinalIgnoreCase) ? 2 : 4) + (o.IsContainer ? 0 : 1);
+            Func<AdObject, int> rank = o => (exact(o) ? 0 : (Ad.Label(o) ?? "").StartsWith(word, StringComparison.OrdinalIgnoreCase) ? 2 : 4) + (o.IsContainer ? 0 : 1);
             List<AdObject> found = domains.SelectMany(x => dir.Search(x.Nc, word))
-                .OrderBy(rank).ThenBy(o => Ad.Split(o.Dn).Count).ThenBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                .OrderBy(rank).ThenBy(o => Ad.Split(o.Dn).Count).ThenBy(o => Ad.Label(o), StringComparer.CurrentCultureIgnoreCase).ToList();
             List<AdObject> exacts = found.Where(exact).ToList();
             if (exacts.Count == 1 || found.Count == 1) { r.Obj = exacts.Count == 1 ? exacts[0] : found[0]; r.Exact = true; return r; }
             r.Choices = found.Take(50).ToList();
@@ -253,7 +253,7 @@ namespace Aducgpc
                 {
                     suggestList.Items.Clear();
                     foreach (AdObject o in r.Choices)
-                        suggestList.Items.Add(new ListBoxItem { Content = o.Name + "   –   " + Ad.TypeName(o) + ", " + Ad.Canonical(Ad.Parent(o.Dn) ?? o.Dn), Tag = o });
+                        suggestList.Items.Add(new ListBoxItem { Content = Ad.Label(o) + "   –   " + Ad.TypeName(o) + ", " + Ad.Canonical(Ad.Parent(o.Dn) ?? o.Dn), Tag = o });
                     suggestList.SelectedIndex = 0;
                     suggest.Width = Math.Max(addr.ActualWidth, 420);
                     suggest.IsOpen = true;
