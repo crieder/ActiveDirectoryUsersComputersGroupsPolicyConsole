@@ -301,6 +301,49 @@ namespace Aducgpc
         }
 
         // Kontodetails, Computerkonten, Attribut-Editor, gespeicherte Abfragen
+        // Suche und Adressfeld gegen corp.test
+        static void AddressTests()
+        {
+            MockDirectory m = MockDirectory.FromResource();
+            const string nc = "DC=corp,DC=test", firma = "OU=Firma,DC=corp,DC=test", vertrieb = "OU=Vertrieb,OU=Firma,DC=corp,DC=test";
+            Func<FindKind, string, string, List<string>> find = (k, b, t) => m.Search(b, t, k).Select(o => o.Name).ToList();
+            List<string> users = find(FindKind.Users, firma, "");
+            Check(users.Contains("Anna Berger") && users.Contains("Carla Wolf") && !users.Contains("PC-0001") && !users.Contains("Lieferant Muster") && !users.Contains("GG-Vertrieb"), "Suche: nur Benutzer");
+            List<string> ucg = find(FindKind.UsersContactsGroups, vertrieb, "");
+            Check(ucg.Contains("Lieferant Muster") && ucg.Contains("GG-Vertrieb") && ucg.Contains("Bernd Huber") && !ucg.Contains("Innendienst"), "Suche: Benutzer, Kontakte und Gruppen");
+            List<string> pcs = find(FindKind.Computers, nc, "pc-000");
+            Eq(3, pcs.Count, "Suche: Computer mit Teilname");
+            Eq(0, find(FindKind.Groups, firma, "anna").Count, "Suche: Gruppe findet keinen Benutzer");
+            Eq("Anna Berger", string.Join("|", find(FindKind.Users, nc, "BERGER")), "Suche: Groß-/Kleinschreibung egal");
+            Eq(0, find(FindKind.All, nc, "x*)(y").Count, "Suche: Sonderzeichen maskiert");
+
+            Eq("OU=Vertrieb,OU=Firma,DC=corp,DC=test|OU=Innendienst,OU=Vertrieb,OU=Firma,DC=corp,DC=test",
+                string.Join("|", Ad.PathBetween(firma, "OU=Innendienst," + vertrieb)), "DN-Pfad zwischen zwei Containern");
+            Func<string, string> go = text =>
+            {
+                AddressResult r = Address.Resolve(m, text, firma);
+                return r.Obj == null ? (r.Choices.Count > 0 ? "Auswahl:" + r.Choices.Count : "nichts:" + r.Missing) : (r.Exact ? "" : "nah:" + r.Missing + ":") + r.Obj.Dn;
+            };
+            Eq(vertrieb, go("ou=vertrieb , ou = firma, dc=corp,dc=test"), "Adresse: DN mit Leerzeichen und Kleinschreibung");
+            Eq(vertrieb, go("OU=Vertrieb,OU=Firma"), "Adresse: DN ohne DC-Teile");
+            Eq(vertrieb, go("OU=Vertrieb,OU=Firma,DC=corp"), "Adresse: fehlender DC-Teil ergänzt");
+            Eq(vertrieb, go("LDAP://dc01/OU=Vertrieb,OU=Firma,DC=corp,DC=test"), "Adresse: LDAP-Pfad");
+            Eq(firma, go("CN=Firma,DC=corp,DC=test"), "Adresse: falscher RDN-Typ toleriert");
+            Eq("OU=Innendienst," + vertrieb, go("corp.test/Firma/Vertrieb/Innendienst"), "Adresse: kanonischer Name");
+            Eq(vertrieb, go("Firma\\vertrieb"), "Adresse: Pfad ohne Domäne");
+            Eq(vertrieb, go("corp.test/Firma/vertr"), "Adresse: eindeutiger Teilname im Pfad");
+            Eq("OU=Innendienst," + vertrieb, go("innendienst"), "Adresse: einzelner OU-Name");
+            Eq(vertrieb, go("Vertrieb"), "Adresse: genauer Name vor Teiltreffern");
+            Eq("CN=Anna Berger," + vertrieb, go("aberger"), "Adresse: Anmeldename");
+            Eq("Auswahl:3", go("PC-000"), "Adresse: mehrere Treffer als Vorschläge");
+            Eq(nc, go("corp.test"), "Adresse: Domäne");
+            Eq("CN=Users," + nc, go("cn=users"), "Adresse: Container ohne DC-Teile");
+            Eq("nah:Gibtsnicht:" + vertrieb, go("OU=Gibtsnicht,OU=Vertrieb,OU=Firma,DC=corp,DC=test"), "Adresse: nächsthöherer Container");
+            Eq("nah:Nirgends:" + nc, go("corp.test/Nirgends/Vertrieb"), "Adresse: nächsthöherer Container im Pfad");
+            Eq("nichts:DC=andere,DC=test", go("OU=X,DC=andere,DC=test"), "Adresse: unbekannte Domäne");
+            Eq("nichts:zzzz", go("zzzz"), "Adresse: kein Treffer");
+        }
+
         static void PhaseOne(string dom)
         {
             var m = MockDirectory.FromResource();
@@ -817,6 +860,7 @@ namespace Aducgpc
             PhaseOne(dom);
             SecPolTests();
             GpoSecTests();
+            AddressTests();
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;

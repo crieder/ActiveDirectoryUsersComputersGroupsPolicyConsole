@@ -1,4 +1,4 @@
-// ADUCGPC - Inhaltsliste (Tab „Inhalt“), Suche, Eingabedialog.
+// ADUCGPC - Inhaltsliste (Tab „Inhalt“), Suchfenster, Kurzanleitung, Eingabedialog.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,6 +52,7 @@ namespace Aducgpc
             listDn = dn;
             up.IsEnabled = !Ad.SameDn(dn, node.Dn);
             path.Text = Ad.Canonical(dn);
+            owner.ShowAddress(dn);
             list.ItemsSource = null;
             SetCount("Wird geladen …");
             MainWindow.Run(() => dir.Children(dn), t =>
@@ -80,6 +81,13 @@ namespace Aducgpc
             });
         }
 
+        // Vom Adressfeld oder der Suche: Container dn zeigen und optional ein Objekt darin markieren.
+        public void Navigate(string dn, string focus)
+        {
+            focusDn = focus;
+            Load(dn);
+        }
+
         void Open(bool newWindow)
         {
             AdObject o = SelectedObject;
@@ -92,6 +100,7 @@ namespace Aducgpc
 
         void Wire()
         {
+            list.SelectionChanged += (s, e) => owner.ShowAddress(SelectedObject != null ? SelectedObject.Dn : listDn);
             list.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && up.IsEnabled) { e.Handled = true; Load(Ad.Parent(listDn)); } };
             ContextMenu cm = Lists.WireOpen(list, Open);
             cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { if (SelectedObject != null) owner.ShowProperties(SelectedObject.Dn); }));
@@ -102,31 +111,98 @@ namespace Aducgpc
         }
     }
 
-    public class SearchWindow : Window
+    // Suche wie in ADUC („Benutzer, Kontakte und Gruppen suchen“ / „Computer suchen“): Objektart, Suchbereich, Name.
+    // Doppelklick: Container im Hauptfenster öffnen, sonst Eigenschaften; „Im Baum zeigen“ springt zum Objekt.
+    public class FindWindow : Window
     {
-        public SearchWindow(DirectoryBase dir, MainWindow owner, string baseDn, string text)
+        readonly DirectoryBase dir;
+        readonly MainWindow owner;
+        readonly ComboBox kind = new ComboBox { Width = 220, Margin = new Thickness(6, 0, 16, 0) };
+        readonly ComboBox scope = new ComboBox { MinWidth = 280, Margin = new Thickness(6, 0, 0, 0) };
+        readonly TextBox name = new TextBox { Margin = new Thickness(6, 0, 8, 0) };
+        readonly ListView list;
+        readonly TextBlock info = new TextBlock { Margin = new Thickness(8, 4, 8, 6) };
+        int run;
+
+        public FindWindow(DirectoryBase dir, MainWindow owner, string currentDn)
         {
-            Title = "Suche „" + text + "“ in " + Ad.Canonical(baseDn);
-            Width = 860; Height = 480;
+            this.dir = dir; this.owner = owner;
+            Title = "Suchen – ADUCGPC";
+            Width = 900; Height = 540;
             Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
             Owner = owner;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Content = MainWindow.Async(() => dir.Search(baseDn, text), found =>
+
+            foreach (string k in Find.KindNames) kind.Items.Add(k);
+            kind.SelectedIndex = 0;
+            if (currentDn != null && dir.Domains().All(d => !Ad.SameDn(d.Nc, currentDn)))
+                scope.Items.Add(new ComboBoxItem { Content = "Aktueller Container: " + Ad.Canonical(currentDn), Tag = currentDn });
+            foreach (DomainInfo d in dir.Domains()) scope.Items.Add(new ComboBoxItem { Content = "Domäne " + d.Dns, Tag = d.Nc });
+            DomainInfo cur = currentDn == null ? null : dir.DomainOf(currentDn);
+            scope.SelectedItem = scope.Items.OfType<ComboBoxItem>().FirstOrDefault(i => currentDn != null && Ad.SameDn((string)i.Tag, currentDn))
+                ?? scope.Items.OfType<ComboBoxItem>().FirstOrDefault(i => cur != null && Ad.SameDn((string)i.Tag, cur.Nc)) ?? scope.Items[0];
+            System.Windows.Automation.AutomationProperties.SetName(kind, "Suchen nach");
+            System.Windows.Automation.AutomationProperties.SetName(scope, "In");
+            System.Windows.Automation.AutomationProperties.SetName(name, "Name");
+
+            var go = new Button { Content = "Jetzt suchen", IsDefault = true, Padding = new Thickness(12, 2, 12, 2) };
+            go.Click += (s, e) => Search();
+            var row1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 8, 8, 4) };
+            row1.Children.Add(new TextBlock { Text = "Suchen nach:", VerticalAlignment = VerticalAlignment.Center });
+            row1.Children.Add(kind);
+            row1.Children.Add(new TextBlock { Text = "In:", VerticalAlignment = VerticalAlignment.Center });
+            row1.Children.Add(scope);
+            var row2 = new DockPanel { Margin = new Thickness(8, 4, 8, 6) };
+            var label = new TextBlock { Text = "Name (Teil genügt, leer = alle):", VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(label, Dock.Left);
+            DockPanel.SetDock(go, Dock.Right);
+            row2.Children.Add(label); row2.Children.Add(go); row2.Children.Add(name);
+
+            list = Lists.Make(new List<Row>(), new Col("Name", "Name", 240, true), new Col("Typ", "Type", 190), new Col("Ordner", "Path", 280), new Col("Beschreibung", "Description", 220));
+            ContextMenu cm = Lists.WireOpen(list, Open);
+            cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { AdObject o = Selected; if (o != null) owner.ShowProperties(o.Dn); }));
+            cm.Items.Add(Lists.Mi("Im Hauptfenster zeigen", null, (s, e) => { AdObject o = Selected; if (o != null) owner.NavigateTo(o); }));
+            cm.Items.Add(Lists.Mi("Distinguished Name kopieren", null, (s, e) => { AdObject o = Selected; if (o != null) MainWindow.CopyText(o.Dn); }));
+
+            var dock = new DockPanel();
+            foreach (FrameworkElement el in new FrameworkElement[] { row1, row2 }) { DockPanel.SetDock(el, Dock.Top); dock.Children.Add(el); }
+            DockPanel.SetDock(info, Dock.Bottom);
+            dock.Children.Add(info);
+            dock.Children.Add(list);
+            Content = dock;
+            Loaded += (s, e) => name.Focus();
+        }
+
+        AdObject Selected { get { var r = list.SelectedItem as Row; return r == null ? null : r.Obj; } }
+
+        void Search()
+        {
+            var item = scope.SelectedItem as ComboBoxItem;
+            if (item == null) return;
+            string baseDn = (string)item.Tag, text = name.Text;
+            var k = (FindKind)kind.SelectedIndex;
+            int me = ++run;
+            list.ItemsSource = null;
+            info.Text = "Wird gesucht …";
+            MainWindow.Run(() => dir.Search(baseDn, text, k), t =>
             {
-                if (found.Count == 0) return Lists.Note("Keine Objekte gefunden.");
-                List<Row> rows = found.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
-                ListView lv = Lists.Make(rows, new Col("Name", "Name", 240, true), new Col("Typ", "Type", 180), new Col("Ordner", "Path", 260), new Col("Beschreibung", "Description", 240));
-                ContextMenu cm = Lists.WireOpen(lv, shift =>
-                {
-                    var r = lv.SelectedItem as Row;
-                    if (r == null) return;
-                    if (shift || r.Obj.IsContainer) owner.OpenWindowForObject(r.Obj);
-                    else owner.ShowProperties(r.Obj.Dn);
-                });
-                cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { var r = lv.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
-                return lv;
+                if (me != run) return;
+                if (t.IsFaulted) { info.Text = "Fehler beim Suchen: " + t.Exception.GetBaseException().Message; return; }
+                List<Row> rows = t.Result.OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
+                list.ItemsSource = rows;
+                info.Text = rows.Count == 0 ? "Keine Objekte gefunden." : rows.Count + (rows.Count == 1 ? " Objekt gefunden." : " Objekte gefunden.")
+                    + (rows.Count >= 5000 ? " Es werden höchstens 5000 angezeigt; bitte genauer suchen." : "");
             });
+        }
+
+        void Open(bool newWindow)
+        {
+            AdObject o = Selected;
+            if (o == null) return;
+            if (newWindow) owner.OpenWindowForObject(o);
+            else if (o.IsContainer) owner.NavigateTo(o);
+            else owner.ShowProperties(o.Dn);
         }
     }
 
@@ -135,7 +211,8 @@ namespace Aducgpc
     {
         static readonly string[][] Topics =
         {
-            new[] { "Baum und Fenster", "Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert, Strg+F sucht." },
+            new[] { "Baum und Fenster", "Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert." },
+            new[] { "Suchen und Adressfeld", "Strg+F sucht wie in ADUC nach Benutzern, Kontakten, Gruppen oder Computern, in der ganzen Domäne oder im aktuellen Container; Doppelklick öffnet die Eigenschaften, „Im Hauptfenster zeigen“ springt zum Objekt. Das Adressfeld (Strg+L) zeigt den Distinguished Name des angezeigten Containers bzw. Objekts zum Markieren und Kopieren. Eingabe + Eingabetaste springt dorthin: ein DN (Groß-/Kleinschreibung und Leerzeichen egal, fehlende DC-Teile ergänzt ADUCGPC), corp.test/Firma/Vertrieb, Firma/Vertrieb oder ein einzelner (Teil-)Name; bei mehreren Treffern erscheint eine Vorschlagsliste. Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren vorhandenen Container und markiert das Feld rot." },
             new[] { "Änderungen", "Jede Änderung zeigt vorher, was geändert wird, und läuft erst nach „OK“. Sie wird vorher und mit Ergebnis protokolliert (" + GpoWriter.LogFile + "); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUCGPC nie. Fehlen Ihrem Konto die Rechte, meldet ADUCGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUCGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUCGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller." },
             new[] { "Neu anlegen", "Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Computer. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS). Ein neues Computerkonto erhält ein Zufallskennwort; nur mit „Prä-Windows 2000“ ist es wie in ADUC der Name in Kleinbuchstaben. Namen prüft ADUCGPC vor dem Anlegen, etwas strenger als ADUC: Computer höchstens 15 Zeichen, nur Buchstaben, Ziffern und Bindestrich (kein Unterstrich, wegen DNS); Anmeldenamen höchstens 20, Gruppennamen höchstens 64 Zeichen." },
             new[] { "Eigenschaften", "Doppelklick auf ein Objekt. Benutzer: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren, Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation. Gruppen, Computer und OUs: Allgemein und „Verwaltet von“. Änderungen mit „Übernehmen“ oder „OK“." },

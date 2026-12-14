@@ -277,21 +277,10 @@ namespace Aducgpc
             return string.Join(", ", parts);
         }
 
-        static string Escape(string s)
-        {
-            var sb = new StringBuilder();
-            foreach (char c in s)
-            {
-                if (c == '*' || c == '(' || c == ')' || c == '\\' || c == '\0') sb.Append('\\').Append(((int)c).ToString("x2"));
-                else sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
         public override List<AdObject> FindGpLinks(string guid)
         {
             var list = new List<AdObject>();
-            string filter = guid == null ? "(gPLink=*)" : "(gPLink=*" + Escape(guid) + "*)";
+            string filter = guid == null ? "(gPLink=*)" : "(gPLink=*" + LdapFilter.EscapeValue(guid) + "*)";
             var bases = Domains().Select(d => d.Nc).ToList();
             bases.Add("CN=Sites," + configNc);
             foreach (string b in bases)
@@ -300,13 +289,6 @@ namespace Aducgpc
                 catch (DirectoryServicesCOMException) { }
             }
             return list;
-        }
-
-        public override List<AdObject> Search(string baseDn, string text)
-        {
-            string t = Escape(text);
-            string filter = "(|(name=*" + t + "*)(displayName=*" + t + "*)(sAMAccountName=*" + t + "*))";
-            return FindAll(baseDn, filter, SearchScope.Subtree, 2000).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
         }
 
         public override List<AdObject> Query(string baseDn, string filter, bool subtree)

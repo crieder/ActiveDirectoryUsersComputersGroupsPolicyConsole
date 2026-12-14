@@ -14,6 +14,18 @@ namespace Aducgpc
 
         public abstract bool Match(AdObject o);
 
+        // Wert für einen Filter maskieren (RFC 4515).
+        public static string EscapeValue(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (c == '*' || c == '(' || c == ')' || c == '\\' || c == '\0') sb.Append('\\').Append(((int)c).ToString("x2"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
         // Wirft FormatException mit verständlicher Meldung.
         public static LdapFilter Parse(string text)
         {

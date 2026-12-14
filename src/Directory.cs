@@ -348,7 +348,11 @@ namespace Aducgpc
                 }
             return counts;
         }
-        public abstract List<AdObject> Search(string baseDn, string text);
+        // Suche wie „Suchen“ in ADUC: Objektart und Teil von Name, Anzeigename oder Anmeldename (leer: alle dieser Art), Teilbaum ohne den Stamm.
+        public List<AdObject> Search(string baseDn, string text, FindKind kind = FindKind.All)
+        {
+            return Query(baseDn, Find.Filter(kind, text), true).Where(o => !Ad.SameDn(o.Dn, baseDn)).ToList();
+        }
         // Eigene LDAP-Abfrage (gespeicherte Abfragen); filter ist bereits mit LdapFilter.Parse geprüft.
         public abstract List<AdObject> Query(string baseDn, string filter, bool subtree);
 
@@ -675,6 +679,15 @@ namespace Aducgpc
         {
             List<string> p = Split(dn);
             return p.Count < 2 ? null : string.Join(",", p.Skip(1));
+        }
+
+        // DNs unterhalb von fromDn bis einschließlich dn, von oben nach unten.
+        public static List<string> PathBetween(string fromDn, string dn)
+        {
+            List<string> p = Split(dn);
+            var list = new List<string>();
+            for (int i = p.Count - Split(fromDn).Count - 1; i >= 0; i--) list.Add(string.Join(",", p.Skip(i)));
+            return list;
         }
 
         public static string RdnValue(string dn)

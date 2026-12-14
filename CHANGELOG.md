@@ -1,5 +1,10 @@
 # Änderungen
 
+## Unveröffentlicht
+
+- **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften, „Im Hauptfenster zeigen“ springt zum Objekt.
+- **Adressfeld** (Strg+L) mit dem Distinguished Name des angezeigten Containers bzw. Objekts. Eingabe springt dorthin, auch bei anderer Schreibweise, fehlenden DC-Teilen, kanonischem Pfad (`corp.test/Firma/Vertrieb`) oder einem Teilnamen (eindeutiger Treffer oder Vorschlagsliste). Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren Container und markiert das Feld.
+
 ## 1.1.0
 
 - **Lokale Sicherheitsrichtlinie** (wie secpol.msc), lokal oder per WinRM auf einem anderen Computer: Kontorichtlinien, Überwachung, Benutzerrechte und Sicherheitsoptionen anzeigen und ändern.

@@ -145,9 +145,12 @@ namespace Aducgpc
             status.Text = dir.SourceLabel;
 
             var dock = new DockPanel();
+            FrameworkElement address = AddressBar();
             DockPanel.SetDock(menu, Dock.Top);
+            DockPanel.SetDock(address, Dock.Top);
             DockPanel.SetDock(bar, Dock.Bottom);
             dock.Children.Add(menu);
+            dock.Children.Add(address);
             dock.Children.Add(bar);
             dock.Children.Add(grid);
 
@@ -203,6 +206,7 @@ namespace Aducgpc
             bind(Key.F, ModifierKeys.Control, SearchDialog);
             bind(Key.F5, ModifierKeys.None, RefreshCurrent);
             bind(Key.F1, ModifierKeys.None, () => HelpWindow.Show(this));
+            bind(Key.L, ModifierKeys.Control, () => { addr.Focus(); addr.SelectAll(); });
         }
 
         // ---------- Baum ----------
@@ -397,6 +401,7 @@ namespace Aducgpc
         {
             current = n;
             header.Text = n.Title;
+            ShowAddress(n.Dn);
             headerLogo.Visibility = n.Logo ? Visibility.Visible : Visibility.Collapsed;
             count.Text = "";
             tabs.Items.Clear();
@@ -879,11 +884,8 @@ namespace Aducgpc
 
         void SearchDialog()
         {
-            string baseDn = current != null && current.IsAd ? current.Dn : (dir.Domains().Count > 0 ? dir.Domains()[0].Nc : null);
-            if (baseDn == null) return;
-            string text = InputBox.Ask(this, "Suchen", "Name, Anzeigename oder Anmeldename enthält:\n(Suche in " + Ad.Canonical(baseDn) + ")");
-            if (string.IsNullOrWhiteSpace(text)) return;
-            new SearchWindow(dir, this, baseDn, text.Trim()).Show();
+            if (dir.Domains().Count == 0) return;
+            new FindWindow(dir, this, current != null && current.IsAd ? current.Dn : null).Show();
         }
 
         public static void CopyText(string s)

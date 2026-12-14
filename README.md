@@ -26,7 +26,7 @@ Hersteller: **Software.Solutions.ForYou.at**
   Überwachung, Benutzerrechte, Sicherheitsoptionen) und erweiterte Überwachung (`audit.csv`) bearbeiten: zeilengenau, mit Versionserhöhung, Sicherung, Konfliktprüfung und Sperren gegen Aussperren.
 - **Neues Fenster von hier**: Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe, im Baum, in Listen und in Suchergebnissen.
   Bei einem Objekt wird sein Container die Wurzel und das Objekt markiert.
-- Suche (Strg+F), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
+- Suche wie in ADUC nach Benutzern, Kontakten, Gruppen oder Computern (Strg+F), Adressfeld mit dem Distinguished Name, das auch DN, kanonische Pfade und Teilnamen annimmt (Strg+L), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
 
 ## Voraussetzungen
 
@@ -67,7 +67,8 @@ Prüfhilfe ohne Bedienung: `ADUCGPC.exe /demo /snapshot bild.png /select "ADUCGP
 | `src/Queries.cs`, `src/LdapFilter.cs` | Gespeicherte Abfragen, LDAP-Filter |
 | `src/SecPol.cs`, `src/SecHost.cs`, `src/SecPolView.cs` | Lokale Sicherheitsrichtlinie: INF-Modell, Sperren, lokal/WinRM, Ansicht |
 | `src/AuditPol.cs`, `src/GpoSecView.cs` | Erweiterte Überwachung (Unterkategorien, CSV) und GPO-Tab „Sicherheit“ |
-| `src/Windows.cs` | Inhaltsliste, Suche, Kurzanleitung |
+| `src/Windows.cs` | Inhaltsliste, Suchfenster, Kurzanleitung |
+| `src/Address.cs` | Suchfilter, Adressfeld und Sprung zu einem DN |
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
 | `tests/Tests.cs` | Logiktests |
 

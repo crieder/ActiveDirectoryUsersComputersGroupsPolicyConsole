@@ -174,14 +174,6 @@ namespace Aducgpc
                       .Select(e => e.O).ToList();
         }
 
-        public override List<AdObject> Search(string baseDn, string text)
-        {
-            return all.Where(e => Ad.IsUnder(e.O.Dn, baseDn) && !Ad.SameDn(e.O.Dn, baseDn) &&
-                                  new[] { "name", "displayName", "sAMAccountName" }.Any(a =>
-                                      (e.O.Attr(a) ?? "").IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0))
-                      .Select(e => e.O).ToList();
-        }
-
         public override List<AdObject> Query(string baseDn, string filter, bool subtree)
         {
             LdapFilter f = LdapFilter.Parse(filter);
