@@ -223,6 +223,7 @@ namespace Aducgpc
         void MarkAddress(string message)
         {
             addr.BorderBrush = Glyphs.Red;
+            addr.Background = Glyphs.ErrorBack;   // bleibt auch mit Fokus sichtbar, der Rand nicht
             addr.ToolTip = message;
             status.Text = message;
             addr.Focus();
@@ -233,6 +234,7 @@ namespace Aducgpc
         {
             if (addr.ToolTip as string == AddrHint) return;
             addr.ClearValue(Control.BorderBrushProperty);
+            addr.ClearValue(Control.BackgroundProperty);
             addr.ToolTip = AddrHint;
             status.Text = dir.SourceLabel;
         }

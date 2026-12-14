@@ -28,6 +28,8 @@ namespace Aducgpc
         // Symbolfarben hell | dunkel; die Pinsel bleiben dieselben, Theme.Apply tauscht nur die Farbe.
         public static readonly SolidColorBrush Gold = Make("#C4912B", "#E0B050"), Blue = Make("#2F6FBF", "#6FA8E8"), Green = Make("#3C8D3C", "#6CC26C"),
             Person = Make("#4A6FA5", "#8DA9D8"), Grey = Make("#9A9A9A", "#A8A8A8"), Dark = Make("#505050", "#C8C8C8"), Violet = Make("#7A5BB5", "#A68BDB"), Red = Make("#C0504D", "#E07A77");
+        // Hintergrund für fehlerhafte Eingaben; Text darauf hell wie dunkel gut lesbar.
+        public static readonly SolidColorBrush ErrorBack = Make("#FDE2E1", "#5A2A2A");
 
         static SolidColorBrush Make(string light, string dark)
         {
