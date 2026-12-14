@@ -734,6 +734,10 @@ namespace Aducgpc
             BackupInfo bk = w.Backup(m.GetGpo(neu.Dn), "Test");
             GpoInfo kopie = w.Copy(m.GetGpo(neu.Dn), "Kopie");
             Check(kopie.Status == t2.Status && m.WmiName(kopie) == "Windows 11" && m.FindGpLinks(kopie.Guid).Count == 0, "Kopie mit Einstellungen, ohne Verknüpfung");
+            Check(!m.SecurityFilter(kopie).Contains("CORP\\GG-Test"), "Kopie wie GPMgmt mit Standardrechten, nicht mit denen der Quelle");
+            w.SetComment(m.GetGpo(neu.Dn), "Kommentar 2");
+            w.Restore(bk);
+            Eq("Kommentar 2", m.GpoComment(m.GetGpo(neu.Dn)), "Wiederherstellen lässt wie GPMgmt den Kommentar stehen");
             string site = "CN=Wien,CN=Sites,CN=Configuration,DC=corp,DC=test";
             w.Link(site, m.GetGpo(neu.Dn));
             w.Link("DC=corp,DC=test", m.GetGpo(neu.Dn));

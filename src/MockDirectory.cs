@@ -590,7 +590,7 @@ namespace Aducgpc
                 foreach (string a in new[] { "flags", "versionNumber", "gPCWQLFilter", "description" })
                     if (src.O.Attr(a) != null) e.O.Attrs[a] = new List<string>(src.O.AttrList(a));
                 e.Report = src.Report; e.Sysvol = src.Sysvol; e.Pol = (byte[][])src.Pol.Clone(); e.Files = new Dictionary<string, byte[]>(src.Files, StringComparer.OrdinalIgnoreCase);
-                if (src.Acl != null) e.Acl = Clone(src).Acl;
+                // Wie GPMgmt CopyTo ohne Flag „Sicherheit kopieren“: die Kopie bekommt die Standardrechte neuer GPOs, nicht die der Quelle.
                 m.Put(e);
                 return m.GetGpo(n.Dn);
             }
@@ -704,7 +704,13 @@ namespace Aducgpc
                 if (!saved.TryGetValue(b.Id, out e)) throw new InvalidOperationException("Diese Sicherung gehört zu einer früheren Sitzung der Testdomäne.");
                 Entry c = Clone(e);
                 Entry cur;
-                if (m.byDn.TryGetValue(c.O.Dn, out cur)) m.all.Remove(cur);
+                if (m.byDn.TryGetValue(c.O.Dn, out cur))
+                {
+                    // Wie GPMgmt RestoreGPO: der Kommentar eines vorhandenen GPO bleibt, wie er ist.
+                    if (cur.O.Attr("description") != null) c.O.Attrs["description"] = new List<string>(cur.O.AttrList("description"));
+                    else c.O.Attrs.Remove("description");
+                    m.all.Remove(cur);
+                }
                 m.Put(c);
             }
         }
