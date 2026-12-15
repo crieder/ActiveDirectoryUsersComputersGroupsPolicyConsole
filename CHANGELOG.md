@@ -4,7 +4,7 @@
 
 - Behoben: Beim Löschen eines GPO blieben im echten AD seine Verknüpfungen als verwaiste gPLink-Einträge stehen. ADUCGPC entfernt jetzt wie die GPMC vorher alle Verknüpfungen auf genau dieses GPO, an Domäne, OUs und Standorten.
 - Behoben: „Neue Gruppe“ und die Gruppen-Eigenschaften ließen als Prä-Windows-2000-Namen nur 20 Zeichen zu. Jetzt sind es wie in ADUC bis zu 64.
-- Behoben: Wurde die Vererbung kurz nach dem Deaktivieren wieder aktiviert, blieb sie manchmal deaktiviert, ohne Fehlermeldung. ADUCGPC schreibt den Wert jetzt direkt und prüft danach am selben Domänencontroller nach.
+- Behoben: Änderungen an der Vererbung und an GPO-Verknüpfungen (verknüpfen, entfernen, aktivieren, erzwingen) gingen über die Gruppenrichtlinienverwaltung gelegentlich verloren, ohne Fehlermeldung. ADUCGPC schreibt sie jetzt direkt und in einem Schritt und prüft danach am selben Domänencontroller nach. Hat jemand die Verknüpfungen inzwischen geändert, ändert ADUCGPC nichts und bittet, die Ansicht neu zu laden.
 - **Neu → Kontakt** wie in ADUC: Vorname, Initialen, Nachname, vollständiger Name und Anzeigename.
 - **GPO-Delegierung** wie in der Gruppenrichtlinienverwaltung: Gruppen und Benutzer mit Stufe Lesen, Einstellungen bearbeiten oder Einstellungen bearbeiten, löschen, Sicherheit ändern hinzufügen, ändern und entfernen, mit Sicherung vorher. Sicherheitsfilterung, SYSTEM und Domänencontroller bleiben unangetastet.
 - **Suchen** (Strg+F) wie in ADUC: Benutzer, Kontakte und Gruppen, nur Benutzer, Gruppen, Computer, Gruppenrichtlinienobjekte (Anzeigename oder GUID) oder alle Objekte, in der Domäne oder im aktuellen Container. Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, „Verknüpfungen zeigen“ zum GPO-Tab „Bereich“.

@@ -569,6 +569,14 @@ namespace Aducgpc
             Check(AdWriter.UacWarnings(512, 512 | 0x20 | 0x80000).Count == 2 && AdWriter.UacWarnings(512 | 0x20, 512 | 0x20).Count == 0 && AdWriter.UacWarnings(4096, 4096 | 0x2000 | 0x04000000).Count == 2, "Warnungen für unsichere UAC-Bits");
             Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + gB + gC, "{AAAAAAAA-0000-0000-0000-000000000001}", 2, 1)), "gPLink: veraltete Reihenfolge abgelehnt");
             Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkMove(gA + "[kaputt]" + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", 3, 1)), "gPLink: kaputter Eintrag abgelehnt");
+            const string dnD = "cn={DDDDDDDD-0000-0000-0000-000000000004},cn=policies,cn=system,DC=x";
+            Eq("[LDAP://" + dnD + ";0]" + gA + gB, GpoWriter.GpLinkAdd(gA + gB, dnD, "DDDDDDDD-0000-0000-0000-000000000004"), "gPLink: neue Verknüpfung ans Ende der Reihenfolge, Rest unverändert");
+            Eq("[LDAP://" + dnD + ";0]", GpoWriter.GpLinkAdd(" ", dnD, "DDDDDDDD-0000-0000-0000-000000000004"), "gPLink: erste Verknüpfung (gPLink leer)");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkAdd(gA + gB, "x", "{BBBBBBBB-0000-0000-0000-000000000002}")), "gPLink: doppelte Verknüpfung abgelehnt");
+            Eq(gA + gC, GpoWriter.GpLinkRemove(gA + gB + gC, "bbbbbbbb-0000-0000-0000-000000000002"), "gPLink: Verknüpfung entfernt, Rest Zeichen für Zeichen gleich");
+            Check(Throws<InvalidOperationException>(() => GpoWriter.GpLinkRemove(gA + gB + gB, "{BBBBBBBB-0000-0000-0000-000000000002}")), "gPLink: mehrfache Verknüpfung nicht entfernt");
+            Eq(gA.Replace(";1]", ";2]") + gB, GpoWriter.GpLinkSet(gA + gB, "{AAAAAAAA-0000-0000-0000-000000000001}", true, true), "gPLink: aktiviert und erzwungen");
+            Eq(gA.Replace(";1]", ";5]"), GpoWriter.GpLinkSet(gA.Replace(";1]", ";4]"), "{AAAAAAAA-0000-0000-0000-000000000001}", false, false), "gPLink: weitere Options-Bits bleiben");
             var azure = new AdObject { Dn = "CN=krbtgt_AzureAD,CN=Users," + dom }; azure.Attrs["sAMAccountName"] = new List<string> { "krbtgt_AzureAD" };
             Check(Ad.CriticalReason(azure) != null, "krbtgt_AzureAD erkannt");
             var pc0 = new AdObject { Dn = "CN=PC0," + dom }; pc0.Attrs["userAccountControl"] = new List<string> { "4096" };
@@ -699,11 +707,11 @@ namespace Aducgpc
             Eq(0, FilterStore.For("corp.test").Count, "beschädigte Datei wird ignoriert");
             System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(tmp), true);
 
-            // gPLink bauen und Verknüpfung verschieben (reine Logik)
-            string raw = d.Get(dom).Attr("gPLink");
-            Eq(raw.ToLowerInvariant(), GpoWriter.BuildGpLink(DirectoryBase.Links(d.Get(dom))).ToLowerInvariant(), "gPLink unverändert neu gebaut");
-            var mv = GpoWriter.Move(DirectoryBase.Links(d.Get(dom)), dl[1].Guid, 1);
-            Check(mv[0].Guid == dl[1].Guid && mv[0].Order == 1 && mv[0].Enforced && mv[1].Order == 2, "Verschieben nach oben behält Erzwungen");
+            // Verknüpfung verschieben (reine Logik)
+            var moved = new AdObject { Dn = dom };
+            moved.Attrs["gPLink"] = new List<string> { GpoWriter.GpLinkMove(d.Get(dom).Attr("gPLink"), dl[1].Guid, dl[1].Order, 1) };
+            LinkInfo top = DirectoryBase.Links(moved).First(l => l.Order == 1);
+            Check(top.Guid == dl[1].Guid && top.Enforced && DirectoryBase.Links(moved).Count == dl.Count, "Verschieben nach oben behält Erzwungen");
 
             // Schreiben in der Testdomäne (eigene Instanz)
             GpoWriter.DataFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-test-" + Guid.NewGuid().ToString("N"));
@@ -722,6 +730,21 @@ namespace Aducgpc
             Eq("1 Test-GPO|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "Verknüpfung nach oben");
             w.SetLink(vertrieb, neu.Guid, false, true);
             Eq("1 Test-GPO (aus) (erz)|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "deaktiviert und erzwungen");
+            // Je 10× direkt hintereinander umschalten; jede Änderung wird zurückgelesen (DC-Test 7.07 für Verknüpfungen).
+            GpoInfo zweit = m.Gpos(md).First(g => g.Name == "Vertrieb-Laufwerke");
+            bool togglesOk = true;
+            for (int i = 0; i < 10; i++)
+            {
+                w.SetLink(vertrieb, neu.Guid, i % 2 == 0, true);
+                w.SetLink(vertrieb, neu.Guid, i % 2 == 0, i % 2 == 0);
+                w.Unlink(vertrieb, zweit.Guid);
+                togglesOk &= !DirectoryBase.Links(m.Get(vertrieb)).Any(l => string.Equals(l.Guid, zweit.Guid, StringComparison.OrdinalIgnoreCase));
+                w.Link(vertrieb, zweit);
+            }
+            w.SetLink(vertrieb, neu.Guid, false, true);
+            w.MoveLink(vertrieb, zweit.Guid, 3, 2);
+            Check(togglesOk, "Verknüpfungen 10× entfernt und wieder verknüpft");
+            Eq("1 Test-GPO (aus) (erz)|2 Vertrieb-Laufwerke|3 Drucker-Test (aus)", linkNames(vertrieb), "nach 10 Umschaltungen: Stand wie vorher, andere Verknüpfung unberührt");
             Eq("Sicherheits-Basis|Vertrieb-Laufwerke|Default Domain Policy", string.Join("|", m.Inheritance("OU=Innendienst," + vertrieb).Select(i => i.Gpo.Name)), "deaktivierte Verknüpfung wirkt nicht");
             w.BlockInheritance(vertrieb, true);
             Check(DirectoryBase.BlocksInheritance(m.Get(vertrieb)), "Vererbung deaktiviert");

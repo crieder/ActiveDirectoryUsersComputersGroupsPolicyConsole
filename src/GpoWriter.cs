@@ -56,11 +56,6 @@ namespace Aducgpc
         protected GpoWriter(DirectoryBase dir) { this.dir = dir; }
 
         // ---- Verknüpfungen und Vererbung (Domäne oder OU) ----
-        public abstract void Link(string somDn, GpoInfo g);
-        public abstract void Unlink(string somDn, string gpoGuid);
-        public abstract void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced);
-        // fromOrder: die Reihenfolge, die der Benutzer gesehen und bestätigt hat; weicht der Stand ab, wird nichts geändert.
-        public abstract void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder);
         // Schreibt gPOptions und liest am selben DC zurück; eine Abweichung ist ein Fehler.
         public void BlockInheritance(string somDn, bool block)
         {
@@ -339,20 +334,90 @@ namespace Aducgpc
         // Liefert gPLink mit der Verknüpfung des GPO an der neuen Reihenfolge; alle anderen Einträge bleiben Zeichen für Zeichen gleich.
         public static string GpLinkMove(string raw, string gpoGuid, int fromOrder, int newOrder)
         {
-            List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
-            // Jeder Eintrag muss genau „[LDAP://…;Zahl]“ sein (wie DirectoryBase.Links zählt); sonst stimmt die Reihenfolge nicht.
-            if (string.Concat(items) != raw || items.Any(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^\[LDAP://[^;\]\[]+;\d+\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
-                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUCGPC ändert es nicht.");
-            string g = gpoGuid.Trim('{', '}');
-            List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf("{" + g + "}", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            if (hits.Count != 1) throw new InvalidOperationException(hits.Count == 0 ? "Die Verknüpfung wurde nicht gefunden." : "Das GPO ist hier mehrfach verknüpft; ADUCGPC ändert die Reihenfolge nicht.");
+            List<string> items = GpLinkItems(raw);
+            int hit = GpLinkHit(items, gpoGuid, true);
             if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", "Die Reihenfolge muss zwischen 1 und " + items.Count + " liegen.");
-            if (items.Count - hits[0] != fromOrder)
-                throw new InvalidOperationException("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt " + (items.Count - hits[0]) + " statt " + fromOrder + "); es wurde nichts geändert. Bitte die Ansicht aktualisieren.");
-            string item = items[hits[0]];
-            items.RemoveAt(hits[0]);
+            if (items.Count - hit != fromOrder)
+                throw new InvalidOperationException("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt " + (items.Count - hit) + " statt " + fromOrder + "); es wurde nichts geändert. Bitte die Ansicht aktualisieren.");
+            string item = items[hit];
+            items.RemoveAt(hit);
             items.Insert(items.Count + 1 - newOrder, item);
             return string.Concat(items);
+        }
+
+        // Neue Verknüpfung wie GPMC (CreateGPOLink -1): ans Ende der Reihenfolge, also an den Anfang des Strings.
+        public static string GpLinkAdd(string raw, string gpoDn, string gpoGuid)
+        {
+            List<string> items = GpLinkItems(raw);
+            if (GpLinkHit(items, gpoGuid, false) >= 0) throw new InvalidOperationException("Das GPO ist hier bereits verknüpft.");
+            return "[LDAP://" + gpoDn + ";0]" + string.Concat(items);
+        }
+
+        public static string GpLinkRemove(string raw, string gpoGuid)
+        {
+            List<string> items = GpLinkItems(raw);
+            items.RemoveAt(GpLinkHit(items, gpoGuid, true));
+            return string.Concat(items);
+        }
+
+        // Bit 0: deaktiviert, Bit 1: erzwungen; weitere Bits bleiben.
+        public static string GpLinkSet(string raw, string gpoGuid, bool enabled, bool enforced)
+        {
+            List<string> items = GpLinkItems(raw);
+            int hit = GpLinkHit(items, gpoGuid, true);
+            string s = items[hit];
+            int semi = s.LastIndexOf(';');
+            int opt = int.Parse(s.Substring(semi + 1, s.Length - semi - 2), CultureInfo.InvariantCulture);
+            items[hit] = s.Substring(0, semi + 1) + ((opt & ~3) | (enabled ? 0 : 1) | (enforced ? 2 : 0)).ToString(CultureInfo.InvariantCulture) + "]";
+            return string.Concat(items);
+        }
+
+        // Jeder Eintrag muss genau „[LDAP://…;Zahl]“ sein (wie DirectoryBase.Links zählt); sonst stimmt die Reihenfolge nicht.
+        static List<string> GpLinkItems(string raw)
+        {
+            raw = (raw ?? "").Trim();
+            List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+            if (string.Concat(items) != raw || items.Any(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^\[LDAP://[^;\]\[]+;\d+\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUCGPC ändert es nicht.");
+            return items;
+        }
+
+        static int GpLinkHit(List<string> items, string gpoGuid, bool required)
+        {
+            string g = "{" + gpoGuid.Trim('{', '}') + "}";
+            List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf(g, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            if (hits.Count > 1) throw new InvalidOperationException("Das GPO ist hier mehrfach verknüpft; ADUCGPC ändert diese Verknüpfungen nicht.");
+            if (hits.Count == 0 && required) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+            return hits.Count == 0 ? -1 : hits[0];
+        }
+
+        // Verknüpfungen ändern mit einer einzigen LDAP-Änderung an gPLink (alten Wert entfernen, neuen hinzufügen): atomar,
+        // alle anderen Einträge bleiben Zeichen für Zeichen gleich; hat jemand gPLink inzwischen geändert, lehnt der Server ab.
+        // Danach wird am selben DC zurückgelesen. GPMC verlor solche Änderungen sporadisch ohne Fehler (DC-Test 7.07).
+        public void Link(string somDn, GpoInfo g) { EditGpLink(somDn, raw => GpLinkAdd(raw, g.Dn, g.Guid)); }
+        public void Unlink(string somDn, string gpoGuid) { EditGpLink(somDn, raw => GpLinkRemove(raw, gpoGuid)); }
+        public void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced) { EditGpLink(somDn, raw => GpLinkSet(raw, gpoGuid, enabled, enforced)); }
+        // fromOrder: die Reihenfolge, die der Benutzer gesehen und bestätigt hat; weicht der Stand ab, wird nichts geändert.
+        public void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder) { EditGpLink(somDn, raw => GpLinkMove(raw, gpoGuid, fromOrder, newOrder)); }
+
+        void EditGpLink(string somDn, Func<string, string> edit)
+        {
+            AdObject som = dir.Get(somDn);
+            if (som == null) throw new InvalidOperationException("Der Container ist nicht mehr vorhanden.");
+            string raw = som.Attr("gPLink") ?? "", neu = edit(raw);
+            if (neu == raw.Trim()) return;
+            try
+            {
+                dir.AdWriter.ModifyValues(somDn, "gPLink", neu.Length == 0 ? null : new object[] { neu }, raw.Length == 0 ? null : new object[] { raw });
+            }
+            catch (InvalidOperationException ex)
+            {
+                if (!new[] { "NoSuchAttribute", "AttributeOrValueExists", "ConstraintViolation" }.Any(x => ex.Message.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) throw;
+                throw new InvalidOperationException("gPLink wurde zwischenzeitlich geändert, bitte neu laden. Es wurde nichts geändert.", ex);
+            }
+            AdObject now = dir.Get(somDn);
+            if ((now == null ? "" : now.Attr("gPLink") ?? "").Trim() != neu)
+                throw new InvalidOperationException("Die Verknüpfungen (gPLink) haben nach dem Schreiben nicht den erwarteten Stand. Bitte neu laden und prüfen.");
         }
 
         // ---- Protokoll ----
@@ -387,27 +452,6 @@ namespace Aducgpc
                 if (ds != null && (ds.ExtendedError == 5 || ds.ErrorCode == unchecked((int)0x80072098) || ds.ErrorCode == unchecked((int)0x80070005))) return true;
             }
             return false;
-        }
-
-        // gPLink aus einer Verknüpfungsliste bauen: Reihenfolge 1 steht am Ende des Strings.
-        public static string BuildGpLink(IEnumerable<LinkInfo> links)
-        {
-            var sb = new StringBuilder();
-            foreach (LinkInfo l in links.OrderByDescending(x => x.Order))
-                sb.Append("[LDAP://").Append(l.GpoDn).Append(';').Append((l.Enabled ? 0 : 1) | (l.Enforced ? 2 : 0)).Append(']');
-            return sb.ToString();
-        }
-
-        // Verknüpfung an neue Position schieben, die übrigen rücken nach.
-        public static List<LinkInfo> Move(List<LinkInfo> links, string guid, int newOrder)
-        {
-            var list = links.OrderBy(l => l.Order).ToList();
-            LinkInfo m = list.FirstOrDefault(l => string.Equals(l.Guid, guid, StringComparison.OrdinalIgnoreCase));
-            if (m == null) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
-            list.Remove(m);
-            list.Insert(Math.Max(0, Math.Min(list.Count, newOrder - 1)), m);
-            for (int i = 0; i < list.Count; i++) list[i].Order = i + 1;
-            return list;
         }
     }
 
@@ -516,68 +560,9 @@ namespace Aducgpc
             return Call(gpm, "GetDomain", dns, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
         }
 
-        // Domäne und OU über GPMDomain.GetSOM, Standorte über den Standortcontainer der Gesamtstruktur.
-        object Som(object gpm, object c, string somDn)
-        {
-            int i = somDn.IndexOf(",CN=Sites,CN=Configuration,", StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return Call(Domain(gpm, c, Ad.DnsFromDn(somDn)), "GetSOM", somDn);
-            string forest = Ad.DnsFromDn(somDn), server = serverFor(forest);
-            object sites = Call(gpm, "GetSitesContainer", forest, forest, server ?? "", Prop(c, server == null ? "UsePDC" : "UseAnyDC"));
-            return Call(sites, "GetSite", Ad.Split(somDn)[0].Substring(3));
-        }
-
         object Gpo(object gpm, object c, GpoInfo g)
         {
             return Call(Domain(gpm, c, g.DomainDns), "GetGPO", g.Guid);
-        }
-
-        static object FindLink(object som, string guid)
-        {
-            object links = Call(som, "GetGPOLinks");
-            int n = (int)Prop(links, "Count");
-            for (int i = 1; i <= n; i++)
-            {
-                object l = Prop(links, "Item", i);
-                if (string.Equals((string)Prop(l, "GPOID"), guid, StringComparison.OrdinalIgnoreCase)) return l;
-            }
-            throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
-        }
-
-        public override void Link(string somDn, GpoInfo g)
-        {
-            Sta((gpm, c) => Call(Som(gpm, c, somDn), "CreateGPOLink", -1, Gpo(gpm, c, g)));
-        }
-
-        public override void Unlink(string somDn, string gpoGuid)
-        {
-            Sta((gpm, c) => Call(FindLink(Som(gpm, c, somDn), gpoGuid), "Delete"));
-        }
-
-        public override void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced)
-        {
-            Sta((gpm, c) =>
-            {
-                object l = FindLink(Som(gpm, c, somDn), gpoGuid);
-                if ((bool)Prop(l, "Enabled") != enabled) Set(l, "Enabled", enabled);
-                if ((bool)Prop(l, "Enforced") != enforced) Set(l, "Enforced", enforced);
-            });
-        }
-
-        // Reihenfolge ändern mit einer einzigen LDAP-Änderung an gPLink (alten Wert entfernen, neuen hinzufügen): atomar,
-        // Optionen (deaktiviert, erzwungen) bleiben unverändert, und hat jemand gPLink inzwischen geändert, lehnt der Server ab.
-        public override void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder)
-        {
-            AdObject som = dir.Get(somDn);
-            string raw = som == null ? null : som.Attr("gPLink");
-            if (string.IsNullOrEmpty(raw)) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
-            string moved = GpLinkMove(raw, gpoGuid, fromOrder, newOrder);
-            if (moved == raw) return;
-            try { dir.AdWriter.ModifyValues(somDn, "gPLink", new object[] { moved }, new object[] { raw }); }
-            catch (InvalidOperationException ex)
-            {
-                if (ex.Message.IndexOf("NoSuchAttribute", StringComparison.OrdinalIgnoreCase) < 0) throw;
-                throw new InvalidOperationException("Die Verknüpfungen (gPLink) wurden gerade an anderer Stelle geändert; es wurde nichts geändert. Bitte die Ansicht aktualisieren.", ex);
-            }
         }
 
         // gPOptions direkt per LDAP: GPMC (GPOInheritanceBlocked) ließ das Zurückschalten direkt nach dem Setzen sporadisch aus (DC-Test 7.07).

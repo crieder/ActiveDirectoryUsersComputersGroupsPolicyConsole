@@ -502,55 +502,6 @@ namespace Aducgpc
             readonly Dictionary<string, Entry> saved = new Dictionary<string, Entry>();
             public MockWriter(MockDirectory m) : base(m) { this.m = m; KeepBackupsInMemory(); }
 
-            void SetLinks(string somDn, Func<List<LinkInfo>, List<LinkInfo>> change)
-            {
-                Entry e = m.Need(somDn);
-                List<LinkInfo> links = change(Links(e.O));
-                e.O.Attrs["gPLink"] = new List<string> { BuildGpLink(links) };
-                m.Put(e);
-            }
-
-            static LinkInfo Find(List<LinkInfo> links, string guid)
-            {
-                LinkInfo l = links.FirstOrDefault(x => string.Equals(x.Guid, guid, StringComparison.OrdinalIgnoreCase));
-                if (l == null) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
-                return l;
-            }
-
-            public override void Link(string somDn, GpoInfo g)
-            {
-                SetLinks(somDn, links =>
-                {
-                    if (links.Any(x => string.Equals(x.Guid, g.Guid, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Das GPO ist hier bereits verknüpft.");
-                    links.Add(new LinkInfo { GpoDn = g.Dn, Guid = g.Guid, Enabled = true, Order = links.Count + 1 });
-                    return links;
-                });
-            }
-
-            public override void Unlink(string somDn, string gpoGuid)
-            {
-                SetLinks(somDn, links =>
-                {
-                    links.Remove(Find(links, gpoGuid));
-                    for (int i = 0; i < links.Count; i++) links[i].Order = i + 1;
-                    return links;
-                });
-            }
-
-            public override void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced)
-            {
-                SetLinks(somDn, links => { LinkInfo l = Find(links, gpoGuid); l.Enabled = enabled; l.Enforced = enforced; return links; });
-            }
-
-            public override void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder)
-            {
-                SetLinks(somDn, links =>
-                {
-                    if (Find(links, gpoGuid).Order != fromOrder) throw new InvalidOperationException("Die Verknüpfungen wurden inzwischen geändert; es wurde nichts geändert.");
-                    return Move(links, gpoGuid, newOrder);
-                });
-            }
-
             protected override void WriteBlock(string somDn, bool block)
             {
                 Entry e = m.Need(somDn);
