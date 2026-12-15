@@ -50,11 +50,14 @@ namespace Aducgpc
                 case NodeKind.Ou:
                     list.Add(Lists.Mi("GPO hier erstellen und verknüpfen …", null, (s, e) => CreateAndLink(n)));
                     list.Add(Lists.Mi("Vorhandenes GPO verknüpfen …", null, (s, e) => LinkExisting(n)));
-                    bool blocked = DirectoryBase.BlocksInheritance(dir.Get(n.Dn));
-                    list.Add(Check("Vererbung deaktivieren", blocked, (s, e) => Change(
-                        blocked ? "Vererbung wieder aktivieren" : "Vererbung deaktivieren",
-                        new[] { "Container: " + Ad.Canonical(n.Dn), "Vererbung deaktiviert: " + Ad.YesNo(blocked) + " → " + Ad.YesNo(!blocked) },
-                        null, w => w.BlockInheritance(n.Dn, !blocked), n)));
+                    // Die Richtung kommt aus dem Stand beim Klick, nicht aus dem beim Öffnen des Menüs.
+                    list.Add(Check("Vererbung deaktivieren", DirectoryBase.BlocksInheritance(dir.Get(n.Dn)), (s, e) =>
+                    {
+                        bool blocked = DirectoryBase.BlocksInheritance(dir.Get(n.Dn));
+                        Change(blocked ? "Vererbung wieder aktivieren" : "Vererbung deaktivieren",
+                            new[] { "Container: " + Ad.Canonical(n.Dn), "Vererbung deaktiviert: " + Ad.YesNo(blocked) + " → " + Ad.YesNo(!blocked) },
+                            null, w => w.BlockInheritance(n.Dn, !blocked), n);
+                    }));
                     AdObject self = dir.Get(n.Dn);
                     if (dir.AdWriter != null && self != null)
                     {

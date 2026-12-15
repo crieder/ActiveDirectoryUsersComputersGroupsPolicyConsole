@@ -726,6 +726,8 @@ namespace Aducgpc
             w.BlockInheritance(vertrieb, true);
             Check(DirectoryBase.BlocksInheritance(m.Get(vertrieb)), "Vererbung deaktiviert");
             w.BlockInheritance(vertrieb, false);
+            Check(!DirectoryBase.BlocksInheritance(m.Get(vertrieb)), "Vererbung direkt danach wieder aktiviert (7.07)");
+            Check(GpoWriter.CheckBlock(m.Get(vertrieb), false) == null && GpoWriter.CheckBlock(m.Get(vertrieb), true) != null && GpoWriter.CheckBlock(null, true) != null, "Rücklesen: alter Stand gPOptions ist ein Fehler");
             w.Rename(m.GetGpo(neu.Dn), "Test-GPO 2");
             w.SetStatus(m.GetGpo(neu.Dn), 2);
             w.SetComment(m.GetGpo(neu.Dn), "Kommentar 1");

@@ -551,7 +551,7 @@ namespace Aducgpc
                 });
             }
 
-            public override void BlockInheritance(string somDn, bool block)
+            protected override void WriteBlock(string somDn, bool block)
             {
                 Entry e = m.Need(somDn);
                 e.O.Attrs["gPOptions"] = new List<string> { block ? "1" : "0" };

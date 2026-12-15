@@ -61,7 +61,20 @@ namespace Aducgpc
         public abstract void SetLink(string somDn, string gpoGuid, bool enabled, bool enforced);
         // fromOrder: die Reihenfolge, die der Benutzer gesehen und bestätigt hat; weicht der Stand ab, wird nichts geändert.
         public abstract void MoveLink(string somDn, string gpoGuid, int fromOrder, int newOrder);
-        public abstract void BlockInheritance(string somDn, bool block);
+        // Schreibt gPOptions und liest am selben DC zurück; eine Abweichung ist ein Fehler.
+        public void BlockInheritance(string somDn, bool block)
+        {
+            WriteBlock(somDn, block);
+            string problem = CheckBlock(dir.Get(somDn), block);
+            if (problem != null) throw new InvalidOperationException(problem);
+        }
+        protected abstract void WriteBlock(string somDn, bool block);
+        public static string CheckBlock(AdObject som, bool block)
+        {
+            if (som == null) return "Der Container ist nicht mehr vorhanden.";
+            return DirectoryBase.BlocksInheritance(som) == block ? null
+                : "Die Vererbung wurde nicht " + (block ? "deaktiviert" : "wieder aktiviert") + ": Der Domänencontroller meldet danach noch den alten Stand (gPOptions). Bitte die Ansicht aktualisieren und erneut versuchen.";
+        }
 
         // ---- GPOs ----
         public abstract GpoInfo Create(DomainInfo d, string name);
@@ -567,9 +580,24 @@ namespace Aducgpc
             }
         }
 
-        public override void BlockInheritance(string somDn, bool block)
+        // gPOptions direkt per LDAP: GPMC (GPOInheritanceBlocked) ließ das Zurückschalten direkt nach dem Setzen sporadisch aus (DC-Test 7.07).
+        protected override void WriteBlock(string somDn, bool block)
         {
-            Sta((gpm, c) => Set(Som(gpm, c, somDn), "GPOInheritanceBlocked", block));
+            try
+            {
+                using (System.DirectoryServices.DirectoryEntry e = entry(somDn))
+                {
+                    object v = e.Properties["gPOptions"].Value;
+                    int cur = v is int ? (int)v : 0;
+                    e.Properties["gPOptions"].Value = block ? cur | 1 : cur & ~1;
+                    e.CommitChanges();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (IsAccessDenied(ex)) throw new NoPermissionException("Ihnen fehlt die Berechtigung für diese Änderung.", ex);
+                throw;
+            }
         }
 
         public override GpoInfo Create(DomainInfo d, string name)
