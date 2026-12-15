@@ -313,6 +313,14 @@ namespace Aducgpc
             Check(m.Search(vertrieb, "Eva", FindKind.UsersContactsGroups).Any(o => o.Dn == c), "Kontakt in der Suche");
             Check(Throws<FormatException>(() => m.AdWriter.CreateContact(vertrieb, "A", "ABCDEFG", "B", "A B", "")), "Kontakt: Initialen höchstens 6 Zeichen");
             Check(Throws<InvalidOperationException>(() => m.AdWriter.CreateContact(vertrieb, "Eva", "K", "Lang", "Eva K. Lang", "")), "Kontakt: doppelter Name abgelehnt");
+            // Vorgesetzter: Rückverweis directReports wie am DC
+            string c2 = m.AdWriter.CreateContact(vertrieb, "Max", "", "Kurz", "Max Kurz", "");
+            m.AdWriter.Modify(c2, new Dictionary<string, List<object>> { { "manager", new List<object> { c } } });
+            c = m.AdWriter.Rename(c, "Eva Lang");
+            Check(m.Get(c).AttrList("directReports").Any(x => Ad.SameDn(x, c2)) && Ad.SameDn(m.Get(c2).Attr("manager"), c), "Vorgesetzter: directReports gepflegt, auch nach Umbenennen");
+            m.AdWriter.Modify(c2, new Dictionary<string, List<object>> { { "manager", new List<object>() } });
+            Check(m.Get(c).AttrList("directReports").Count == 0, "Vorgesetzter entfernt: directReports leer");
+            m.AdWriter.Delete(c2);
 
             // GPO-Delegierung wie GPMC
             GpoWriter w = m.Writer;
@@ -580,8 +588,7 @@ namespace Aducgpc
             string[] bl = System.IO.File.ReadAllLines(bak);
             Check(bak != bak2 && bl.Length == 5 && bl[2] == "base64:" + Convert.ToBase64String(new byte[100]) && bl[3].StartsWith("base64:") && bl[4] == "klar", "Wertesicherung: Rohwerte ungekürzt, keine Überschreibung");
             System.IO.File.Delete(bak); System.IO.File.Delete(bak2);
-            Check(AdWriter.CheckSam(new string('g', 40), false, true) == null && AdWriter.CheckSam(new string('g', 65), false, true) != null, "Gruppen-sAM bis 64 Zeichen");
-        }
+            Check(AdWriter.CheckSam(new string('g', 40), false, true) == null && AdWriter.CheckSam(new string('g', 65), false, true) != null, "Gruppen-sAM bis 64 Zeichen");        }
 
         public static int Main()
         {

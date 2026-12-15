@@ -250,7 +250,7 @@ namespace Aducgpc
             var ghint = new TextBlock { Foreground = Glyphs.Red, TextWrapping = TextWrapping.Wrap };
             if (!Form.Ask(this, "Neue Gruppe", "Erstellen in: " + Ad.Canonical(parentDn),
                 new[] { Form.Row("Gruppenname:", name), Form.Row("Name (Prä-Windows 2000):", sam), Form.Row("Gruppenbereich:", scope), Form.Row("Gruppentyp:", type), Form.Row(null, ghint) },
-                () => (ghint.Text = AdWriter.CheckName(name.Text) ?? AdWriter.CheckSam(sam.Text.Trim(), false) ?? "").Length == 0)) return;
+                () => (ghint.Text = AdWriter.CheckName(name.Text) ?? AdWriter.CheckSam(sam.Text.Trim(), false, true) ?? "").Length == 0)) return;
             string n = name.Text.Trim(), s3 = sam.Text.Trim();
             GroupScope gs = scope.SelectedIndex == 1 ? GroupScope.DomainLocal : scope.SelectedIndex == 2 ? GroupScope.Universal : GroupScope.Global;
             bool sec = type.SelectedIndex == 0;

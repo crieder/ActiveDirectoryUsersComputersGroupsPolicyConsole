@@ -63,7 +63,7 @@ namespace Aducgpc
                 Action fill = () => lv.ItemsSource = all.Where(r => (area.SelectedIndex == 0 || r.Order == area.SelectedIndex - 1)
                     && (only.IsChecked != true || r.GlyphBrush != System.Windows.Media.Brushes.Transparent)).ToList();
                 area.SelectionChanged += (s, e) => fill();
-                only.Click += (s, e) => fill();
+                only.Checked += (s, e) => fill(); only.Unchecked += (s, e) => fill();
                 var adv = new Button { Content = "Erweitert bearbeiten …", Padding = new Thickness(10, 2, 10, 2), ToolTip = "Öffnet dieses GPO im Gruppenrichtlinienverwaltungs-Editor (gpme.msc)" };
                 adv.Click += (s, e) => EditGpo(g);
                 bar.Children.Add(area); bar.Children.Add(only); bar.Children.Add(adv);

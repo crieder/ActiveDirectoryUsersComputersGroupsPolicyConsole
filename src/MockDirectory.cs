@@ -324,7 +324,7 @@ namespace Aducgpc
                 return Add(parentDn, "CN=" + EscapeRdn(cn), "contact", "givenName", givenName, "initials", initials, "sn", surname, "displayName", displayName);
             }
 
-            // DN eines Objekts samt Unterobjekten ändern und Verweise (member/memberOf) nachziehen.
+            // DN eines Objekts samt Unterobjekten ändern und Verweise (member/memberOf, manager/directReports) nachziehen.
             string Relocate(string dn, string newDn)
             {
                 if (m.Get(newDn) != null) throw new InvalidOperationException("Ein Objekt mit diesem Namen gibt es dort schon.");
@@ -337,7 +337,7 @@ namespace Aducgpc
                     m.byDn[e.O.Dn] = e;
                 }
                 foreach (Entry e in m.all)
-                    foreach (string a in new[] { "member", "memberOf" })
+                    foreach (string a in new[] { "member", "memberOf", "manager", "directReports" })
                     {
                         List<string> v = e.O.AttrList(a);
                         for (int i = 0; i < v.Count; i++) if (Ad.IsUnder(v[i], oldDn)) v[i] = v[i].Substring(0, v[i].Length - oldDn.Length) + newDn;
@@ -367,6 +367,8 @@ namespace Aducgpc
                 if (m.Children(e.O.Dn).Count > 0) throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen.");
                 foreach (string g in e.O.AttrList("memberOf").ToList()) RemoveMember(g, e.O.Dn);
                 foreach (string mem in e.O.AttrList("member").ToList()) RemoveMember(e.O.Dn, mem);
+                Report(e.O.Attr("manager"), e.O.Dn, false);
+                foreach (string r in e.O.AttrList("directReports")) { Entry x; if (m.byDn.TryGetValue(r, out x)) { x.O.Attrs.Remove("manager"); m.Put(x); } }
                 m.all.Remove(e);
                 m.byDn.Remove(e.O.Dn);
                 m.ClearCache();
@@ -431,12 +433,23 @@ namespace Aducgpc
                     if (m.Schema().TryGetValue(a, out d) && d.SystemOnly)
                         throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (UnwillingToPerform): " + a + " lässt sich so nicht ändern.");
                 }
+                string oldManager = e.O.Attr("manager");
                 foreach (KeyValuePair<string, List<object>> kv in changes)
                 {
                     if (kv.Value.Count == 0) e.O.Attrs.Remove(kv.Key);
                     else e.O.Attrs[kv.Key] = kv.Value.Select(v => AttrFormat.FromWire(kv.Key, v)).ToList();
                 }
                 m.Put(e);
+                if (changes.ContainsKey("manager")) { Report(oldManager, e.O.Dn, false); Report(e.O.Attr("manager"), e.O.Dn, true); }
+            }
+
+            // Rückverweis directReports beim Vorgesetzten pflegen; am DC rechnet das der Server selbst.
+            void Report(string managerDn, string dn, bool add)
+            {
+                Entry mgr;
+                if (managerDn == null || !m.byDn.TryGetValue(managerDn, out mgr)) return;
+                Edit(mgr, "directReports", dn, add);
+                m.Put(mgr);
             }
 
             public override void ModifyValues(string dn, string attr, IList<object> add, IList<object> remove)

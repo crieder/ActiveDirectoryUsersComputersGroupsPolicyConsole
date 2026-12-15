@@ -197,7 +197,7 @@ namespace Aducgpc
             {
                 string v = tb.Text.Trim();
                 if (v == old.Trim()) return null;
-                string problem = attr == "sAMAccountName" ? AdWriter.CheckSam(v, Cls(o) == "computer") : attr == "userPrincipalName" ? AdWriter.CheckUpn(v) : null;
+                string problem = attr == "sAMAccountName" ? AdWriter.CheckSam(v, Cls(o) == "computer", Cls(o) == "group") : attr == "userPrincipalName" ? AdWriter.CheckUpn(v) : null;
                 if (problem != null) throw new FormatException(problem);
                 Change c = Set(label, attr, old, v);
                 if (attr == "userPrincipalName" && v.Length == 0) c.Line += "\n⚠ Ohne Benutzeranmeldename kann sich der Benutzer nur noch mit dem Prä-Windows 2000-Namen anmelden.";
