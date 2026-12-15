@@ -30,9 +30,9 @@ Hersteller: **Software.Solutions.ForYou.at**
 
 ## Voraussetzungen
 
-- Windows 10/11 oder Windows Server mit .NET Framework 4.8 (in Windows enthalten). Keine Installation.
+- ADUCGPC wird auf einem Domänencontroller (Windows Server) ausgeführt und unterstützt. Es braucht .NET Framework 4.8 (in Windows Server enthalten), keine Installation.
 - Zugriff über LDAP mit dem angemeldeten Windows-Konto. ADUCGPC speichert keine Kennwörter (nur „Kennwort zurücksetzen“ fragt das neue Kennwort ab).
-- Änderungen an GPOs und GPO-Verknüpfungen sowie der Tab „Einstellungen“ (HTML-Bericht) brauchen die installierte Gruppenrichtlinienverwaltung (GPMC, auf Clients Teil von RSAT); ohne sie erscheint ein Hinweis. Anzeigen und das Bearbeiten von Benutzern, Gruppen, Computern und OUs gehen ohne.
+- Änderungen an GPOs und GPO-Verknüpfungen sowie der Tab „Einstellungen“ (HTML-Bericht) brauchen die installierte Gruppenrichtlinienverwaltung (GPMC, Windows-Feature „Gruppenrichtlinienverwaltung“); ohne sie erscheint ein Hinweis. Anzeigen und das Bearbeiten von Benutzern, Gruppen, Computern und OUs gehen ohne.
 
 ## Start
 
