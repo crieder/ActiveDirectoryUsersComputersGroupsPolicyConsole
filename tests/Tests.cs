@@ -955,7 +955,7 @@ namespace Aducgpc
             Eq(80, Telemetry.Settle(200, 2), "Statistik: gemeldete Minuten abziehen");
             Eq(0, Telemetry.Settle(50, 2), "Statistik: nie negativ");
             Check(Telemetry.DueAgain(null, 100) && !Telemetry.DueAgain(1000, 1000 + Telemetry.IntervalSecs - 1) && Telemetry.DueAgain(1000, 1000 + Telemetry.IntervalSecs) && Telemetry.DueAgain(5000, 1000), "Statistik: alle 3 h, Uhr zurück blockiert nicht");
-            Eq("{\"produkt\":\"aducgpc\",\"installation\":\"ab\",\"version\":\"1.3.0\",\"art\":\"portable\",\"laufzeit_min\":20160}", Telemetry.ReportBody("ab", "1.3.0", 99999), "Statistik: Meldung");
+            Eq("{\"produkt\":\"aducgpc\",\"installation\":\"ab\",\"version\":\"1.3.0\",\"laufzeit_min\":20160}", Telemetry.ReportBody("ab", "1.3.0", 99999), "Statistik: Meldung");
             Eq("{\"produkt\":\"aducgpc\",\"installation\":\"ab\"}", Telemetry.DeleteBody("ab"), "Statistik: Löschbitte");
 
 

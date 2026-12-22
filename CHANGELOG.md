@@ -2,7 +2,7 @@
 
 ## 1.3.0
 
-- **Nutzungsstatistik:** ADUCGPC meldet beim Start und danach alle drei Stunden eine zufällige Kennung, die Version, die Art der Installation und die gerundete Laufzeit. Namen aus dem Active Directory werden nie gesendet. Die Meldung läuft im Hintergrund, verzögert den Start nicht und zeigt bei Fehlern nichts an. Details stehen unter Hilfe > Info über ADUCGPC. Widerspruch ist mit `ADUCGPC.exe /statistik-aus` möglich, wieder einschalten mit `/statistik-an`.
+- **Nutzungsstatistik:** ADUCGPC meldet beim Start und danach höchstens alle drei Stunden eine zufällige Kennung, die Version und die gerundete Laufzeit. Namen aus dem Active Directory werden nie gesendet. Die Meldung läuft im Hintergrund, verzögert den Start nicht und zeigt bei Fehlern nichts an. Details stehen unter Hilfe > Info über ADUCGPC. Widerspruch ist mit `ADUCGPC.exe /statistik-aus` möglich, wieder einschalten mit `/statistik-an`.
 
 ## 1.2.0
 
