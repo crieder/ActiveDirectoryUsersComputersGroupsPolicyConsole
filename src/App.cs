@@ -4,6 +4,7 @@
 //   ADUCGPC.exe /demo               eingebaute Testdomäne corp.test
 //   ADUCGPC.exe /mock datei.json    Testdomäne aus Datei
 //   ADUCGPC.exe /design hell|dunkel|system   Design nur für diesen Start
+//   ADUCGPC.exe /statistik-aus | /statistik-an   Nutzungsstatistik widersprechen bzw. wieder einschalten
 //   Prüfhilfe: /snapshot bild.png [/select "A>B>C"] [/tab "Name"] [/newwindow]
 using System;
 using System.Reflection;
@@ -16,21 +17,22 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("ADUCGPC")]
 [assembly: AssemblyCompany("Software.Solutions.ForYou.at")]
 [assembly: AssemblyCopyright("Copyright © 2026 Software.Solutions.ForYou.at")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
-[assembly: AssemblyInformationalVersion("1.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyInformationalVersion("1.3.0")]
 
 namespace Aducgpc
 {
     public static class App
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
 
         [STAThread]
         public static int Main(string[] args)
         {
             string server = null, mock = null, snapshot = null, select = null, tab = null, design = null;
             bool demo = false, newWindow = false;
+            string statistik = null;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].TrimStart('-', '/').ToLowerInvariant();
@@ -45,6 +47,7 @@ namespace Aducgpc
                     case "tab": tab = next(); break;
                     case "newwindow": newWindow = true; break;
                     case "design": design = next(); break;
+                    case "statistik-aus": case "statistik-an": statistik = a; break;
                 }
             }
 
@@ -53,6 +56,11 @@ namespace Aducgpc
             Theme.Init();
             ThemeMode tm;
             if (design != null && Enum.TryParse(design, true, out tm)) Theme.Set(tm, false);
+            if (statistik != null)
+            {
+                if (statistik == "statistik-aus") Telemetry.Objection(); else Telemetry.Resume();
+                return 0;
+            }
             app.DispatcherUnhandledException += (s, e) =>
             {
                 string file = LogError(e.Exception);
@@ -78,6 +86,7 @@ namespace Aducgpc
             app.ShutdownMode = ShutdownMode.OnLastWindowClose;
             if (snapshot != null) w.Snapshot(select, tab, snapshot, newWindow);
             w.Show();
+            Telemetry.Start(w, snapshot != null || mock != null);
             return app.Run();
         }
 

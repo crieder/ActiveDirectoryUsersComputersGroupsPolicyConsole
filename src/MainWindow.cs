@@ -933,6 +933,9 @@ namespace Aducgpc
                 dir.SourceLabel
             })
                 p.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            var stat = new TextBox { Text = Telemetry.Passage, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Height = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 6, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(stat, "Nutzungsstatistik");
+            p.Children.Add(stat);
             p.Children.Add(ok);
             w.Content = p;
             w.ShowDialog();
