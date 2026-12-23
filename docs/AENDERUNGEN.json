@@ -1,0 +1,58 @@
+[
+  {
+    "version": "1.3.0",
+    "date": "2026-12-23",
+    "new": [
+      { "de": ["Nutzungsstatistik", "beim Start und höchstens alle 3 Stunden, ohne Namen aus dem Active Directory"],
+        "en": ["Usage statistics", "at startup and at most every 3 hours, without names from Active Directory"] }
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "date": "2026-12-15",
+    "new": [
+      { "de": ["Neu → Kontakt", "wie in ADUC, mit Vorname, Initialen, Nachname und Anzeigename"],
+        "en": ["New → Contact", "as in ADUC, with first name, initials, last name and display name"] },
+      { "de": ["GPO-Delegierung", "Gruppen und Benutzer mit Stufe hinzufügen, ändern und entfernen, mit Sicherung vorher"],
+        "en": ["GPO delegation", "add, change and remove groups and users with a permission level, backed up first"] },
+      { "de": ["Suchen", "Strg+F wie in ADUC, auch GPOs nach Anzeigename oder GUID"],
+        "en": ["Find", "Ctrl+F as in ADUC, also GPOs by display name or GUID"] },
+      { "de": ["Tippen springt", "in allen Listen und im Baum zum ersten passenden Eintrag"],
+        "en": ["Type to jump", "in all lists and the tree to the first matching entry"] },
+      { "de": ["Adressfeld", "Strg+L mit Distinguished Name, springt auch bei Teilnamen oder kanonischem Pfad"],
+        "en": ["Address bar", "Ctrl+L with distinguished name, also jumps on partial names or canonical paths"] }
+    ],
+    "fixed": [
+      { "de": ["GPO löschen", "entfernt jetzt wie die GPMC alle Verknüpfungen auf dieses GPO"],
+        "en": ["Deleting a GPO", "now removes all links to this GPO, like the GPMC"] },
+      { "de": ["Gruppenname (Prä-Windows 2000)", "bis zu 64 Zeichen wie in ADUC statt 20"],
+        "en": ["Group name (pre-Windows 2000)", "up to 64 characters as in ADUC instead of 20"] },
+      { "de": ["Vererbung und GPO-Verknüpfungen", "werden direkt in einem Schritt geschrieben und am selben DC nachgeprüft"],
+        "en": ["Inheritance and GPO links", "written directly in one step and verified on the same DC"] }
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "date": "2026-12-09",
+    "new": [
+      { "de": ["Lokale Sicherheitsrichtlinie", "wie secpol.msc, lokal oder per WinRM, mit Sperren gegen Aussperren"],
+        "en": ["Local security policy", "like secpol.msc, local or via WinRM, with lockout protection"] },
+      { "de": ["Erweiterte Überwachungsrichtlinie", "die 60 Unterkategorien wie auditpol, mit Sicherung"],
+        "en": ["Advanced audit policy", "the 60 subcategories like auditpol, with backup"] },
+      { "de": ["GPO-Tab „Sicherheit“", "Sicherheitseinstellungen im GPO zeilengenau bearbeiten"],
+        "en": ["GPO tab “Security”", "edit security settings in the GPO line by line"] }
+    ],
+    "improved": [
+      { "de": ["Namen", "für vordefinierte DC-Gruppen und fehlende Texte von Sicherheitsoptionen"],
+        "en": ["Names", "for built-in DC groups and missing security option texts"] }
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-12-08",
+    "new": [
+      { "de": ["Erste Version", "Active Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster"],
+        "en": ["First version", "Active Directory Users and Computers and Group Policy Management in one window"] }
+    ]
+  }
+]
