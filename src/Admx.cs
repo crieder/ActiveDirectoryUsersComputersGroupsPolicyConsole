@@ -62,7 +62,7 @@ namespace Aducgpc
         public List<PolItem> EnabledList = new List<PolItem>(), DisabledList = new List<PolItem>();
         public List<AdmxElement> Elements = new List<AdmxElement>();
 
-        public string Scope { get { return Machine && User ? "Computer und Benutzer" : Machine ? "Computer" : "Benutzer"; } }
+        public string Scope { get { return Machine && User ? L.T("Computer und Benutzer") : Machine ? "Computer" : L.T("Benutzer"); } }
     }
 
     public class AdmxStore
@@ -361,6 +361,12 @@ namespace Aducgpc
             return r;
         }
 
+        // Eindeutiger Stand dieser Richtlinie, unabhängig von der Reihenfolge der Einträge (für den Vergleich vor dem Schreiben).
+        public static string Fingerprint(AdmxPolicy p, List<PolEntry> pol)
+        {
+            return string.Join("\n", pol.Where(x => Belongs(p, x)).Select(x => (x.Key + "\\" + x.Value).ToUpperInvariant() + "|" + x.Type + "|" + BitConverter.ToString(x.Data ?? new byte[0])).OrderBy(x => x, StringComparer.Ordinal));
+        }
+
         // Alle Einträge, die zu dieser Richtlinie gehören (für „Nicht konfiguriert“ und vor dem Neuschreiben).
         static bool Belongs(AdmxPolicy p, PolEntry x)
         {
@@ -399,7 +405,7 @@ namespace Aducgpc
                 values.TryGetValue(e.Id, out val);
                 if (val == null) val = e.Default;
                 if (e.Required && e.Kind != ElementKind.Boolean && string.IsNullOrWhiteSpace(val))
-                    throw new InvalidOperationException("„" + e.Label.TrimEnd(':') + "“ muss ausgefüllt werden.");
+                    throw new InvalidOperationException(L.T("„") + e.Label.TrimEnd(':') + L.T("“ muss ausgefüllt werden."));
                 if (val == null)
                 {
                     // wie der Gruppenrichtlinien-Editor: leere Textfelder werden als leerer Wert geschrieben, Zahlen mit dem Standard 1
@@ -411,8 +417,8 @@ namespace Aducgpc
             }
             // Gegenprobe: das Geschriebene muss wieder als gewünschter Zustand gelesen werden, sonst wäre die Einstellung mehrdeutig.
             if (State(p, pol) != state)
-                throw new InvalidOperationException(on ? "Mit diesen Optionen ist die Einstellung nicht eindeutig aktiviert. Bitte mindestens einen Wert angeben bzw. auswählen."
-                                                      : "Diese Einstellung lässt sich hier nicht deaktivieren. Bitte „Erweitert bearbeiten …“ verwenden.");
+                throw new InvalidOperationException(on ? L.T("Mit diesen Optionen ist die Einstellung nicht eindeutig aktiviert. Bitte mindestens einen Wert angeben bzw. auswählen.")
+                                                      : L.T("Diese Einstellung lässt sich hier nicht deaktivieren. Bitte „Erweitert bearbeiten …“ verwenden."));
         }
 
         static void Write(AdmxElement e, List<PolEntry> pol, string val)
@@ -430,7 +436,7 @@ namespace Aducgpc
                 case ElementKind.LongDecimal:
                     ulong n;
                     if (!ulong.TryParse(val.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) || n < e.Min || n > e.Max)
-                        throw new InvalidOperationException("„" + e.Label + "“: bitte eine Zahl von " + e.Min + " bis " + e.Max + " eingeben.");
+                        throw new InvalidOperationException(L.T("„") + e.Label + L.T("“: bitte eine Zahl von ") + e.Min + L.T(" bis ") + e.Max + L.T(" eingeben."));
                     pol.Add(e.StoreAsText ? PolEntry.Text(e.Key, e.ValueName, n.ToString(CultureInfo.InvariantCulture))
                         : e.Kind == ElementKind.LongDecimal ? PolEntry.Long(e.Key, e.ValueName, n) : PolEntry.Number(e.Key, e.ValueName, (uint)n));
                     break;
@@ -438,7 +444,7 @@ namespace Aducgpc
                 case ElementKind.MultiText: pol.Add(PolEntry.Multi(e.Key, e.ValueName, Lines(val))); break;
                 case ElementKind.Enum:
                     int ci;
-                    if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out ci) || ci < 0 || ci >= e.Choices.Count) throw new InvalidOperationException("„" + e.Label + "“: bitte einen Eintrag wählen.");
+                    if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out ci) || ci < 0 || ci >= e.Choices.Count) throw new InvalidOperationException(L.T("„") + e.Label + L.T("“: bitte einen Eintrag wählen."));
                     if (e.Choices[ci].Value != null) pol.Add(e.Choices[ci].Value.ToEntry(e.Key, e.ValueName));
                     foreach (PolItem x in e.Choices[ci].Extra) if (x.Value != null) pol.Add(x.Value.ToEntry(x.Key, x.ValueName));
                     break;
@@ -451,7 +457,7 @@ namespace Aducgpc
                         if (e.ExplicitValue)
                         {
                             int eq = line.IndexOf('=');
-                            if (eq <= 0) throw new InvalidOperationException("„" + e.Label + "“: jede Zeile als Name=Wert eingeben.");
+                            if (eq <= 0) throw new InvalidOperationException(L.T("„") + e.Label + L.T("“: jede Zeile als Name=Wert eingeben."));
                             name = line.Substring(0, eq).Trim(); data = line.Substring(eq + 1).Trim();
                         }
                         else if (e.ValuePrefix != null) name = e.ValuePrefix + (k++).ToString(CultureInfo.InvariantCulture);

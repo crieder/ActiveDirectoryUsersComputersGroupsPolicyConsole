@@ -34,17 +34,17 @@ namespace Aducgpc
         // Vorlagen für den Dialog; {0} wird durch den eingegebenen Wert ersetzt.
         public static readonly string[][] Templates =
         {
-            new[] { "Benutzer, Name beginnt mit …", "(&(objectCategory=person)(objectClass=user)(name={0}*))" },
-            new[] { "Deaktivierte Benutzerkonten", "(&(objectCategory=person)(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2))" },
-            new[] { "Kennwort läuft nie ab", "(&(objectCategory=person)(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=65536))" },
-            new[] { "Gesperrte Benutzerkonten", "(&(objectCategory=person)(objectClass=user)(lockoutTime>=1))" },
-            new[] { "Benutzer seit … Tagen nicht angemeldet", "(&(objectCategory=person)(objectClass=user)(lastLogonTimestamp<={TAGE:{0}}))" },
-            new[] { "Konto läuft in … Tagen ab", "(&(objectCategory=person)(objectClass=user)(accountExpires>=1)(accountExpires<={TAGE:-{0}}))" },
-            new[] { "Computer, Name beginnt mit …", "(&(objectCategory=computer)(name={0}*))" },
-            new[] { "Computer seit … Tagen nicht angemeldet", "(&(objectCategory=computer)(lastLogonTimestamp<={TAGE:{0}}))" },
-            new[] { "Gruppen, Name beginnt mit …", "(&(objectCategory=group)(name={0}*))" },
-            new[] { "Leere Gruppen", "(&(objectCategory=group)(!(member=*)))" },
-            new[] { "Eigener LDAP-Filter", "" }
+            new[] { L.T("Benutzer, Name beginnt mit …"), "(&(objectCategory=person)(objectClass=user)(name={0}*))" },
+            new[] { L.T("Deaktivierte Benutzerkonten"), "(&(objectCategory=person)(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=2))" },
+            new[] { L.T("Kennwort läuft nie ab"), "(&(objectCategory=person)(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=65536))" },
+            new[] { L.T("Gesperrte Benutzerkonten"), "(&(objectCategory=person)(objectClass=user)(lockoutTime>=1))" },
+            new[] { L.T("Benutzer seit … Tagen nicht angemeldet"), "(&(objectCategory=person)(objectClass=user)(lastLogonTimestamp<={TAGE:{0}}))" },
+            new[] { L.T("Konto läuft in … Tagen ab"), "(&(objectCategory=person)(objectClass=user)(accountExpires>=1)(accountExpires<={TAGE:-{0}}))" },
+            new[] { L.T("Computer, Name beginnt mit …"), "(&(objectCategory=computer)(name={0}*))" },
+            new[] { L.T("Computer seit … Tagen nicht angemeldet"), "(&(objectCategory=computer)(lastLogonTimestamp<={TAGE:{0}}))" },
+            new[] { L.T("Gruppen, Name beginnt mit …"), "(&(objectCategory=group)(name={0}*))" },
+            new[] { L.T("Leere Gruppen"), "(&(objectCategory=group)(!(member=*)))" },
+            new[] { L.T("Eigener LDAP-Filter"), "" }
         };
 
         public static bool NeedsValue(string template) { return template.Contains("{0}"); }
@@ -59,10 +59,10 @@ namespace Aducgpc
             return template.Replace("{0}", sb.ToString());
         }
 
-        // {TAGE:n} → FILETIME von „jetzt minus n Tage“ (n negativ: in der Zukunft).
+        // {TAGE:n} oder {DAYS:n} → FILETIME von „jetzt minus n Tage“ (n negativ: in der Zukunft).
         public static string Expand(string filter, DateTime now)
         {
-            return Regex.Replace(filter ?? "", @"\{TAGE:(-?\d+)\}", m => now.AddDays(-int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToFileTime().ToString(CultureInfo.InvariantCulture));
+            return Regex.Replace(filter ?? "", @"\{(?:TAGE|DAYS):(-?\d+)\}", m => now.AddDays(-int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToFileTime().ToString(CultureInfo.InvariantCulture));
         }
 
         public static List<SavedQuery> All()
@@ -132,10 +132,10 @@ namespace Aducgpc
         {
             this.q = q;
             var head = new TextBlock { Margin = new Thickness(6, 4, 6, 4), TextWrapping = TextWrapping.Wrap, Foreground = Glyphs.Dark,
-                Text = (string.IsNullOrEmpty(q.Description) ? "" : q.Description + "\n") + "Stamm: " + Ad.Canonical(q.BaseDn) + (q.Subtree ? " (mit Unterordnern)" : " (nur diese Ebene)") + "   Filter: " + q.Filter };
+                Text = (string.IsNullOrEmpty(q.Description) ? "" : q.Description + "\n") + L.T("Stamm: ") + Ad.Canonical(q.BaseDn) + (q.Subtree ? L.T(" (mit Unterordnern)") : L.T(" (nur diese Ebene)")) + "   Filter: " + q.Filter };
             DockPanel.SetDock(head, Dock.Top);
             Children.Add(head);
-            list = Lists.Make(new List<Row>(), new Col("Name", "Name", 240, true), new Col("Typ", "Type", 180), new Col("Ordner", "Path", 280), new Col("Beschreibung", "Description", 260));
+            list = Lists.Make(new List<Row>(), new Col("Name", "Name", 240, true), new Col(L.T("Typ"), "Type", 180), new Col(L.T("Ordner"), "Path", 280), new Col(L.T("Beschreibung"), "Description", 260));
             Children.Add(list);
             ContextMenu cm = Lists.WireOpen(list, shift =>
             {
@@ -144,15 +144,15 @@ namespace Aducgpc
                 if (shift || r.Obj.IsContainer) owner.OpenWindowForObject(r.Obj);
                 else owner.ShowProperties(r.Obj.Dn);
             });
-            cm.Items.Add(Lists.Mi("Eigenschaften", null, (s, e) => { var r = list.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
+            cm.Items.Add(Lists.Mi(L.T("Eigenschaften"), null, (s, e) => { var r = list.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
             owner.AttachObjectMenu(cm, () => { var r = list.SelectedItem as Row; return r == null ? null : r.Obj; }, () => q.BaseDn);
-            SetCount("Wird ausgeführt …");
+            SetCount(L.T("Wird ausgeführt …"));
             MainWindow.Run(() => dir.Query(q.BaseDn, QueryStore.Expand(q.Filter, DateTime.Now), q.Subtree), t =>
             {
-                if (t.IsFaulted) { SetCount("Fehler: " + t.Exception.GetBaseException().Message); return; }
+                if (t.IsFaulted) { SetCount(L.T("Fehler: ") + t.Exception.GetBaseException().Message); return; }
                 List<Row> rows = t.Result.Where(o => ViewSettings.Advanced || !o.AdvancedOnly).OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
                 list.ItemsSource = rows;
-                SetCount(rows.Count + (rows.Count == 1 ? " Objekt" : " Objekte") + (rows.Count >= 5000 ? " (Grenze erreicht)" : ""));
+                SetCount(rows.Count + (rows.Count == 1 ? L.T(" Objekt") : L.T(" Objekte")) + (rows.Count >= 5000 ? L.T(" (Grenze erreicht)") : ""));
             });
         }
     }
@@ -165,25 +165,25 @@ namespace Aducgpc
             cm.Items.Add(new Separator());
             if (n.Kind == NodeKind.QueriesFolder)
             {
-                cm.Items.Add(Lists.Mi("Neue Abfrage …", null, (s, e) =>
+                cm.Items.Add(Lists.Mi(L.T("Neue Abfrage …"), null, (s, e) =>
                 {
                     SavedQuery q = QueryDialog.Ask(this, dir, null, current != null && current.IsAd ? current.Dn : (dir.Domains().Count > 0 ? dir.Domains()[0].Nc : ""));
                     if (q != null) SaveQuery(() => QueryStore.Put(q));
                 }));
-                cm.Items.Add(Lists.Mi("Abfragen importieren …", null, (s, e) => ImportQueries()));
-                cm.Items.Add(Lists.Mi("Alle Abfragen exportieren …", null, (s, e) => ExportQueries(QueryStore.All(), "Abfragen")));
+                cm.Items.Add(Lists.Mi(L.T("Abfragen importieren …"), null, (s, e) => ImportQueries()));
+                cm.Items.Add(Lists.Mi(L.T("Alle Abfragen exportieren …"), null, (s, e) => ExportQueries(QueryStore.All(), L.T("Abfragen"))));
                 return;
             }
             SavedQuery cur = n.Query;
-            cm.Items.Add(Lists.Mi("Abfrage bearbeiten …", null, (s, e) =>
+            cm.Items.Add(Lists.Mi(L.T("Abfrage bearbeiten …"), null, (s, e) =>
             {
                 SavedQuery q = QueryDialog.Ask(this, dir, cur, cur.BaseDn);
                 if (q != null) SaveQuery(() => QueryStore.Put(q));
             }));
-            cm.Items.Add(Lists.Mi("Abfrage exportieren …", null, (s, e) => ExportQueries(new List<SavedQuery> { cur }, cur.Name)));
-            cm.Items.Add(Lists.Mi("Abfrage löschen", null, (s, e) =>
+            cm.Items.Add(Lists.Mi(L.T("Abfrage exportieren …"), null, (s, e) => ExportQueries(new List<SavedQuery> { cur }, cur.Name)));
+            cm.Items.Add(Lists.Mi(L.T("Abfrage löschen"), null, (s, e) =>
             {
-                if (Msg.Show(this, "Gespeicherte Abfrage „" + cur.Name + "“ löschen?\n(Nur die Abfrage auf diesem PC; im Active Directory ändert sich nichts.)", "ADUCGPC",
+                if (Msg.Show(this, L.T("Gespeicherte Abfrage „") + cur.Name + L.T("“ löschen?\n(Nur die Abfrage auf diesem PC; im Active Directory ändert sich nichts.)"), "ADUCGPC",
                         MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK)
                     SaveQuery(() => QueryStore.Remove(cur.Id));
             }));
@@ -192,7 +192,7 @@ namespace Aducgpc
         void SaveQuery(Action save)
         {
             try { save(); }
-            catch (Exception ex) { Msg.Show(this, "Die Abfragen ließen sich nicht speichern:\n" + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+            catch (Exception ex) { Msg.Show(this, L.T("Die Abfragen ließen sich nicht speichern:\n") + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             foreach (MainWindow w in Application.Current.Windows.OfType<MainWindow>()) w.ReloadQueries();
         }
 
@@ -216,8 +216,8 @@ namespace Aducgpc
 
         void ExportQueries(List<SavedQuery> list, string name)
         {
-            if (list.Count == 0) { Msg.Show(this, "Es gibt keine gespeicherten Abfragen.", "ADUCGPC"); return; }
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "ADUCGPC-Abfragen (*.json)|*.json", FileName = name + ".json" };
+            if (list.Count == 0) { Msg.Show(this, L.T("Es gibt keine gespeicherten Abfragen."), "ADUCGPC"); return; }
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = L.T("ADUCGPC-Abfragen (*.json)|*.json"), FileName = name + ".json" };
             if (dlg.ShowDialog(this) != true) return;
             try { File.WriteAllText(dlg.FileName, QueryStore.Serialize(list), new UTF8Encoding(false)); }
             catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -225,11 +225,11 @@ namespace Aducgpc
 
         void ImportQueries()
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "ADUCGPC-Abfragen (*.json)|*.json" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = L.T("ADUCGPC-Abfragen (*.json)|*.json") };
             if (dlg.ShowDialog(this) != true) return;
             int n = 0;
             SaveQuery(() => n = QueryStore.Import(File.ReadAllText(dlg.FileName, Encoding.UTF8)));
-            if (n > 0) Msg.Show(this, n + (n == 1 ? " Abfrage importiert." : " Abfragen importiert."), "ADUCGPC");
+            if (n > 0) Msg.Show(this, n + (n == 1 ? L.T(" Abfrage importiert.") : L.T(" Abfragen importiert.")), "ADUCGPC");
         }
     }
 
@@ -239,16 +239,16 @@ namespace Aducgpc
         public static SavedQuery Ask(Window owner, DirectoryBase dir, SavedQuery current, string defaultBase)
         {
             SavedQuery q = current == null ? new SavedQuery { Subtree = true, BaseDn = defaultBase } : current.Copy();
-            string title = current == null ? "Neue Abfrage" : "Abfrage bearbeiten";
+            string title = current == null ? L.T("Neue Abfrage") : L.T("Abfrage bearbeiten");
             var name = new TextBox { Text = q.Name ?? "" };
             var desc = new TextBox { Text = q.Description ?? "" };
             var root = new TextBox { Text = q.BaseDn ?? "", IsReadOnly = true };
-            var browse = new Button { Content = "Durchsuchen …", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
-            System.Windows.Automation.AutomationProperties.SetName(browse, "Stamm der Abfrage wählen");
+            var browse = new Button { Content = L.T("Durchsuchen …"), Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(browse, L.T("Stamm der Abfrage wählen"));
             var rootRow = new DockPanel();
             DockPanel.SetDock(browse, Dock.Right);
             rootRow.Children.Add(browse); rootRow.Children.Add(root);
-            var sub = new CheckBox { Content = "Unterordner einschließen", IsChecked = q.Subtree };
+            var sub = new CheckBox { Content = L.T("Unterordner einschließen"), IsChecked = q.Subtree };
             var template = new ComboBox { ItemsSource = QueryStore.Templates.Select(t => t[0]).ToList(), SelectedIndex = QueryStore.Templates.Length - 1 };
             var value = new TextBox { IsEnabled = false };
             var filter = new TextBox { Text = q.Filter ?? "", AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, Height = 60, FontFamily = new FontFamily("Consolas") };
@@ -258,7 +258,7 @@ namespace Aducgpc
                 DomainInfo d = dir.DomainOf(root.Text) ?? dir.Domains().FirstOrDefault();
                 if (d == null) return;
                 List<AdObject> targets = dir.Containers(d.Nc);
-                string pick = Picker.Ask(owner, "Stamm der Abfrage", "Suchen in:", targets.Select(c => Ad.Canonical(c.Dn)).ToList(), Ad.Canonical(root.Text));
+                string pick = Picker.Ask(owner, L.T("Stamm der Abfrage"), L.T("Suchen in:"), targets.Select(c => Ad.Canonical(c.Dn)).ToList(), Ad.Canonical(root.Text));
                 AdObject t = pick == null ? null : targets.FirstOrDefault(c => Ad.Canonical(c.Dn) == pick);
                 if (t != null) root.Text = t.Dn;
             };
@@ -270,23 +270,23 @@ namespace Aducgpc
             };
             template.SelectionChanged += (s, e) => fill();
             value.TextChanged += (s, e) => fill();
-            bool ok = Form.Ask(owner, title, "Die Abfrage wird nur auf diesem PC gespeichert. {TAGE:n} im Filter steht beim Ausführen für „vor n Tagen“.",
+            bool ok = Form.Ask(owner, title, L.T("Die Abfrage wird nur auf diesem PC gespeichert. {TAGE:n} im Filter steht beim Ausführen für „vor n Tagen“."),
                 new[]
                 {
-                    Form.Row("Name:", name), Form.Row("Beschreibung:", desc), Form.Row("Stamm:", rootRow), Form.Row(null, sub),
-                    Form.Row("Vorlage:", template), Form.Row("Wert (Name/Tage):", value), Form.Row("LDAP-Filter:", filter), Form.Row(null, error)
+                    Form.Row(L.T("Name:"), name), Form.Row(L.T("Beschreibung:"), desc), Form.Row(L.T("Stamm:"), rootRow), Form.Row(null, sub),
+                    Form.Row(L.T("Vorlage:"), template), Form.Row(L.T("Wert (Name/Tage):"), value), Form.Row(L.T("LDAP-Filter:"), filter), Form.Row(null, error)
                 },
                 () =>
                 {
                     error.Text = "";
-                    if (name.Text.Trim().Length == 0) error.Text = "Bitte einen Namen eingeben.";
-                    else if (root.Text.Trim().Length == 0) error.Text = "Bitte den Stamm wählen.";
-                    else if (Regex.IsMatch(filter.Text, @"\{TAGE:(?!-?\d+\})")) error.Text = "Bitte bei {TAGE:n} eine Anzahl Tage angeben.";
+                    if (name.Text.Trim().Length == 0) error.Text = L.T("Bitte einen Namen eingeben.");
+                    else if (root.Text.Trim().Length == 0) error.Text = L.T("Bitte den Stamm wählen.");
+                    else if (Regex.IsMatch(filter.Text, @"\{(?:TAGE|DAYS):(?!-?\d+\})")) error.Text = L.T("Bitte bei {TAGE:n} eine Anzahl Tage angeben.");
                     else
                         try { LdapFilter.Parse(QueryStore.Expand(filter.Text, DateTime.Now)); }
-                        catch (FormatException ex) { error.Text = "Filter ungültig: " + ex.Message; }
-                        catch (OverflowException) { error.Text = "Filter ungültig: Zahl in {TAGE:n} zu groß."; }
-                        catch (ArgumentOutOfRangeException) { error.Text = "Filter ungültig: Zahl in {TAGE:n} zu groß."; }
+                        catch (FormatException ex) { error.Text = L.T("Filter ungültig: ") + ex.Message; }
+                        catch (OverflowException) { error.Text = L.T("Filter ungültig: Zahl in {TAGE:n} zu groß."); }
+                        catch (ArgumentOutOfRangeException) { error.Text = L.T("Filter ungültig: Zahl in {TAGE:n} zu groß."); }
                     return error.Text.Length == 0;
                 });
             if (!ok) return null;

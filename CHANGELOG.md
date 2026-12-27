@@ -1,8 +1,17 @@
 # Änderungen
 
+## 1.4.0
+
+- **Oberfläche auf Deutsch und Englisch.** Vorgabe ist die Sprache von Windows, bei anderen Sprachen Englisch. Umstellen unter Ansicht > Sprache (Language), wirksam ab dem nächsten Start, oder für einen einzelnen Start mit `/sprache de|en|system`.
+- **Ansicht:** „Wie System“ steht bei Sprache und Darstellung an erster Stelle. Die Version steht im Fenstertitel.
+- **Datum und Uhrzeit** erscheinen im Format der Windows-Region.
+- **Neues Logo.**
+- **Rechtliche Hinweise** unter Hilfe > Info über ADUCGPC > Hinweise und in der Datei `NOTICE`.
+- Behoben: War ein GPO inzwischen an anderer Stelle geändert worden, konnte ADUCGPC beim Speichern ältere Werte zurückschreiben. Jetzt vergleicht ADUCGPC vor dem Schreiben bei administrativen Vorlagen, Delegierung, Status, Name, Kommentar, WMI-Filter und Verknüpfung den aktuellen Stand mit dem angezeigten. Bei einer Abweichung wird nichts gespeichert, die Eingaben bleiben stehen.
+
 ## 1.3.0
 
-- **Nutzungsstatistik:** ADUCGPC meldet beim Start und danach höchstens alle drei Stunden eine zufällige Kennung, die Version und die gerundete Laufzeit. Namen aus dem Active Directory werden nie gesendet. Die Meldung läuft im Hintergrund, verzögert den Start nicht und zeigt bei Fehlern nichts an. Details stehen unter Hilfe > Info über ADUCGPC. Widerspruch ist mit `ADUCGPC.exe /statistik-aus` möglich, wieder einschalten mit `/statistik-an`.
+- **Nutzungsstatistik:** ADUCGPC meldet beim Start und danach höchstens alle drei Stunden eine zufällige Kennung, die Version und die gerundete Laufzeit. Namen aus dem Active Directory werden nie gesendet. Die Meldung läuft im Hintergrund, verzögert den Start nicht und zeigt bei Fehlern nichts an.
 
 ## 1.2.0
 

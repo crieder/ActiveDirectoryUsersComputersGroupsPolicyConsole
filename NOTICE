@@ -1,0 +1,27 @@
+ADUCGPC – Rechtliche Hinweise
+Copyright (c) 2026 Carsten Rieder, Software.Solutions.ForYou.at
+
+Wichtig – bitte vor dem Einsatz lesen: ADUCGPC ändert Dein Active Directory und Deine Gruppenrichtlinien. Was geändert werden kann, hängt von den Rechten des angemeldeten Windows-Kontos ab. Fehlerhafte Änderungen können Anmeldungen, Berechtigungen und Richtlinien in der ganzen Domäne beeinträchtigen und lassen sich nicht immer rückgängig machen. Teste ADUCGPC zuerst in einer Testumgebung, und sichere Dein Active Directory und Deine Gruppenrichtlinien, bevor Du Änderungen vornimmst. ADUCGPC zeigt jede Änderung vor dem Speichern an. Prüfe sie, bevor Du bestätigst: Für bestätigte Änderungen bist Du selbst verantwortlich.
+
+Abfragen, Protokolle und Exporte können personenbezogene Daten enthalten, etwa Namen, Konten oder Anmeldezeiten. Für deren Verarbeitung, Speicherung und Weitergabe bist Du selbst verantwortlich.
+
+ADUCGPC wird ohne Gewähr bereitgestellt. Die Nutzung erfolgt auf eigene Verantwortung. Wir haften nur, soweit das Gesetz eine Haftung zwingend vorsieht, insbesondere bei Vorsatz, grober Fahrlässigkeit oder Personenschäden. Im Übrigen gilt die MIT-Lizenz.
+
+Microsoft, Windows, Active Directory, Azure und Microsoft Entra sind Marken der Microsoft-Unternehmensgruppe. ADUCGPC ist kein Produkt von Microsoft und steht in keiner Verbindung zu Microsoft.
+
+Nutzungsstatistik. Beim Start und danach höchstens alle drei Stunden, solange ADUCGPC läuft, sendet ADUCGPC an software.solutions.foryou.at eine zufällige Kennung dieser Installation, die nur dafür erzeugt wird, die Programmversion und die gerundete Laufzeit; der Server vermerkt das Datum des Eingangs. Namen, Konten, Gruppen, Richtlinien oder andere Inhalte werden nicht gesendet. Verantwortlich ist Software.Solutions.ForYou.at (siehe Impressum auf software.solutions.foryou.at); wir verwenden die Angaben aufgrund unseres berechtigten Interesses (Art. 6 Abs. 1 lit. f DSGVO) nur, um zu wissen, wie viele Installationen es gibt und wie lange sie laufen. Server und Hoster sind in Österreich, die Daten bleiben in der EU; Einträge zu einer Kennung löschen wir spätestens 12 Monate nach der letzten Übermittlung. Die Nutzungsstatistik gehört zum Programm.
+
+----------
+
+ADUCGPC – Legal notices
+Copyright (c) 2026 Carsten Rieder, Software.Solutions.ForYou.at
+
+Important – please read before use: ADUCGPC changes your Active Directory and Group Policy. What it can change depends on the permissions of the signed-in Windows account. Incorrect changes can affect sign-ins, permissions and policies across the entire domain, and they cannot always be undone. Test ADUCGPC in a test environment first, and back up your Active Directory and Group Policy Objects before making changes. ADUCGPC shows every change before saving it. Review it before you confirm: you are responsible for the changes you confirm.
+
+Queries, logs and exports may contain personal data such as names, accounts or logon times. You are responsible for how you process, store and share them.
+
+ADUCGPC is provided without warranty. You use it at your own risk. We are liable only where the law requires it, in particular for intent, gross negligence or personal injury. Otherwise the MIT License applies.
+
+Microsoft, Windows, Active Directory, Azure and Microsoft Entra are trademarks of the Microsoft group of companies. ADUCGPC is not a Microsoft product and is not affiliated with Microsoft.
+
+Usage statistics. At startup and then at most every three hours while ADUCGPC is running, ADUCGPC sends a random ID for this installation, created only for this purpose, the program version and the rounded run time to software.solutions.foryou.at; the server records the date of receipt. No names, accounts, groups, policies or other content are sent. The controller is Software.Solutions.ForYou.at (see legal notice at software.solutions.foryou.at); we use this data on the basis of our legitimate interest (Art. 6(1)(f) GDPR) only to know how many installations there are and how long they run. The server and hosting provider are in Austria, and the data stays in the EU; entries for an ID are deleted no later than 12 months after the last transmission. The usage statistics are part of the program.

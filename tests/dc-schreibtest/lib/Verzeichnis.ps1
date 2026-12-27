@@ -157,6 +157,44 @@ function Get-SysvolFolders {
     return @(Get-ChildItem -LiteralPath $p -Directory -ErrorAction Stop | ForEach-Object { $_.Name.ToUpperInvariant() })
 }
 
+# ---------- Abzug ----------
+
+# Alles unter der Test-OU und alle Test-GPOs samt SYSVOL-Inhalt als Textdateien. GUIDs und SIDs der Testobjekte werden durch
+# deren Namen ersetzt, Zeitstempel und Zähler weggelassen: Zwei Läufe mit gleichem Ergebnis liefern gleiche Dateien.
+function Write-Abzug([string]$Root, [string]$Praefix, [string]$Ordner) {
+    New-Item -ItemType Directory -Force -Path $Ordner | Out-Null
+    $weg = '^(usn\w+|when\w+|objectguid|objectsid|adspath|dscorepropagationdata|pwdlastset|lastlogon\w*|badpasswordtime|badpwdcount|logoncount|lockouttime|msds-replattributemetadata|samaccounttype|primarygroupid)$'
+    $objekte = @(Find-Objs $Root '(objectClass=*)' @('*', 'nTSecurityDescriptor')) + @(Find-Objs (Get-PoliciesDn) "(&(objectClass=groupPolicyContainer)(displayName=$Praefix*))" @('*', 'nTSecurityDescriptor') 'OneLevel')
+    $namen = @{}
+    foreach ($o in $objekte) {
+        $n = [string]$o['distinguishedname'][0]
+        if ($o['displayname'] -and $o['cn'] -and ([string]$o['cn'][0]).StartsWith('{')) { $n = [string]$o['displayname'][0]; $namen[([string]$o['cn'][0]).Trim('{}')] = "<$n>" }
+        $namen[(New-Object Guid (, [byte[]]$o['objectguid'][0])).ToString()] = "<$n>"
+        if ($o['objectsid']) { $namen[(New-Object System.Security.Principal.SecurityIdentifier([byte[]]$o['objectsid'][0], 0)).Value] = "<$n>" }
+    }
+    $neutral = { param($t) foreach ($k in $namen.Keys) { $t = $t -replace [regex]::Escape($k), $namen[$k] }; $t }
+    $zeilen = foreach ($o in $objekte) {
+        foreach ($a in $o.Keys) {
+            if ($a -match $weg) { continue }
+            $werte = foreach ($v in $o[$a]) {
+                if ($a -eq 'ntsecuritydescriptor') { (New-Object System.Security.AccessControl.RawSecurityDescriptor([byte[]]$v, 0)).GetSddlForm('Access, Owner') }
+                elseif ($v -is [byte[]]) { [Convert]::ToBase64String($v) } else { [string]$v }
+            }
+            & $neutral ([string]$o['distinguishedname'][0] + " | $a = " + ((@($werte) | Sort-Object) -join ' ; '))
+        }
+    }
+    [IO.File]::WriteAllLines((Join-Path $Ordner 'ad.txt'), [string[]]@($zeilen | Sort-Object))
+    $sysvol = foreach ($o in $objekte | Where-Object { $_['gpcfilesyspath'] }) {
+        $pfad = Get-SysvolPath ([string]$o['cn'][0])
+        foreach ($f in Get-ChildItem -LiteralPath $pfad -Recurse -File | Sort-Object FullName) {
+            $b = [IO.File]::ReadAllBytes($f.FullName)
+            $text = if ($f.Extension -in '.inf', '.ini', '.csv', '.cmtx', '.xml') { [IO.File]::ReadAllText($f.FullName) } else { [Convert]::ToBase64String($b) }
+            & $neutral ("### $($o['displayname'][0]) $($f.FullName.Substring($pfad.Length)) Anfang $(($b | Select-Object -First 3) -join ',')`r`n$text")
+        }
+    }
+    [IO.File]::WriteAllLines((Join-Path $Ordner 'sysvol.txt'), [string[]]@($sysvol))
+}
+
 # ---------- Inventar ----------
 
 # Alle Objekte der Domäne: DN -> uSNChanged. Vorher und nachher gezogen zeigt der Vergleich jede fremde Änderung.

@@ -29,26 +29,26 @@ namespace Aducgpc
         // Wirft FormatException mit verständlicher Meldung.
         public static LdapFilter Parse(string text)
         {
-            if (string.IsNullOrWhiteSpace(text)) throw new FormatException("Der Filter ist leer.");
+            if (string.IsNullOrWhiteSpace(text)) throw new FormatException(L.T("Der Filter ist leer."));
             string s = text.Trim();
             if (!s.StartsWith("(")) s = "(" + s + ")";
             int pos = 0;
             LdapFilter f = ParseOne(s, ref pos);
-            if (pos != s.Length) throw new FormatException("Nach Zeichen " + pos + " folgt noch Text: „" + s.Substring(pos) + "“.");
+            if (pos != s.Length) throw new FormatException(L.T("Nach Zeichen ") + pos + L.T(" folgt noch Text: „") + s.Substring(pos) + L.T("“."));
             return f;
         }
 
         static LdapFilter ParseOne(string s, ref int pos)
         {
             Expect(s, ref pos, '(');
-            if (pos >= s.Length) throw new FormatException("Der Filter endet zu früh.");
+            if (pos >= s.Length) throw new FormatException(L.T("Der Filter endet zu früh."));
             char c = s[pos];
             if (c == '&' || c == '|')
             {
                 pos++;
                 var list = new List<LdapFilter>();
                 while (pos < s.Length && s[pos] == '(') list.Add(ParseOne(s, ref pos));
-                if (list.Count == 0) throw new FormatException("Nach „" + c + "“ fehlt mindestens ein Teilfilter in Klammern.");
+                if (list.Count == 0) throw new FormatException(L.T("Nach „") + c + L.T("“ fehlt mindestens ein Teilfilter in Klammern."));
                 Expect(s, ref pos, ')');
                 return new Combo { And = c == '&', Parts = list };
             }
@@ -69,15 +69,15 @@ namespace Aducgpc
         {
             for (int i = pos; i < s.Length; i++)
             {
-                if (s[i] == '(') throw new FormatException("Unerwartete „(“ an Stelle " + i + ". Klammern in Werten bitte als \\28 schreiben.");
+                if (s[i] == '(') throw new FormatException(L.T("Unerwartete „(“ an Stelle ") + i + L.T(". Klammern in Werten bitte als \\28 schreiben."));
                 if (s[i] == ')') return i;
             }
-            throw new FormatException("Eine schließende Klammer „)“ fehlt.");
+            throw new FormatException(L.T("Eine schließende Klammer „)“ fehlt."));
         }
 
         static void Expect(string s, ref int pos, char c)
         {
-            if (pos >= s.Length || s[pos] != c) throw new FormatException("An Stelle " + pos + " wird „" + c + "“ erwartet.");
+            if (pos >= s.Length || s[pos] != c) throw new FormatException(L.T("An Stelle ") + pos + L.T(" wird „") + c + L.T("“ erwartet."));
             pos++;
         }
 
@@ -86,10 +86,10 @@ namespace Aducgpc
         static LdapFilter Item(string item)
         {
             Match m = ItemRx.Match(item);
-            if (!m.Success) throw new FormatException("„" + item + "“ ist kein gültiger Vergleich (Attribut=Wert).");
+            if (!m.Success) throw new FormatException(L.T("„") + item + L.T("“ ist kein gültiger Vergleich (Attribut=Wert)."));
             string attr = m.Groups[1].Value, rule = m.Groups[6].Value, op = m.Groups[7].Value, raw = m.Groups[8].Value;
-            if (rule.Length > 0 && op != "=") throw new FormatException("Bei einer Vergleichsregel ist nur „:=“ erlaubt: „" + item + "“.");
-            if (rule.Length > 0 && rule != BitAnd && rule != BitOr && rule != InChain) throw new FormatException("Unbekannte Vergleichsregel " + rule + ".");
+            if (rule.Length > 0 && op != "=") throw new FormatException(L.T("Bei einer Vergleichsregel ist nur „:=“ erlaubt: „") + item + L.T("“."));
+            if (rule.Length > 0 && rule != BitAnd && rule != BitOr && rule != InChain) throw new FormatException(L.T("Unbekannte Vergleichsregel ") + rule + ".");
             if (op == "=" && rule.Length == 0 && raw == "*") return new Cmp { Attr = attr, Op = "*" };
             if (op == "=" && rule.Length == 0 && raw.Contains("*")) return new Cmp { Attr = attr, Op = "sub", Pattern = SubPattern(raw) };
             return new Cmp { Attr = attr, Op = rule.Length > 0 ? rule : op, Value = Unescape(raw) };
@@ -112,7 +112,7 @@ namespace Aducgpc
                 {
                     int b;
                     if (i + 2 >= v.Length || !int.TryParse(v.Substring(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
-                        throw new FormatException("„\\“ muss von zwei Hex-Ziffern gefolgt werden (z. B. \\2a für *).");
+                        throw new FormatException(L.T("„\\“ muss von zwei Hex-Ziffern gefolgt werden (z. B. \\2a für *)."));
                     bytes.Add((byte)b);
                     i += 2;
                     continue;
@@ -143,9 +143,9 @@ namespace Aducgpc
         public static bool Number(string v, out long n)
         {
             if (long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return true;
-            if (v == "Nie") { n = 0; return true; }
+            if (v == L.T("Nie")) { n = 0; return true; }
             DateTime d;
-            if (DateTime.TryParseExact(v, "dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out d)) { n = d.ToFileTime(); return true; }
+            if (DateTime.TryParseExact(v, AttrFormat.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out d)) { n = d.ToFileTime(); return true; }
             return false;
         }
 
@@ -184,7 +184,7 @@ namespace Aducgpc
                     case "~=":
                     case InChain:
                         if (v.Contains("=") && Value.Contains("=")) return Ad.SameDn(v, Value);
-                        if (Number(v, out a) && Number(Value, out b) && !(v == "Nie" ^ Value == "Nie")) return a == b;
+                        if (Number(v, out a) && Number(Value, out b) && !(v == L.T("Nie") ^ Value == L.T("Nie"))) return a == b;
                         return string.Equals(v, Value, StringComparison.OrdinalIgnoreCase)
                             || (string.Equals(Attr, "objectCategory", StringComparison.OrdinalIgnoreCase) && string.Equals(Ad.RdnValue(v), Value, StringComparison.OrdinalIgnoreCase));
                     case ">=":

@@ -66,7 +66,7 @@ function New-Secret {
 function Get-Plain([System.Security.SecureString]$s) { return (New-Object System.Net.NetworkCredential('', $s)).Password }
 
 function Start-Adugpc {
-    $a = if ($Demo) { @('/demo', '/design', 'hell') } else { @('/server', $Server, '/design', 'hell') }
+    $a = if ($Demo) { @('/demo', '/design', 'hell', '/sprache', 'de') } else { @('/server', $Server, '/design', 'hell', '/sprache', 'de') }
     Start-App -Exe $Exe -Argumente $a
 }
 

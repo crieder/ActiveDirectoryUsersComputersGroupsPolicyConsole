@@ -25,6 +25,7 @@ param(
     [switch]$Gegenprobe,
     [string]$GegenprobeAls,                            # Anmeldename (UPN) eines Kontos ohne Schreibrechte; der Lauf nimmt dessen Identität an (S4U, ohne Kennwort; braucht SYSTEM)
     [switch]$OhneAufraeumen,
+    [ValidateSet('de', 'en')] [string]$Sprache = 'de',   # Sprache der Oberfläche für den Lauf; mit beiden Läufen und Vergleich-Abzug.ps1 zeigt sich, ob sie das Geschriebene beeinflusst
     [switch]$MitStandortUndDomaene                     # Zusatzfall 7.18b: legt einen eigenen Test-Standort an und verknüpft ein leeres Test-GPO kurz mit der Domäne
 )
 
@@ -93,6 +94,7 @@ $kopf = [ordered]@{
     'Programm' = "$((Get-Item -LiteralPath $Exe).VersionInfo.ProductVersion), SHA256 $((Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash)"
     'Weg'      = 'Programmschnittstelle von ADUCGPC (AdWriter, GpoWriter), Gegenprüfung über LDAP und SYSVOL'
     'Domäne'   = $Server
+    'Sprache'  = $Sprache
     'Test-OU'  = $Root
     'Rechner'  = $env:COMPUTERNAME
     'Konto'    = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -117,6 +119,7 @@ try {
     $vorherSysvol = Get-SysvolFolders
 
     [void][System.Reflection.Assembly]::LoadFile($Exe)
+    [Aducgpc.L]::Use($Sprache)      # vor dem ersten Zugriff auf Texttabellen, wie /sprache
     [Aducgpc.GpoWriter]::DataFolder = Join-Path $Ziel 'daten'      # Sicherungen und Änderungsprotokoll des Laufs
     $dir = New-Object Aducgpc.LdapDirectory $Server
     $aw = $dir.AdWriter; $gw = $dir.Writer
@@ -589,6 +592,15 @@ try {
             Soll ($v1 -gt $v0) "versionNumber in AD erhöht ($v0 → $v1)"; Soll-Gleich (Get-GptVersion $g.Guid) $v1 'Version in GPT.INI gleich der in AD'
             Soll ((Gpo $nA | ForEach-Object { $gw.ReadSecurity($_) }) -match 'MinimumPasswordLength') 'ADUCGPC liest die Einstellung zurück'
         }
+        F '7.14a' 'Erweiterte Überwachung im GPO setzen (audit.csv)' {
+            $g = Gpo $nA
+            $csv = $gw.ReadAudit($g)
+            $n = 0
+            foreach ($s in [Aducgpc.AuditPol]::Subs) { $csv = [Aducgpc.AuditPol]::Edit($csv, $s, [int](1 + $n % 3)); $n++ }
+            $gw.WriteAudit($g, $csv)
+            $gelesen = [Aducgpc.AuditPol]::Parse($gw.ReadAudit((Gpo $nA)))
+            Soll-Gleich $gelesen.Count $n 'ADUCGPC liest alle Unterkategorien zurück'
+        }
         F '7.15' 'GPO kopieren' {
             $k = $gw.Copy((Gpo $nA), "${Pfx}Kopie")
             Soll ($k.Guid -ne (Gpo $nA).Guid) 'Kopie hat eine eigene GUID'
@@ -670,6 +682,8 @@ try {
     }
 
     # ------------------------------------------------------------------ 9 Aufräumen und Schlussprüfung
+    # Abzug des Geschriebenen vor dem Aufräumen, für den Vergleich zweier Läufe.
+    if (-not $Gegenprobe -and (Test-Obj $Root)) { Write-Abzug $Root $Pfx (Join-Path $Ziel 'abzug') }
     if ((Test-Gruppe '9') -and -not $OhneAufraeumen) {
         if (-not $Gegenprobe) {
             F '9.01' 'Aufräumen: Test-GPOs über ADUCGPC löschen' {

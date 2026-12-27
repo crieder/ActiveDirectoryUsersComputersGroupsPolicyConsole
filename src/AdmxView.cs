@@ -17,7 +17,7 @@ namespace Aducgpc
     {
         class TemplateData { public AdmxStore Store; public List<PolEntry>[] Pol = new List<PolEntry>[2]; public string Error; }
 
-        static string StateText(PolicyState s) { return s == PolicyState.Enabled ? "Aktiviert" : s == PolicyState.Disabled ? "Deaktiviert" : "Nicht konfiguriert"; }
+        internal static string StateText(PolicyState s) { return s == PolicyState.Enabled ? L.T("Aktiviert") : s == PolicyState.Disabled ? L.T("Deaktiviert") : L.T("Nicht konfiguriert"); }
 
         FrameworkElement TemplatesTab(Node n)
         {
@@ -41,7 +41,7 @@ namespace Aducgpc
             var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(bar, Dock.Top);
             root.Children.Add(bar);
-            if (t.Error != null) { root.Children.Add(Lists.Note("Die Einstellungen ließen sich nicht lesen: " + t.Error)); return root; }
+            if (t.Error != null) { root.Children.Add(Lists.Note(L.T("Die Einstellungen ließen sich nicht lesen: ") + t.Error)); return root; }
 
             var rows = new List<Row>();
             var map = new Dictionary<Row, Tuple<AdmxPolicy, bool>>();
@@ -56,41 +56,41 @@ namespace Aducgpc
                     var r = new Row
                     {
                         Glyph = Glyphs.Gpo, GlyphBrush = st == PolicyState.Enabled ? Glyphs.Green : Glyphs.Grey, Name = p.DisplayName, Status = StateText(st),
-                        Type = user ? "Benutzer" : "Computer", Path = p.Category, Value = Summary(p, PolicyLogic.Values(p, t.Pol[i]))
+                        Type = user ? L.T("Benutzer") : "Computer", Path = p.Category, Value = Summary(p, PolicyLogic.Values(p, t.Pol[i]))
                     };
                     rows.Add(r); map[r] = Tuple.Create(p, user);
                 }
                 foreach (PolEntry e in PolicyLogic.Unmatched(all, t.Pol[i]))
-                    rows.Add(new Row { Glyph = Glyphs.Other, GlyphBrush = Glyphs.Dark, Name = e.Key + "\\" + e.Value, Status = "Zusätzliche Registrierungseinstellung", Type = user ? "Benutzer" : "Computer", Path = "(ohne Vorlage, nur lesend)", Value = e.Display });
+                    rows.Add(new Row { Glyph = Glyphs.Other, GlyphBrush = Glyphs.Dark, Name = e.Key + "\\" + e.Value, Status = L.T("Zusätzliche Registrierungseinstellung"), Type = user ? L.T("Benutzer") : "Computer", Path = L.T("(ohne Vorlage, nur lesend)"), Value = e.Display });
             }
             rows = rows.OrderBy(r => r.Type).ThenBy(r => map.ContainsKey(r) ? 0 : 1).ThenBy(r => r.Path, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            ListView lv = Lists.Make(rows, new Col("Einstellung", "Name", 300, true), new Col("Status", "Status", 110), new Col("Bereich", "Type", 80),
-                new Col("Kategorie", "Path", 240), new Col("Werte", "Value", 260));
+            ListView lv = Lists.Make(rows, new Col(L.T("Einstellung"), "Name", 300, true), new Col("Status", "Status", 110), new Col(L.Pick("Bereich", "Area"), "Type", 80),
+                new Col(L.T("Kategorie"), "Path", 240), new Col(L.T("Werte"), "Value", 260));
 
             Action edit = () =>
             {
                 var r = lv.SelectedItem as Row;
                 Tuple<AdmxPolicy, bool> pu;
-                if (r == null || !map.TryGetValue(r, out pu)) { Msg.Show(this, "Bitte eine Einstellung mit Vorlage auswählen. Zusätzliche Registrierungseinstellungen lassen sich nur im Gruppenrichtlinien-Editor ändern.", "ADUCGPC"); return; }
+                if (r == null || !map.TryGetValue(r, out pu)) { Msg.Show(this, L.T("Bitte eine Einstellung mit Vorlage auswählen. Zusätzliche Registrierungseinstellungen lassen sich nur im Gruppenrichtlinien-Editor ändern."), "ADUCGPC"); return; }
                 EditPolicy(g, pu.Item1, pu.Item2, t.Pol[pu.Item2 ? 1 : 0]);
             };
             bool canWrite = dir.Writer != null && t.Store != null;
-            var add = new Button { Content = "Einstellung hinzufügen …", Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 2, 8, 2), IsEnabled = canWrite };
+            var add = new Button { Content = L.T("Einstellung hinzufügen …"), Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 2, 8, 2), IsEnabled = canWrite };
             add.Click += (s, e) =>
             {
                 Tuple<AdmxPolicy, bool> pick = PolicyPicker.Ask(this, all);
                 if (pick != null) EditPolicy(g, pick.Item1, pick.Item2, t.Pol[pick.Item2 ? 1 : 0]);
             };
-            var change = new Button { Content = "Bearbeiten …", Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 2, 8, 2), IsEnabled = canWrite };
+            var change = new Button { Content = L.T("Bearbeiten …"), Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 2, 8, 2), IsEnabled = canWrite };
             change.Click += (s, e) => edit();
-            var adv = new Button { Content = "Erweitert bearbeiten …", Margin = new Thickness(0, 0, 12, 0), Padding = new Thickness(8, 2, 8, 2), ToolTip = "Öffnet dieses GPO im Gruppenrichtlinienverwaltungs-Editor (gpme.msc)" };
+            var adv = new Button { Content = L.T("Erweitert bearbeiten …"), Margin = new Thickness(0, 0, 12, 0), Padding = new Thickness(8, 2, 8, 2), ToolTip = L.T("Öffnet dieses GPO im Gruppenrichtlinienverwaltungs-Editor (gpme.msc)") };
             adv.Click += (s, e) => EditGpo(g);
             bar.Children.Add(add); bar.Children.Add(change); bar.Children.Add(adv);
-            string src = t.Store == null ? "keine Administrativen Vorlagen gefunden – nur Anzeige der Registrierungswerte"
-                : "Vorlagen: " + t.Store.Source + " (" + t.Store.Policies.Count + " Richtlinien" + (t.Store.Problems.Count > 0 ? ", " + t.Store.Problems.Count + " Dateien nicht lesbar" : "") + ")";
+            string src = t.Store == null ? L.T("keine Administrativen Vorlagen gefunden – nur Anzeige der Registrierungswerte")
+                : L.T("Vorlagen: ") + t.Store.Source + " (" + t.Store.Policies.Count + L.T(" Richtlinien") + (t.Store.Problems.Count > 0 ? ", " + t.Store.Problems.Count + L.T(" Dateien nicht lesbar") : "") + ")";
             bar.Children.Add(new TextBlock { Text = src, Foreground = Glyphs.Dark, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             if (canWrite) lv.MouseDoubleClick += (s, e) => { if (lv.SelectedItem != null) edit(); };
-            if (rows.Count == 0) { var none = Lists.Note("In den Administrativen Vorlagen dieses GPO ist nichts konfiguriert."); root.Children.Add(none); }
+            if (rows.Count == 0) { var none = Lists.Note(L.T("In den Administrativen Vorlagen dieses GPO ist nichts konfiguriert.")); root.Children.Add(none); }
             else root.Children.Add(lv);
             return root;
         }
@@ -107,10 +107,10 @@ namespace Aducgpc
             return string.Join("; ", parts);
         }
 
-        static string Show(AdmxElement e, string x)
+        internal static string Show(AdmxElement e, string x)
         {
             if (x == null) return "–";
-            if (e.Kind == ElementKind.Boolean) return x == "1" ? "Ja" : "Nein";
+            if (e.Kind == ElementKind.Boolean) return x == "1" ? L.T("Ja") : L.T("Nein");
             int i;
             if (e.Kind == ElementKind.Enum && int.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out i) && i >= 0 && i < e.Choices.Count) return e.Choices[i].Name;
             return x.Replace("\n", ", ");
@@ -120,10 +120,13 @@ namespace Aducgpc
         {
             PolicyState old = PolicyLogic.State(p, pol);
             Dictionary<string, string> oldValues = PolicyLogic.Values(p, pol);
-            PolicyState st;
-            Dictionary<string, string> values;
-            if (!PolicyDialog.Ask(this, p, user, old, oldValues, out st, out values)) return;
-            var lines = new List<string> { "GPO: „" + g.Name + "“", "Bereich: " + (user ? "Benutzerkonfiguration" : "Computerkonfiguration"), "Einstellung: " + p.Category + " / " + p.DisplayName, "Status: " + StateText(old) + " → " + StateText(st) };
+            // Bestätigt und geschrieben wird bei offenem Dialog: Nach Abbruch oder Fehler bleiben die Eingaben stehen.
+            PolicyDialog.Ask(this, p, user, old, oldValues, (dialog, st, values) => WritePolicy(dialog, g, p, user, pol, old, oldValues, st, values));
+        }
+
+        bool WritePolicy(Window dialog, GpoInfo g, AdmxPolicy p, bool user, List<PolEntry> pol, PolicyState old, Dictionary<string, string> oldValues, PolicyState st, Dictionary<string, string> values)
+        {
+            var lines = new List<string> { L.T("GPO: „") + g.Name + L.T("“"), L.T("Bereich: ") + (user ? L.T("Benutzerkonfiguration") : L.T("Computerkonfiguration")), L.T("Einstellung: ") + p.Category + " / " + p.DisplayName, L.T("Status: ") + StateText(old) + " → " + StateText(st) };
             if (st == PolicyState.Enabled)
                 foreach (AdmxElement e in p.Elements)
                 {
@@ -131,8 +134,8 @@ namespace Aducgpc
                     oldValues.TryGetValue(e.Id, out a); values.TryGetValue(e.Id, out b);
                     if (old != PolicyState.Enabled || a != b) lines.Add(e.Label.TrimEnd(':') + ": " + (old == PolicyState.Enabled ? Show(e, a) + " → " : "") + Show(e, b));
                 }
-            lines.Add("Die GPO-Version wird erhöht, damit die Änderung repliziert und angewendet wird.");
-            if (Change("Administrative Vorlage ändern", lines, g, w => w.SetPolicy(g, user, p, st, values), null)) RefreshCurrent();
+            lines.Add(L.T("Die GPO-Version wird erhöht, damit die Änderung repliziert und angewendet wird."));
+            return Change(L.T("Administrative Vorlage ändern"), lines, g, w => w.SetPolicy(g, user, p, st, values), null, check: w => GpoCheck.Policy(w, g, user, p, pol), dialog: dialog);
         }
     }
 
@@ -141,24 +144,24 @@ namespace Aducgpc
     {
         public static Tuple<AdmxPolicy, bool> Ask(Window owner, List<AdmxPolicy> all)
         {
-            var w = new Window { Title = "Einstellung hinzufügen", Owner = owner, Width = 760, Height = 520, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Icon = Glyphs.AppIcon, FontFamily = new FontFamily("Segoe UI"), FontSize = 12 };
+            var w = new Window { Title = L.T("Einstellung hinzufügen"), Owner = owner, Width = 760, Height = 520, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Icon = Glyphs.AppIcon, FontFamily = new FontFamily("Segoe UI"), FontSize = 12 };
             var root = new DockPanel { Margin = new Thickness(10) };
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var scope = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), ItemsSource = new[] { "Computer", "Benutzer" }, SelectedIndex = 0 };
-            System.Windows.Automation.AutomationProperties.SetName(scope, "Bereich");
+            var scope = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), ItemsSource = new[] { "Computer", L.T("Benutzer") }, SelectedIndex = 0 };
+            System.Windows.Automation.AutomationProperties.SetName(scope, L.Pick("Bereich", "Area"));
             DockPanel.SetDock(scope, Dock.Right);
             var search = new TextBox();
-            System.Windows.Automation.AutomationProperties.SetName(search, "Suche");
-            top.Children.Add(scope); top.Children.Add(new TextBlock { Text = "Suche:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) }); top.Children.Add(search);
+            System.Windows.Automation.AutomationProperties.SetName(search, L.T("Suche"));
+            top.Children.Add(scope); top.Children.Add(new TextBlock { Text = L.T("Suche:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) }); top.Children.Add(search);
             DockPanel.SetDock(top, Dock.Top);
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-            var ok = new Button { Content = "Weiter …", MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "Abbrechen", MinWidth = 90, IsCancel = true };
+            var ok = new Button { Content = L.T("Weiter …"), MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+            var cancel = new Button { Content = L.T("Abbrechen"), MinWidth = 90, IsCancel = true };
             bar.Children.Add(ok); bar.Children.Add(cancel);
             DockPanel.SetDock(bar, Dock.Bottom);
             var rows = new System.Collections.ObjectModel.ObservableCollection<Row>();
             var map = new Dictionary<Row, AdmxPolicy>();
-            ListView lv = Lists.Make(rows, new Col("Einstellung", "Name", 360), new Col("Kategorie", "Path", 300), new Col("Bereich", "Type", 70));
+            ListView lv = Lists.Make(rows, new Col(L.T("Einstellung"), "Name", 360), new Col(L.T("Kategorie"), "Path", 300), new Col(L.Pick("Bereich", "Area"), "Type", 70));
             Action fill = () =>
             {
                 bool user = scope.SelectedIndex == 1;
@@ -177,7 +180,7 @@ namespace Aducgpc
             Action take = () =>
             {
                 var r = lv.SelectedItem as Row;
-                if (r == null) { Msg.Show(w, "Bitte eine Einstellung auswählen.", "ADUCGPC"); return; }
+                if (r == null) { Msg.Show(w, L.T("Bitte eine Einstellung auswählen."), "ADUCGPC"); return; }
                 result = Tuple.Create(map[r], scope.SelectedIndex == 1);
                 w.DialogResult = true;
             };
@@ -193,15 +196,16 @@ namespace Aducgpc
     // Bearbeiten einer Richtlinie wie im Gruppenrichtlinien-Editor.
     public static class PolicyDialog
     {
-        public static bool Ask(Window owner, AdmxPolicy p, bool user, PolicyState state, Dictionary<string, string> values, out PolicyState newState, out Dictionary<string, string> newValues)
+        // commit schreibt die Eingaben; liefert es false, bleibt der Dialog offen.
+        public static bool Ask(Window owner, AdmxPolicy p, bool user, PolicyState state, Dictionary<string, string> values, Func<Window, PolicyState, Dictionary<string, string>, bool> commit)
         {
             var w = new Window { Title = p.DisplayName, Owner = owner, Width = 820, Height = 560, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Icon = Glyphs.AppIcon, FontFamily = new FontFamily("Segoe UI"), FontSize = 12 };
             var root = new DockPanel { Margin = new Thickness(12) };
             var head = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
             head.Children.Add(new TextBlock { Text = p.DisplayName, FontSize = 16, TextWrapping = TextWrapping.Wrap });
-            head.Children.Add(new TextBlock { Text = (user ? "Benutzerkonfiguration" : "Computerkonfiguration") + " / Administrative Vorlagen / " + p.Category, Foreground = Glyphs.Dark, TextWrapping = TextWrapping.Wrap });
+            head.Children.Add(new TextBlock { Text = (user ? L.T("Benutzerkonfiguration") : L.T("Computerkonfiguration")) + L.T(" / Administrative Vorlagen / ") + p.Category, Foreground = Glyphs.Dark, TextWrapping = TextWrapping.Wrap });
             var radios = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-            var rb = new[] { new RadioButton { Content = "Nicht konfiguriert", Margin = new Thickness(0, 0, 16, 0) }, new RadioButton { Content = "Aktiviert", Margin = new Thickness(0, 0, 16, 0) }, new RadioButton { Content = "Deaktiviert" } };
+            var rb = new[] { new RadioButton { Content = L.T("Nicht konfiguriert"), Margin = new Thickness(0, 0, 16, 0) }, new RadioButton { Content = L.T("Aktiviert"), Margin = new Thickness(0, 0, 16, 0) }, new RadioButton { Content = L.T("Deaktiviert") } };
             foreach (RadioButton r in rb) radios.Children.Add(r);
             rb[state == PolicyState.Enabled ? 1 : state == PolicyState.Disabled ? 2 : 0].IsChecked = true;
             head.Children.Add(radios);
@@ -209,7 +213,7 @@ namespace Aducgpc
 
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
             var ok = new Button { Content = "OK", MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "Abbrechen", MinWidth = 90, IsCancel = true };
+            var cancel = new Button { Content = L.T("Abbrechen"), MinWidth = 90, IsCancel = true };
             bar.Children.Add(ok); bar.Children.Add(cancel);
             DockPanel.SetDock(bar, Dock.Bottom);
 
@@ -217,7 +221,7 @@ namespace Aducgpc
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var opts = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
-            opts.Children.Add(new TextBlock { Text = "Optionen:", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+            opts.Children.Add(new TextBlock { Text = L.T("Optionen:"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
             var getters = new Dictionary<string, Func<string>>();
             foreach (AdmxElement e in p.Elements)
             {
@@ -241,7 +245,7 @@ namespace Aducgpc
                     case ElementKind.MultiText:
                     case ElementKind.List:
                         var multi = new TextBox { Text = (cur ?? "").Replace("\n", Environment.NewLine), AcceptsReturn = true, Height = 90, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 6) };
-                        Labeled(opts, e.Label + (e.Kind == ElementKind.List ? (e.ExplicitValue ? " (je Zeile Name=Wert)" : " (ein Eintrag je Zeile)") : ""), multi);
+                        Labeled(opts, e.Label + (e.Kind == ElementKind.List ? (e.ExplicitValue ? L.T(" (je Zeile Name=Wert)") : L.T(" (ein Eintrag je Zeile)")) : ""), multi);
                         getters[e.Id] = () => multi.Text.Replace("\r", "");
                         break;
                     default:
@@ -251,12 +255,12 @@ namespace Aducgpc
                         break;
                 }
             }
-            if (p.Elements.Count == 0) opts.Children.Add(new TextBlock { Text = "Diese Einstellung hat keine weiteren Optionen.", Foreground = Glyphs.Dark });
+            if (p.Elements.Count == 0) opts.Children.Add(new TextBlock { Text = L.T("Diese Einstellung hat keine weiteren Optionen."), Foreground = Glyphs.Dark });
             var optScroll = new ScrollViewer { Content = opts, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var help = new TextBox { Text = p.Explain ?? "", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            System.Windows.Automation.AutomationProperties.SetName(help, "Hilfe");
+            System.Windows.Automation.AutomationProperties.SetName(help, L.T("Hilfe"));
             var helpPanel = new DockPanel();
-            var hl = new TextBlock { Text = "Hilfe:", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
+            var hl = new TextBlock { Text = L.T("Hilfe:"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(hl, Dock.Top);
             helpPanel.Children.Add(hl); helpPanel.Children.Add(help);
             Grid.SetColumn(helpPanel, 1);
@@ -265,21 +269,17 @@ namespace Aducgpc
             foreach (RadioButton r in rb) r.Checked += (s, e) => sync();
             sync();
 
-            PolicyState st = state;
-            Dictionary<string, string> vals = null;
             ok.Click += (s, e) =>
             {
-                st = rb[1].IsChecked == true ? PolicyState.Enabled : rb[2].IsChecked == true ? PolicyState.Disabled : PolicyState.NotConfigured;
-                vals = getters.ToDictionary(kv => kv.Key, kv => kv.Value());
+                PolicyState st = rb[1].IsChecked == true ? PolicyState.Enabled : rb[2].IsChecked == true ? PolicyState.Disabled : PolicyState.NotConfigured;
+                Dictionary<string, string> vals = getters.ToDictionary(kv => kv.Key, kv => kv.Value());
                 try { PolicyLogic.Apply(p, new List<PolEntry>(), st, vals); }   // Eingaben prüfen, bevor bestätigt wird
                 catch (InvalidOperationException ex) { Msg.Show(w, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-                w.DialogResult = true;
+                if (commit(w, st, vals)) w.DialogResult = true;
             };
             root.Children.Add(head); root.Children.Add(bar); root.Children.Add(grid);
             w.Content = root;
-            bool done = w.ShowDialog() == true;
-            newState = st; newValues = vals ?? new Dictionary<string, string>();
-            return done;
+            return w.ShowDialog() == true;
         }
 
         static void Labeled(Panel p, string label, FrameworkElement field)

@@ -52,10 +52,10 @@ namespace Aducgpc
         public static string CheckComputerName(string name)
         {
             string n = (name ?? "").Trim();
-            if (n.Length == 0) return "Bitte einen Computernamen eingeben.";
-            if (n.Length > 15) return "Der Computername darf höchstens 15 Zeichen lang sein.";
-            if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Za-z0-9][A-Za-z0-9\-]*$")) return "Erlaubt sind Buchstaben, Ziffern und Bindestriche (nicht am Anfang).";
-            if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d+$")) return "Der Computername darf nicht nur aus Ziffern bestehen.";
+            if (n.Length == 0) return L.T("Bitte einen Computernamen eingeben.");
+            if (n.Length > 15) return L.T("Der Computername darf höchstens 15 Zeichen lang sein.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Za-z0-9][A-Za-z0-9\-]*$")) return L.T("Erlaubt sind Buchstaben, Ziffern und Bindestriche (nicht am Anfang).");
+            if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d+$")) return L.T("Der Computername darf nicht nur aus Ziffern bestehen.");
             return null;
         }
 
@@ -63,11 +63,11 @@ namespace Aducgpc
         public static string CheckSam(string sam, bool computer, bool group = false)
         {
             string s = sam ?? "";
-            if (s.Trim().Length == 0) return "Bitte einen Anmeldenamen (Prä-Windows 2000) eingeben.";
-            if (group && s.Length > 64) return "Der Gruppenname (Prä-Windows 2000) darf höchstens 64 Zeichen lang sein.";
-            if (!group && s.Length > (computer ? 16 : 20)) return computer ? "Der Prä-Windows 2000-Name darf höchstens 15 Zeichen lang sein." : "Der Anmeldename (Prä-Windows 2000) darf höchstens 20 Zeichen lang sein.";
-            if (s.IndexOfAny("\"/\\[]:;|=,+*?<>@".ToCharArray()) >= 0 || s.Any(char.IsControl)) return "Der Anmeldename (Prä-Windows 2000) darf keines dieser Zeichen enthalten: \" / \\ [ ] : ; | = , + * ? < > @";
-            if (s.Trim('.', ' ', '$').Length == 0 || s.EndsWith(".", StringComparison.Ordinal)) return "Der Anmeldename (Prä-Windows 2000) darf nicht nur aus Punkten oder Leerzeichen bestehen und nicht mit einem Punkt enden.";
+            if (s.Trim().Length == 0) return L.T("Bitte einen Anmeldenamen (Prä-Windows 2000) eingeben.");
+            if (group && s.Length > 64) return L.T("Der Gruppenname (Prä-Windows 2000) darf höchstens 64 Zeichen lang sein.");
+            if (!group && s.Length > (computer ? 16 : 20)) return computer ? L.T("Der Prä-Windows 2000-Name darf höchstens 15 Zeichen lang sein.") : L.T("Der Anmeldename (Prä-Windows 2000) darf höchstens 20 Zeichen lang sein.");
+            if (s.IndexOfAny("\"/\\[]:;|=,+*?<>@".ToCharArray()) >= 0 || s.Any(char.IsControl)) return L.T("Der Anmeldename (Prä-Windows 2000) darf keines dieser Zeichen enthalten: \" / \\ [ ] : ; | = , + * ? < > @");
+            if (s.Trim('.', ' ', '$').Length == 0 || s.EndsWith(".", StringComparison.Ordinal)) return L.T("Der Anmeldename (Prä-Windows 2000) darf nicht nur aus Punkten oder Leerzeichen bestehen und nicht mit einem Punkt enden.");
             return null;
         }
 
@@ -75,9 +75,9 @@ namespace Aducgpc
         public static string CheckName(string name)
         {
             string n = (name ?? "").Trim();
-            if (n.Length == 0) return "Bitte einen Namen eingeben.";
-            if (n.Length > 64) return "Der Name darf höchstens 64 Zeichen lang sein.";
-            if (n.Any(char.IsControl)) return "Der Name darf keine Steuerzeichen enthalten.";
+            if (n.Length == 0) return L.T("Bitte einen Namen eingeben.");
+            if (n.Length > 64) return L.T("Der Name darf höchstens 64 Zeichen lang sein.");
+            if (n.Any(char.IsControl)) return L.T("Der Name darf keine Steuerzeichen enthalten.");
             return null;
         }
 
@@ -85,7 +85,7 @@ namespace Aducgpc
         public static string CheckUpn(string upn)
         {
             if (string.IsNullOrEmpty(upn)) return null;
-            if (!System.Text.RegularExpressions.Regex.IsMatch(upn, @"^[^@\s""]+@[^@\s""]+$") || upn.Length > 1024) return "Der Benutzeranmeldename muss die Form Name@Domäne haben (ohne Leerzeichen).";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(upn, @"^[^@\s""]+@[^@\s""]+$") || upn.Length > 1024) return L.T("Der Benutzeranmeldename muss die Form Name@Domäne haben (ohne Leerzeichen).");
             return null;
         }
 
@@ -96,17 +96,17 @@ namespace Aducgpc
         {
             Must(CheckComputerName(name));
             Must(CheckSam(sam, true));
-            if (!sam.EndsWith("$", StringComparison.Ordinal)) throw new FormatException("Der Prä-Windows 2000-Name eines Computers endet mit $.");
+            if (!sam.EndsWith("$", StringComparison.Ordinal)) throw new FormatException(L.T("Der Prä-Windows 2000-Name eines Computers endet mit $."));
             Must(CheckComputerName(sam.Substring(0, sam.Length - 1)));
             if (!string.IsNullOrEmpty(joinSid))
                 try { new SecurityIdentifier(joinSid); }
-                catch (ArgumentException) { throw new FormatException("„" + joinSid + "“ ist keine gültige SID."); }
+                catch (ArgumentException) { throw new FormatException(L.T("„") + joinSid + L.T("“ ist keine gültige SID.")); }
             if (!string.IsNullOrWhiteSpace(netboot)) NetbootBytes(netboot);
         }
 
         public static void ValidateUser(string cn, string sam, string upn) { Must(CheckName(cn)); Must(CheckSam(sam, false)); Must(CheckUpn(upn)); }
 
-        public static string CheckInitials(string initials) { return (initials ?? "").Trim().Length > 6 ? "Initialen höchstens 6 Zeichen." : null; }
+        public static string CheckInitials(string initials) { return (initials ?? "").Trim().Length > 6 ? L.T("Initialen höchstens 6 Zeichen.") : null; }
 
         public static void ValidateContact(string cn, string initials) { Must(CheckName(cn)); Must(CheckInitials(initials)); }
 
@@ -127,9 +127,9 @@ namespace Aducgpc
         public static void GuardAttrChange(AdObject cur, string attr, IEnumerable<object> newValues)
         {
             string why = Ad.CriticalReason(cur);
-            string name = "„" + Ad.RdnValue(cur.Dn) + "“";
+            string name = L.T("„") + Ad.RdnValue(cur.Dn) + L.T("“");
             if (why != null && why != Ad.CriticalObject && !CriticalSafeAttrs.Contains(attr))
-                throw new InvalidOperationException(name + " ist ein " + why + "; ADUCGPC ändert dort nur " + string.Join(", ", CriticalSafeAttrs) + " (nicht „" + attr + "“).");
+                throw new InvalidOperationException(name + L.T(" ist ein ") + why + L.T("; ADUCGPC ändert dort nur ") + string.Join(", ", CriticalSafeAttrs) + L.T(" (nicht „") + attr + L.T("“)."));
             foreach (object v in newValues ?? new object[0])
             {
                 string s = v as string;
@@ -138,13 +138,13 @@ namespace Aducgpc
                 if (string.Equals(attr, "userAccountControl", StringComparison.OrdinalIgnoreCase))
                 {
                     if ((n & (UacServerTrust | UacPartialSecrets)) != 0 && (why == null || why == Ad.CriticalObject))
-                        throw new InvalidOperationException("ADUCGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“.");
+                        throw new InvalidOperationException(L.T("ADUCGPC macht kein Konto per Attribut zum Domänencontroller (userAccountControl 0x2000/0x04000000). Domänencontroller entstehen nur über dcpromo bzw. die Rolle „AD DS“."));
                     long old;
                     if (why != null && long.TryParse(cur.Attr("userAccountControl"), out old) && ((old ^ n) & UacDisabled) != 0)
-                        throw new InvalidOperationException(name + " ist ein " + why + "; ADUCGPC aktiviert oder deaktiviert es nicht.");
+                        throw new InvalidOperationException(name + L.T(" ist ein ") + why + L.T("; ADUCGPC aktiviert oder deaktiviert es nicht."));
                 }
                 if (string.Equals(attr, "primaryGroupID", StringComparison.OrdinalIgnoreCase) && (n == 516 || n == 521))
-                    throw new InvalidOperationException("ADUCGPC setzt die primäre Gruppe nicht auf „Domänencontroller“ (516) oder „Schreibgeschützte Domänencontroller“ (521).");
+                    throw new InvalidOperationException(L.T("ADUCGPC setzt die primäre Gruppe nicht auf „Domänencontroller“ (516) oder „Schreibgeschützte Domänencontroller“ (521)."));
             }
         }
 
@@ -154,7 +154,7 @@ namespace Aducgpc
             string why = Ad.CriticalReason(o);
             if (why == null) return;
             if (strictOnly && why == Ad.CriticalObject) return;
-            throw new InvalidOperationException("„" + Ad.RdnValue(o.Dn) + "“ ist ein " + why + "; ADUCGPC lässt es nicht " + what + ".");
+            throw new InvalidOperationException(L.T("„") + Ad.RdnValue(o.Dn) + L.T("“ ist ein ") + why + L.T("; ADUCGPC lässt es nicht ") + what + ".");
         }
 
         // Unsichere Bits in userAccountControl, die eine Warnung bekommen.
@@ -162,14 +162,14 @@ namespace Aducgpc
         {
             var names = new Dictionary<int, string>
             {
-                { 0x20, "Kennwort nicht erforderlich" }, { 0x80, "Kennwort mit umkehrbarer Verschlüsselung" }, { 0x80000, "Für Delegierungen vertraut (uneingeschränkt)" },
-                { 0x1000000, "Für Delegierung an beliebige Authentifizierung vertraut" }, { 0x200000, "Kerberos-DES" }, { 0x400000, "Keine Kerberos-Präauthentifizierung" },
-                { UacServerTrust, "Domänencontroller-Konto (wird abgelehnt)" }, { UacPartialSecrets, "RODC-Konto (wird abgelehnt)" }
+                { 0x20, L.T("Kennwort nicht erforderlich") }, { 0x80, L.T("Kennwort mit umkehrbarer Verschlüsselung") }, { 0x80000, L.T("Für Delegierungen vertraut (uneingeschränkt)") },
+                { 0x1000000, L.T("Für Delegierung an beliebige Authentifizierung vertraut") }, { 0x200000, "Kerberos-DES" }, { 0x400000, L.T("Keine Kerberos-Präauthentifizierung") },
+                { UacServerTrust, L.T("Domänencontroller-Konto (wird abgelehnt)") }, { UacPartialSecrets, L.T("RODC-Konto (wird abgelehnt)") }
             };
             var list = new List<string>();
             foreach (KeyValuePair<int, string> kv in names)
                 if ((newUac & kv.Key) != 0 && (oldUac & kv.Key) == 0)
-                    list.Add("⚠ Unsicher: „" + kv.Value + "“ schwächt den Schutz des Kontos (z. B. Kennwort-Angriffe ohne Anmeldung oder Missbrauch von Delegierung). Nur setzen, wenn es wirklich nötig ist.");
+                    list.Add(L.T("⚠ Unsicher: „") + kv.Value + L.T("“ schwächt den Schutz des Kontos (z. B. Kennwort-Angriffe ohne Anmeldung oder Missbrauch von Delegierung). Nur setzen, wenn es wirklich nötig ist."));
             return list;
         }
 
@@ -192,13 +192,13 @@ namespace Aducgpc
             if (Guid.TryParse(t, out g)) return g.ToByteArray();
             string mac = System.Text.RegularExpressions.Regex.Replace(t, "[-: .]", "");
             if (System.Text.RegularExpressions.Regex.IsMatch(mac, "^[0-9A-Fa-f]{12}$")) return new Guid("00000000-0000-0000-0000-" + mac).ToByteArray();
-            throw new FormatException("Bitte eine GUID/UUID (z. B. {01234567-89AB-CDEF-0123-456789ABCDEF}) oder eine MAC-Adresse (z. B. 00-11-22-33-44-55) eingeben.");
+            throw new FormatException(L.T("Bitte eine GUID/UUID (z. B. {01234567-89AB-CDEF-0123-456789ABCDEF}) oder eine MAC-Adresse (z. B. 00-11-22-33-44-55) eingeben."));
         }
 
         // Geschützte Objekte lassen sich nicht verschieben (wie ADUC; AD sperrt es zusätzlich selbst). Umbenennen bleibt erlaubt.
         protected void NotProtected(string dn, string what)
         {
-            if (IsProtected(dn)) throw new InvalidOperationException("Das Objekt ist vor versehentlichem Löschen geschützt und lässt sich nicht " + what + ". Bitte zuerst den Schutz aufheben.");
+            if (IsProtected(dn)) throw new InvalidOperationException(L.T("Das Objekt ist vor versehentlichem Löschen geschützt und lässt sich nicht ") + what + L.T(". Bitte zuerst den Schutz aufheben."));
         }
 
         // RDN-Wert maskieren (RFC 4514): , + " \ < > ; = sowie # am Anfang und Leerzeichen am Rand.
@@ -295,9 +295,9 @@ namespace Aducgpc
             catch (P.DirectoryOperationException ex)
             {
                 P.ResultCode rc = ex.Response == null ? P.ResultCode.Other : ex.Response.ResultCode;
-                if (rc == P.ResultCode.InsufficientAccessRights) throw new UnauthorizedAccessException("Keine Berechtigung, diese Attribute zu ändern.", ex);
+                if (rc == P.ResultCode.InsufficientAccessRights) throw new UnauthorizedAccessException(L.T("Keine Berechtigung, diese Attribute zu ändern."), ex);
                 string detail = ex.Response == null ? ex.Message : ex.Response.ErrorMessage;
-                throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (" + rc + "): " + (detail ?? "").TrimEnd('\0', ' ', '\r', '\n'), ex);
+                throw new InvalidOperationException(L.T("Der Server hat die Änderung abgelehnt (") + rc + "): " + (detail ?? "").TrimEnd('\0', ' ', '\r', '\n'), ex);
             }
         }
 
@@ -331,8 +331,8 @@ namespace Aducgpc
             catch (Exception ex)
             {
                 if (GpoWriter.IsAccessDenied(ex))
-                    ex = new UnauthorizedAccessException("Ihr Konto darf für das neue Computerkonto das Kennwort, die Kontooptionen oder die Berechtigungen nicht setzen (nötig: „Kennwort zurücksetzen“, „userAccountControl schreiben“ und für das Beitrittsrecht „Berechtigungen ändern“).", ex);
-                Undo(dn, "Das Computerkonto", ex);
+                    ex = new UnauthorizedAccessException(L.T("Dein Konto darf für das neue Computerkonto das Kennwort, die Kontooptionen oder die Berechtigungen nicht setzen (nötig: „Kennwort zurücksetzen“, „userAccountControl schreiben“ und für das Beitrittsrecht „Berechtigungen ändern“)."), ex);
+                Undo(dn, L.T("Das Computerkonto"), ex);
             }
             return dn;
         }
@@ -377,10 +377,10 @@ namespace Aducgpc
             }
             catch (Exception ex2)
             {
-                throw new PartialChangeException(what + " „" + Ad.RdnValue(dn) + "“ wurde angelegt, ein Folgeschritt ist aber gescheitert (" + cause.Message.Trim()
-                    + "). Es ließ sich auch nicht wieder entfernen (" + ex2.Message.Trim() + ") und besteht noch: " + dn + ". Bitte prüfen.", cause);
+                throw new PartialChangeException(what + L.T(" „") + Ad.RdnValue(dn) + L.T("“ wurde angelegt, ein Folgeschritt ist aber gescheitert (") + cause.Message.Trim()
+                    + L.T("). Es ließ sich auch nicht wieder entfernen (") + ex2.Message.Trim() + L.T(") und besteht noch: ") + dn + L.T(". Bitte prüfen."), cause);
             }
-            throw new InvalidOperationException(cause.Message.Trim() + "\n" + what + " war schon angelegt und wurde wieder entfernt; es ist nichts geändert.", cause);
+            throw new InvalidOperationException(cause.Message.Trim() + "\n" + what + L.T(" war schon angelegt und wurde wieder entfernt; es ist nichts geändert."), cause);
         }
 
         // ADSI verlangt / im relativen Namen maskiert (\/); im LDAP-DN bleibt es unverändert.
@@ -393,7 +393,7 @@ namespace Aducgpc
                 // Rechte vorab prüfen (wie ADUC beim Menü „Neu“); sonst meldet AD teils irreführende Fehler.
                 p.RefreshCache(new[] { "allowedChildClassesEffective" });
                 if (!p.Properties["allowedChildClassesEffective"].Cast<object>().Any(v => string.Equals(v as string, cls, StringComparison.OrdinalIgnoreCase)))
-                    throw new UnauthorizedAccessException("Ihr Konto darf in „" + Ad.Canonical(parentDn) + "“ keine Objekte vom Typ „" + cls + "“ anlegen.");
+                    throw new UnauthorizedAccessException(L.T("Dein Konto darf in „") + Ad.Canonical(parentDn) + L.T("“ keine Objekte vom Typ „") + cls + L.T("“ anlegen."));
                 using (DirectoryEntry c = p.Children.Add(AdsiRdn(rdn), cls))
                 {
                     fill(c);
@@ -421,9 +421,9 @@ namespace Aducgpc
                 catch (PartialChangeException ex)
                 {
                     // Die OU selbst ist geschützt, nur am Elternobjekt fehlt das Recht: OU behalten und genau melden.
-                    throw new PartialChangeException("Die Organisationseinheit „" + name + "“ wurde angelegt. " + ex.Message, ex);
+                    throw new PartialChangeException(L.T("Die Organisationseinheit „") + name + L.T("“ wurde angelegt. ") + ex.Message, ex);
                 }
-                catch (Exception ex) { Undo(dn, "Die Organisationseinheit", ex); }
+                catch (Exception ex) { Undo(dn, L.T("Die Organisationseinheit"), ex); }
             return dn;
         }
 
@@ -466,7 +466,7 @@ namespace Aducgpc
         public override string Rename(string dn, string newName)
         {
             Must(CheckName(newName));
-            NotCritical(dn, "umbenennen", true);
+            NotCritical(dn, L.T("umbenennen"), true);
             using (DirectoryEntry e = entry(dn)) e.Rename(AdsiRdn(RdnPrefix(dn) + "=" + EscapeRdn(newName)));
             return NewDn(dn, newName);
         }
@@ -489,8 +489,8 @@ namespace Aducgpc
 
         public override string Move(string dn, string newParentDn)
         {
-            NotCritical(dn, "verschieben");
-            NotProtected(dn, "verschieben");
+            NotCritical(dn, L.T("verschieben"));
+            NotProtected(dn, L.T("verschieben"));
             using (DirectoryEntry e = entry(dn))
             using (DirectoryEntry p = entry(newParentDn)) e.MoveTo(p);
             return dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn;
@@ -498,17 +498,17 @@ namespace Aducgpc
 
         public override void Delete(string dn)
         {
-            NotCritical(dn, "löschen");
+            NotCritical(dn, L.T("löschen"));
             using (DirectoryEntry e = entry(dn))
             {
-                foreach (DirectoryEntry child in e.Children) { child.Dispose(); throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen."); }
+                foreach (DirectoryEntry child in e.Children) { child.Dispose(); throw new InvalidOperationException(L.T("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen.")); }
                 using (DirectoryEntry p = e.Parent) p.Children.Remove(e);
             }
         }
 
         public override void SetEnabled(string dn, bool enabled)
         {
-            NotCritical(dn, enabled ? "aktivieren" : "deaktivieren");
+            NotCritical(dn, enabled ? L.T("aktivieren") : L.T("deaktivieren"));
             Edit(dn, e =>
             {
                 int uac = (int)e.Properties["userAccountControl"].Value;
@@ -521,7 +521,7 @@ namespace Aducgpc
             using (DirectoryEntry e = entry(dn))
             {
                 e.RefreshCache(new[] { "description" });
-                if (e.Properties["description"].Count > 1) throw new InvalidOperationException("„description“ hat mehrere Werte; bitte im Attribut-Editor bearbeiten. Es wurde nichts geändert.");
+                if (e.Properties["description"].Count > 1) throw new InvalidOperationException(L.T("„description“ hat mehrere Werte; bitte im Attribut-Editor bearbeiten. Es wurde nichts geändert."));
             }
             Edit(dn, e => { if (string.IsNullOrEmpty(text)) e.Properties["description"].Clear(); else e.Properties["description"].Value = text; });
         }
@@ -545,8 +545,8 @@ namespace Aducgpc
             }
             catch (Exception ex)
             {
-                throw new PartialChangeException("Das Kennwort wurde gesetzt. Nicht ausgeführt: " + (mustChange ? "„Kennwort bei nächster Anmeldung ändern“" : "")
-                    + (mustChange && unlock ? " und " : "") + (unlock ? "„Konto entsperren“" : "") + " (" + ex.Message.Trim() + ").", ex);
+                throw new PartialChangeException(L.T("Das Kennwort wurde gesetzt. Nicht ausgeführt: ") + (mustChange ? L.T("„Kennwort bei nächster Anmeldung ändern“") : "")
+                    + (mustChange && unlock ? L.T(" und ") : "") + (unlock ? L.T("„Konto entsperren“") : "") + " (" + ex.Message.Trim() + ").", ex);
             }
         }
 
@@ -568,8 +568,8 @@ namespace Aducgpc
             try { if (!HasDeny(parent, ActiveDirectoryRights.DeleteChild)) Deny(parent, ActiveDirectoryRights.DeleteChild, true); }
             catch (Exception ex)
             {
-                throw new PartialChangeException("Das Objekt ist jetzt vor dem Löschen geschützt. Am übergeordneten Objekt ließ sich „Untergeordnete Objekte löschen“ nicht verweigern ("
-                    + ex.Message.Trim() + "); dadurch lässt es sich noch verschieben. Dafür sind Rechte am übergeordneten Objekt nötig.", ex);
+                throw new PartialChangeException(L.T("Das Objekt ist jetzt vor dem Löschen geschützt. Am übergeordneten Objekt ließ sich „Untergeordnete Objekte löschen“ nicht verweigern (")
+                    + ex.Message.Trim() + L.T("); dadurch lässt es sich noch verschieben. Dafür sind Rechte am übergeordneten Objekt nötig."), ex);
             }
         }
 

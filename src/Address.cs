@@ -14,7 +14,7 @@ namespace Aducgpc
 
     public static class Find
     {
-        public static readonly string[] KindNames = { "Benutzer, Kontakte und Gruppen", "Benutzer", "Gruppen", "Computer", "Gruppenrichtlinienobjekte", "Alle Objekte" };
+        public static readonly string[] KindNames = { L.T("Benutzer, Kontakte und Gruppen"), L.Pick("Benutzer", "Users"), L.T("Gruppen"), L.Pick("Computer", "Computers"), L.T("Gruppenrichtlinienobjekte"), L.T("Alle Objekte") };
 
         static readonly string[] KindFilters =
         {
@@ -169,13 +169,13 @@ namespace Aducgpc
         Popup suggest;
         ListBox suggestList;
         string addrShown = "";
-        const string AddrHint = "Distinguished Name des angezeigten Containers bzw. Objekts. Eingabe + Eingabetaste springt dorthin: DN, corp.test/OU/Unter-OU oder ein Name.";
+        static readonly string AddrHint = L.T("Distinguished Name des angezeigten Containers bzw. Objekts. Eingabe + Eingabetaste springt dorthin: DN, corp.test/OU/Unter-OU oder ein Name.");
 
         FrameworkElement AddressBar()
         {
             addr = new TextBox { Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(2), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = AddrHint };
-            System.Windows.Automation.AutomationProperties.SetName(addr, "Adresse");
-            var go = new Button { Content = "Wechseln", Padding = new Thickness(10, 1, 10, 1), ToolTip = "Zur eingegebenen Adresse springen (Eingabetaste)", Focusable = false };
+            System.Windows.Automation.AutomationProperties.SetName(addr, L.T("Adresse"));
+            var go = new Button { Content = L.T("Wechseln"), Padding = new Thickness(10, 1, 10, 1), ToolTip = L.T("Zur eingegebenen Adresse springen (Eingabetaste)"), Focusable = false };
             go.Click += (s, e) => GoAddress();
             suggestList = new ListBox { MaxHeight = 320, MinWidth = 420 };
             suggest = new Popup { PlacementTarget = addr, Placement = PlacementMode.Bottom, StaysOpen = false, Child = new Border { BorderThickness = new Thickness(1), Child = suggestList } };
@@ -203,7 +203,7 @@ namespace Aducgpc
             };
 
             var bar = new DockPanel { Margin = new Thickness(6, 4, 6, 2) };
-            var label = new TextBlock { Text = "Adresse:", VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = L.T("Adresse:"), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(label, Dock.Left);
             DockPanel.SetDock(go, Dock.Right);
             bar.Children.Add(label);
@@ -247,7 +247,7 @@ namespace Aducgpc
             string context = current != null && current.Dn != null ? current.Dn : addrShown;
             Run(() => Address.Resolve(dir, text, context), t =>
             {
-                if (t.IsFaulted) { MarkAddress("Fehler beim Lesen: " + t.Exception.GetBaseException().Message); return; }
+                if (t.IsFaulted) { MarkAddress(L.T("Fehler beim Lesen: ") + t.Exception.GetBaseException().Message); return; }
                 AddressResult r = t.Result;
                 if (r.Obj == null && r.Choices.Count > 0)
                 {
@@ -257,14 +257,14 @@ namespace Aducgpc
                     suggestList.SelectedIndex = 0;
                     suggest.Width = Math.Max(addr.ActualWidth, 420);
                     suggest.IsOpen = true;
-                    status.Text = r.Choices.Count + (r.Choices.Count == 50 ? " oder mehr Treffer" : " Treffer") + " – bitte auswählen (Pfeil nach unten, Eingabetaste).";
+                    status.Text = r.Choices.Count + (r.Choices.Count == 50 ? L.T(" oder mehr Treffer") : L.T(" Treffer")) + L.T(" – bitte auswählen (Pfeil nach unten, Eingabetaste).");
                     return;
                 }
-                if (r.Obj == null) { MarkAddress("Nichts gefunden für „" + (r.Missing ?? text.Trim()) + "“."); return; }
+                if (r.Obj == null) { MarkAddress(L.T("Nichts gefunden für „") + (r.Missing ?? text.Trim()) + L.T("“.")); return; }
                 NavigateTo(r.Obj);
                 if (r.Exact) { LeaveAddress(); return; }
                 addr.Text = text;
-                MarkAddress("„" + r.Missing + "“ gibt es nicht. Angezeigt wird der nächsthöhere Container " + Ad.Canonical(r.Obj.Dn) + ".");
+                MarkAddress(L.T("„") + r.Missing + L.T("“ gibt es nicht. Angezeigt wird der nächsthöhere Container ") + Ad.Canonical(r.Obj.Dn) + ".");
             });
         }
 

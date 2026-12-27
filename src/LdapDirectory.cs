@@ -67,7 +67,7 @@ namespace Aducgpc
                 schemaNc = (string)root.Properties["schemaNamingContext"].Value;
                 string host = (string)root.Properties["dnsHostName"].Value;
                 defaultNc = (string)root.Properties["defaultNamingContext"].Value;
-                label = "Verbunden mit " + (host ?? this.server ?? "Active Directory");
+                label = L.T("Verbunden mit ") + (host ?? this.server ?? "Active Directory");
                 if (this.server == null && !string.IsNullOrEmpty(host) && !string.IsNullOrEmpty(defaultNc)) { pinned = host; pinnedDns = Ad.DnsFromDn(defaultNc); }
             }
         }
@@ -149,18 +149,18 @@ namespace Aducgpc
                 using (s.SearchRoot)
                 {
                     SearchResult r = s.FindOne();
-                    if (r == null) throw new InvalidOperationException("Das Objekt wurde nicht gefunden.");
+                    if (r == null) throw new InvalidOperationException(L.T("Das Objekt wurde nicht gefunden."));
                     string key = r.Properties.PropertyNames.Cast<string>().FirstOrDefault(n => string.Equals(n, attr, StringComparison.OrdinalIgnoreCase) || n.StartsWith(attr + ";range=", StringComparison.OrdinalIgnoreCase));
                     if (key == null) return values;
                     foreach (object v in r.Properties[key]) values.Add(AttrFormat.Wire(v));
                     if (key.IndexOf(";range=", StringComparison.OrdinalIgnoreCase) < 0 || key.EndsWith("-*", StringComparison.Ordinal)) return values;
                     int last;
                     if (!int.TryParse(key.Substring(key.LastIndexOf('-') + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out last) || last < start)
-                        throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen.");
+                        throw new InvalidOperationException(L.T("„") + attr + L.T("“ ließ sich nicht vollständig lesen."));
                     start = last + 1;
                 }
             }
-            throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen.");
+            throw new InvalidOperationException(L.T("„") + attr + L.T("“ ließ sich nicht vollständig lesen."));
         }
 
         // Mehr als 1500 Werte (z. B. member großer Gruppen) liefert AD nur in Teilen („member;range=0-1499“).
@@ -181,15 +181,15 @@ namespace Aducgpc
                 {
                     SearchResult r = s.FindOne();
                     string part = r == null ? null : r.Properties.PropertyNames.Cast<string>().FirstOrDefault(n => n.StartsWith(attr + ";range=", StringComparison.OrdinalIgnoreCase));
-                    if (part == null) throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");
+                    if (part == null) throw new InvalidOperationException(L.T("„") + attr + L.T("“ ließ sich nicht vollständig lesen (") + values.Count + L.T(" Werte gelesen)."));
                     foreach (object v in r.Properties[part]) values.Add(AttrFormat.Display(attr, v));
                     hi = part.Substring(part.LastIndexOf('-') + 1);
                     int next;
                     if (hi != "*" && (!int.TryParse(hi, NumberStyles.Integer, CultureInfo.InvariantCulture, out next) || next <= last))
-                        throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (der Server liefert keinen Fortschritt, " + values.Count + " Werte gelesen).");
+                        throw new InvalidOperationException(L.T("„") + attr + L.T("“ ließ sich nicht vollständig lesen (der Server liefert keinen Fortschritt, ") + values.Count + L.T(" Werte gelesen)."));
                 }
             }
-            if (hi != "*") throw new InvalidOperationException("„" + attr + "“ ließ sich nicht vollständig lesen (" + values.Count + " Werte gelesen).");
+            if (hi != "*") throw new InvalidOperationException(L.T("„") + attr + L.T("“ ließ sich nicht vollständig lesen (") + values.Count + L.T(" Werte gelesen)."));
             o.Attrs[attr] = values;
         }
 
@@ -206,7 +206,7 @@ namespace Aducgpc
                     acl.Aces.Add(new AceInfo
                     {
                         Trustee = Name(r.IdentityReference),
-                        Type = r.AccessControlType == AccessControlType.Allow ? "Zulassen" : "Verweigern",
+                        Type = r.AccessControlType == AccessControlType.Allow ? L.T("Zulassen") : L.T("Verweigern"),
                         Rights = RightsText(r),
                         Inherited = Ad.YesNo(r.IsInherited),
                         AppliesTo = AppliesText(r.InheritanceType)
@@ -233,46 +233,46 @@ namespace Aducgpc
         {
             switch (t)
             {
-                case ActiveDirectorySecurityInheritance.None: return "Nur dieses Objekt";
-                case ActiveDirectorySecurityInheritance.All: return "Dieses Objekt und alle untergeordneten Objekte";
-                case ActiveDirectorySecurityInheritance.Descendents: return "Alle untergeordneten Objekte";
-                case ActiveDirectorySecurityInheritance.Children: return "Direkt untergeordnete Objekte";
-                default: return "Dieses und direkt untergeordnete Objekte";
+                case ActiveDirectorySecurityInheritance.None: return L.T("Nur dieses Objekt");
+                case ActiveDirectorySecurityInheritance.All: return L.T("Dieses Objekt und alle untergeordneten Objekte");
+                case ActiveDirectorySecurityInheritance.Descendents: return L.T("Alle untergeordneten Objekte");
+                case ActiveDirectorySecurityInheritance.Children: return L.T("Direkt untergeordnete Objekte");
+                default: return L.T("Dieses und direkt untergeordnete Objekte");
             }
         }
 
         static string RightsText(ActiveDirectoryAccessRule r)
         {
             ActiveDirectoryRights rt = r.ActiveDirectoryRights;
-            if ((rt & ActiveDirectoryRights.GenericAll) == ActiveDirectoryRights.GenericAll) return "Vollzugriff";
+            if ((rt & ActiveDirectoryRights.GenericAll) == ActiveDirectoryRights.GenericAll) return L.T("Vollzugriff");
             var parts = new List<string>();
             Action<ActiveDirectoryRights, string> add = (flag, text) => { if ((rt & flag) == flag) { parts.Add(text); rt &= ~flag; } };
             if ((rt & ActiveDirectoryRights.ExtendedRight) != 0)
             {
                 parts.Add(r.ObjectType == ApplyGpGuid ? ApplyGroupPolicy
-                        : r.ObjectType == Guid.Empty ? "Alle erweiterten Rechte" : "Erweitertes Recht " + r.ObjectType.ToString("B"));
+                        : r.ObjectType == Guid.Empty ? L.T("Alle erweiterten Rechte") : L.T("Erweitertes Recht ") + r.ObjectType.ToString("B"));
                 rt &= ~ActiveDirectoryRights.ExtendedRight;
             }
             if ((rt & ActiveDirectoryRights.WriteProperty) != 0 && r.ObjectType != Guid.Empty)
             {
-                parts.Add(r.ObjectType == GpLinkGuid ? "gPLink schreiben" : r.ObjectType == GpOptionsGuid ? "gPOptions schreiben"
-                        : "Eigenschaft schreiben " + r.ObjectType.ToString("B"));
+                parts.Add(r.ObjectType == GpLinkGuid ? L.T("gPLink schreiben") : r.ObjectType == GpOptionsGuid ? L.T("gPOptions schreiben")
+                        : L.T("Eigenschaft schreiben ") + r.ObjectType.ToString("B"));
                 rt &= ~ActiveDirectoryRights.WriteProperty;
             }
-            add(ActiveDirectoryRights.GenericRead, "Lesen");
-            add(ActiveDirectoryRights.GenericWrite, "Schreiben");
-            add(ActiveDirectoryRights.ReadProperty, "Eigenschaften lesen");
-            add(ActiveDirectoryRights.WriteProperty, "Eigenschaften schreiben");
-            add(ActiveDirectoryRights.CreateChild, "Unterobjekte erstellen");
-            add(ActiveDirectoryRights.DeleteChild, "Unterobjekte löschen");
-            add(ActiveDirectoryRights.DeleteTree, "Teilstruktur löschen");
-            add(ActiveDirectoryRights.Delete, "Löschen");
-            add(ActiveDirectoryRights.ListChildren, "Inhalt auflisten");
-            add(ActiveDirectoryRights.ListObject, "Objekt auflisten");
-            add(ActiveDirectoryRights.Self, "Eigene Gruppenmitgliedschaft");
-            add(ActiveDirectoryRights.ReadControl, "Berechtigungen lesen");
-            add(ActiveDirectoryRights.WriteDacl, "Berechtigungen ändern");
-            add(ActiveDirectoryRights.WriteOwner, "Besitzer ändern");
+            add(ActiveDirectoryRights.GenericRead, L.T("Lesen"));
+            add(ActiveDirectoryRights.GenericWrite, L.T("Schreiben"));
+            add(ActiveDirectoryRights.ReadProperty, L.T("Eigenschaften lesen"));
+            add(ActiveDirectoryRights.WriteProperty, L.T("Eigenschaften schreiben"));
+            add(ActiveDirectoryRights.CreateChild, L.T("Unterobjekte erstellen"));
+            add(ActiveDirectoryRights.DeleteChild, L.T("Unterobjekte löschen"));
+            add(ActiveDirectoryRights.DeleteTree, L.T("Teilstruktur löschen"));
+            add(ActiveDirectoryRights.Delete, L.T("Löschen"));
+            add(ActiveDirectoryRights.ListChildren, L.T("Inhalt auflisten"));
+            add(ActiveDirectoryRights.ListObject, L.T("Objekt auflisten"));
+            add(ActiveDirectoryRights.Self, L.T("Eigene Gruppenmitgliedschaft"));
+            add(ActiveDirectoryRights.ReadControl, L.T("Berechtigungen lesen"));
+            add(ActiveDirectoryRights.WriteDacl, L.T("Berechtigungen ändern"));
+            add(ActiveDirectoryRights.WriteOwner, L.T("Besitzer ändern"));
             if (rt != 0) parts.Add(rt.ToString());
             return string.Join(", ", parts);
         }
@@ -359,9 +359,9 @@ namespace Aducgpc
         public override string GpoComment(GpoInfo g)
         {
             if (string.IsNullOrEmpty(g.FileSysPath)) return null;
-            try { return File.ReadAllText(Path.Combine(g.FileSysPath, "GPO.cmt"), Encoding.Unicode).TrimEnd('\0', '\r', '\n'); }
+            try { return Writer.ReadComment(g); }
             catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (NoPermissionException) { }
             return null;
         }
 
@@ -388,7 +388,7 @@ namespace Aducgpc
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
             th.Join();
-            if (html == null) hint = "Der Einstellungsbericht konnte nicht erstellt werden: " + error;
+            if (html == null) hint = L.T("Der Einstellungsbericht konnte nicht erstellt werden: ") + error;
             return html;
         }
 

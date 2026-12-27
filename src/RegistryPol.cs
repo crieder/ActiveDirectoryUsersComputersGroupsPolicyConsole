@@ -83,7 +83,7 @@ namespace Aducgpc
         {
             var list = new List<PolEntry>();
             if (b == null || b.Length < 8) return list;
-            if (BitConverter.ToUInt32(b, 0) != Signature || BitConverter.ToUInt32(b, 4) != 1) throw new InvalidDataException("Die Datei Registry.pol hat kein gültiges Format.");
+            if (BitConverter.ToUInt32(b, 0) != Signature || BitConverter.ToUInt32(b, 4) != 1) throw new InvalidDataException(L.T("Die Datei Registry.pol hat kein gültiges Format."));
             int p = 8;
             while (p + 2 <= b.Length)
             {
@@ -96,7 +96,7 @@ namespace Aducgpc
                 Expect(b, ref p, ';');
                 int size = (int)ReadUInt(b, ref p);
                 Expect(b, ref p, ';');
-                if (size < 0 || p + size > b.Length) throw new InvalidDataException("Registry.pol ist beschädigt (Datengröße).");
+                if (size < 0 || p + size > b.Length) throw new InvalidDataException(L.T("Registry.pol ist beschädigt (Datengröße)."));
                 e.Data = new byte[size];
                 Array.Copy(b, p, e.Data, 0, size);
                 p += size;
@@ -130,7 +130,7 @@ namespace Aducgpc
 
         static void Expect(byte[] b, ref int p, char c)
         {
-            if (p + 2 > b.Length || BitConverter.ToUInt16(b, p) != c) throw new InvalidDataException("Registry.pol ist beschädigt (erwartet „" + c + "“ an Stelle " + p + ").");
+            if (p + 2 > b.Length || BitConverter.ToUInt16(b, p) != c) throw new InvalidDataException(L.T("Registry.pol ist beschädigt (erwartet „") + c + L.T("“ an Stelle ") + p + ").");
             p += 2;
         }
 
@@ -145,7 +145,7 @@ namespace Aducgpc
 
         static uint ReadUInt(byte[] b, ref int p)
         {
-            if (p + 4 > b.Length) throw new InvalidDataException("Registry.pol ist beschädigt.");
+            if (p + 4 > b.Length) throw new InvalidDataException(L.T("Registry.pol ist beschädigt."));
             uint v = BitConverter.ToUInt32(b, p);
             p += 4;
             return v;

@@ -66,9 +66,9 @@ namespace Aducgpc
         protected abstract void WriteBlock(string somDn, bool block);
         public static string CheckBlock(AdObject som, bool block)
         {
-            if (som == null) return "Der Container ist nicht mehr vorhanden.";
+            if (som == null) return L.T("Der Container ist nicht mehr vorhanden.");
             return DirectoryBase.BlocksInheritance(som) == block ? null
-                : "Die Vererbung wurde nicht " + (block ? "deaktiviert" : "wieder aktiviert") + ": Der Domänencontroller meldet danach noch den alten Stand (gPOptions). Bitte die Ansicht aktualisieren und erneut versuchen.";
+                : L.T("Die Vererbung wurde nicht ") + (block ? L.T("deaktiviert") : L.T("wieder aktiviert")) + L.T(": Der Domänencontroller meldet danach noch den alten Stand (gPOptions). Bitte die Ansicht aktualisieren und erneut versuchen.");
         }
 
         // ---- GPOs ----
@@ -76,6 +76,8 @@ namespace Aducgpc
         public abstract void Rename(GpoInfo g, string name);
         public abstract void SetStatus(GpoInfo g, int flags);
         public abstract void SetComment(GpoInfo g, string comment);
+        // "" ohne Kommentar; Ausnahme, wenn er sich nicht lesen lässt (damit ihn niemand für leer hält und überschreibt).
+        public abstract string ReadComment(GpoInfo g);
         // Wie die GPMC: erst alle Verknüpfungen auf genau dieses GPO entfernen (Domäne, OUs, Standorte), dann das GPO löschen.
         // GPMgmt löscht beim GPO selbst keine Verknüpfungen; ohne diesen Schritt blieben verwaiste gPLink-Einträge stehen.
         public void Delete(GpoInfo g)
@@ -87,7 +89,7 @@ namespace Aducgpc
                 catch (Exception ex)
                 {
                     if (done == 0) throw;
-                    throw new PartialChangeException(done + " Verknüpfungen wurden entfernt, an „" + Ad.Canonical(som) + "“ nicht (" + ex.Message.Trim() + "). Das GPO wurde nicht gelöscht.", ex);
+                    throw new PartialChangeException(done + L.T(" Verknüpfungen wurden entfernt, an „") + Ad.Canonical(som) + L.T("“ nicht (") + ex.Message.Trim() + L.T("). Das GPO wurde nicht gelöscht."), ex);
                 }
             }
             DeleteGpo(g);
@@ -126,11 +128,11 @@ namespace Aducgpc
         {
             switch (l)
             {
-                case GpoLevel.Read: return "Lesen";
-                case GpoLevel.Apply: return "Lesen (durch Sicherheitsfilterung)";
-                case GpoLevel.Edit: return "Einstellungen bearbeiten";
-                case GpoLevel.EditSecurityDelete: return "Einstellungen bearbeiten, löschen, Sicherheit ändern";
-                default: return "Benutzerdefiniert";
+                case GpoLevel.Read: return L.T("Lesen");
+                case GpoLevel.Apply: return L.T("Lesen (durch Sicherheitsfilterung)");
+                case GpoLevel.Edit: return L.T("Einstellungen bearbeiten");
+                case GpoLevel.EditSecurityDelete: return L.T("Einstellungen bearbeiten, löschen, Sicherheit ändern");
+                default: return L.T("Benutzerdefiniert");
             }
         }
 
@@ -145,16 +147,16 @@ namespace Aducgpc
         // Gemeinsame Regeln vor dem Schreiben; liefert die vorhandenen eigenen Einträge des Trustees.
         public static List<GpoDelegate> CheckDelegation(List<GpoDelegate> all, string trustee, bool remove)
         {
-            if (string.IsNullOrWhiteSpace(trustee)) throw new ArgumentException("Bitte eine Gruppe oder einen Benutzer angeben.");
+            if (string.IsNullOrWhiteSpace(trustee)) throw new ArgumentException(L.T("Bitte eine Gruppe oder einen Benutzer angeben."));
             List<GpoDelegate> mine = all.Where(d => SameTrustee(d, trustee)).ToList();
             if (mine.Any(d => d.Level == GpoLevel.Custom && !d.IsInherited))
-                throw new InvalidOperationException("„" + trustee + "“ hat benutzerdefinierte Berechtigungen. Diese bitte in der Gruppenrichtlinienverwaltung unter „Erweitert“ ändern.");
+                throw new InvalidOperationException(L.T("„") + trustee + L.T("“ hat benutzerdefinierte Berechtigungen. Diese bitte in der Gruppenrichtlinienverwaltung unter „Erweitert“ ändern."));
             if (remove)
             {
-                if (mine.Count == 0) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Delegierung.");
-                if (mine.All(d => d.IsInherited)) throw new InvalidOperationException("Die Berechtigung von „" + trustee + "“ ist geerbt und lässt sich hier nicht entfernen.");
-                if (mine.Any(d => d.Level == GpoLevel.Apply)) throw new InvalidOperationException("„" + trustee + "“ steht in der Sicherheitsfilterung. Bitte dort entfernen („Sicherheitsfilter entfernen“).");
-                if (mine.Any(d => IsSystemTrustee(d.Trustee, d.Sid))) throw new InvalidOperationException("„" + trustee + "“ braucht das GPO für die Verarbeitung und bleibt in der Delegierung.");
+                if (mine.Count == 0) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ steht nicht in der Delegierung."));
+                if (mine.All(d => d.IsInherited)) throw new InvalidOperationException(L.T("Die Berechtigung von „") + trustee + L.T("“ ist geerbt und lässt sich hier nicht entfernen."));
+                if (mine.Any(d => d.Level == GpoLevel.Apply)) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ steht in der Sicherheitsfilterung. Bitte dort entfernen („Sicherheitsfilter entfernen“)."));
+                if (mine.Any(d => IsSystemTrustee(d.Trustee, d.Sid))) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ braucht das GPO für die Verarbeitung und bleibt in der Delegierung."));
             }
             return mine;
         }
@@ -336,9 +338,9 @@ namespace Aducgpc
         {
             List<string> items = GpLinkItems(raw);
             int hit = GpLinkHit(items, gpoGuid, true);
-            if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", "Die Reihenfolge muss zwischen 1 und " + items.Count + " liegen.");
+            if (newOrder < 1 || newOrder > items.Count) throw new ArgumentOutOfRangeException("newOrder", L.T("Die Reihenfolge muss zwischen 1 und ") + items.Count + L.T(" liegen."));
             if (items.Count - hit != fromOrder)
-                throw new InvalidOperationException("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt " + (items.Count - hit) + " statt " + fromOrder + "); es wurde nichts geändert. Bitte die Ansicht aktualisieren.");
+                throw new InvalidOperationException(L.T("Die Verknüpfungsreihenfolge wurde inzwischen geändert (jetzt ") + (items.Count - hit) + L.T(" statt ") + fromOrder + L.T("); es wurde nichts geändert. Bitte die Ansicht aktualisieren."));
             string item = items[hit];
             items.RemoveAt(hit);
             items.Insert(items.Count + 1 - newOrder, item);
@@ -349,7 +351,7 @@ namespace Aducgpc
         public static string GpLinkAdd(string raw, string gpoDn, string gpoGuid)
         {
             List<string> items = GpLinkItems(raw);
-            if (GpLinkHit(items, gpoGuid, false) >= 0) throw new InvalidOperationException("Das GPO ist hier bereits verknüpft.");
+            if (GpLinkHit(items, gpoGuid, false) >= 0) throw new InvalidOperationException(L.T("Das GPO ist hier bereits verknüpft."));
             return "[LDAP://" + gpoDn + ";0]" + string.Concat(items);
         }
 
@@ -378,7 +380,7 @@ namespace Aducgpc
             raw = (raw ?? "").Trim();
             List<string> items = System.Text.RegularExpressions.Regex.Matches(raw, @"\[[^\]]*\]").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
             if (string.Concat(items) != raw || items.Any(x => !System.Text.RegularExpressions.Regex.IsMatch(x, @"^\[LDAP://[^;\]\[]+;\d+\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
-                throw new InvalidOperationException("gPLink hat ein unerwartetes Format; ADUCGPC ändert es nicht.");
+                throw new InvalidOperationException(L.T("gPLink hat ein unerwartetes Format; ADUCGPC ändert es nicht."));
             return items;
         }
 
@@ -386,8 +388,8 @@ namespace Aducgpc
         {
             string g = "{" + gpoGuid.Trim('{', '}') + "}";
             List<int> hits = Enumerable.Range(0, items.Count).Where(i => items[i].IndexOf(g, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            if (hits.Count > 1) throw new InvalidOperationException("Das GPO ist hier mehrfach verknüpft; ADUCGPC ändert diese Verknüpfungen nicht.");
-            if (hits.Count == 0 && required) throw new InvalidOperationException("Die Verknüpfung wurde nicht gefunden.");
+            if (hits.Count > 1) throw new InvalidOperationException(L.T("Das GPO ist hier mehrfach verknüpft; ADUCGPC ändert diese Verknüpfungen nicht."));
+            if (hits.Count == 0 && required) throw new InvalidOperationException(L.T("Die Verknüpfung wurde nicht gefunden."));
             return hits.Count == 0 ? -1 : hits[0];
         }
 
@@ -403,7 +405,7 @@ namespace Aducgpc
         void EditGpLink(string somDn, Func<string, string> edit)
         {
             AdObject som = dir.Get(somDn);
-            if (som == null) throw new InvalidOperationException("Der Container ist nicht mehr vorhanden.");
+            if (som == null) throw new InvalidOperationException(L.T("Der Container ist nicht mehr vorhanden."));
             string raw = som.Attr("gPLink") ?? "", neu = edit(raw);
             if (neu == raw.Trim()) return;
             try
@@ -413,11 +415,11 @@ namespace Aducgpc
             catch (InvalidOperationException ex)
             {
                 if (!new[] { "NoSuchAttribute", "AttributeOrValueExists", "ConstraintViolation" }.Any(x => ex.Message.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) throw;
-                throw new InvalidOperationException("gPLink wurde zwischenzeitlich geändert, bitte neu laden. Es wurde nichts geändert.", ex);
+                throw new InvalidOperationException(L.T("gPLink wurde zwischenzeitlich geändert, bitte neu laden. Es wurde nichts geändert."), ex);
             }
             AdObject now = dir.Get(somDn);
             if ((now == null ? "" : now.Attr("gPLink") ?? "").Trim() != neu)
-                throw new InvalidOperationException("Die Verknüpfungen (gPLink) haben nach dem Schreiben nicht den erwarteten Stand. Bitte neu laden und prüfen.");
+                throw new InvalidOperationException(L.T("Die Verknüpfungen (gPLink) haben nach dem Schreiben nicht den erwarteten Stand. Bitte neu laden und prüfen."));
         }
 
         // ---- Protokoll ----
@@ -432,8 +434,9 @@ namespace Aducgpc
             try
             {
                 Directory.CreateDirectory(DataFolder);
+                Func<string, string> flat = s => (s ?? "").Replace('\t', ' ').Replace("\r", "").Replace('\n', ' ');   // eine Zeile je Eintrag
                 string line = string.Join("\t", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CurrentUser, target ?? "",
-                    (action ?? "").Replace('\t', ' ').Replace("\r", "").Replace('\n', ' '), result ?? "");
+                    flat(action), flat(result));
                 File.AppendAllText(LogFile, line + Environment.NewLine, new UTF8Encoding(false));
                 return null;
             }
@@ -466,7 +469,7 @@ namespace Aducgpc
         string Folder(GpoInfo g)
         {
             string p = g.FileSysPath;
-            if (string.IsNullOrEmpty(p)) throw new InvalidOperationException("Das GPO hat keinen SYSVOL-Pfad.");
+            if (string.IsNullOrEmpty(p)) throw new InvalidOperationException(L.T("Das GPO hat keinen SYSVOL-Pfad."));
             string server = serverFor(g.DomainDns);
             if (server != null && p.StartsWith(@"\\", StringComparison.Ordinal))
             {
@@ -483,7 +486,7 @@ namespace Aducgpc
                 string f = Path.Combine(Folder(g), rel);
                 return File.Exists(f) ? File.ReadAllBytes(f) : null;
             }
-            catch (UnauthorizedAccessException ex) { throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu lesen.", ex); }
+            catch (UnauthorizedAccessException ex) { throw new NoPermissionException(L.T("Dir fehlt die Berechtigung, die Einstellungen dieses GPO zu lesen."), ex); }
         }
 
         protected override void WriteGpoFile(GpoInfo g, string rel, byte[] data, bool user, string cse, string tool)
@@ -519,7 +522,7 @@ namespace Aducgpc
             }
             catch (Exception ex)
             {
-                if (IsAccessDenied(ex)) throw new NoPermissionException("Ihnen fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern.", ex);
+                if (IsAccessDenied(ex)) throw new NoPermissionException(L.T("Dir fehlt die Berechtigung, die Einstellungen dieses GPO zu ändern."), ex);
                 throw;
             }
         }
@@ -527,7 +530,7 @@ namespace Aducgpc
         T Sta<T>(Func<object, object, T> work)   // work(gpm, constants)
         {
             Type t = Type.GetTypeFromProgID("GPMgmt.GPM");
-            if (t == null) throw new InvalidOperationException("Für Änderungen an Gruppenrichtlinien braucht ADUCGPC die Gruppenrichtlinienverwaltung (RSAT) auf diesem PC.");
+            if (t == null) throw new InvalidOperationException(L.T("Für Änderungen an Gruppenrichtlinien braucht ADUCGPC die Gruppenrichtlinienverwaltung (RSAT) auf diesem PC."));
             T result = default(T);
             Exception error = null;
             var th = new Thread(() =>
@@ -546,7 +549,7 @@ namespace Aducgpc
             if (error != null)
             {
                 if (error is PartialChangeException) throw new PartialChangeException(error.Message, error);
-                if (IsAccessDenied(error)) throw new NoPermissionException("Ihnen fehlt die Berechtigung für diese Änderung.", error);
+                if (IsAccessDenied(error)) throw new NoPermissionException(L.T("Dir fehlt die Berechtigung für diese Änderung."), error);
                 throw new InvalidOperationException(error.Message, error);
             }
             return result;
@@ -580,7 +583,7 @@ namespace Aducgpc
             }
             catch (Exception ex)
             {
-                if (IsAccessDenied(ex)) throw new NoPermissionException("Ihnen fehlt die Berechtigung für diese Änderung.", ex);
+                if (IsAccessDenied(ex)) throw new NoPermissionException(L.T("Dir fehlt die Berechtigung für diese Änderung."), ex);
                 throw;
             }
         }
@@ -610,6 +613,18 @@ namespace Aducgpc
         }
 
         public override void SetComment(GpoInfo g, string comment) { Sta((gpm, c) => Set(Gpo(gpm, c, g), "Description", comment ?? "")); }
+
+        public override string ReadComment(GpoInfo g)
+        {
+            try
+            {
+                // File.Exists meldet auch bei fehlenden Rechten „nicht vorhanden“, das Auflisten des Ordners nicht.
+                string folder = Folder(g);
+                return Directory.GetFiles(folder, "GPO.cmt").Length == 0 ? ""
+                    : File.ReadAllText(Path.Combine(folder, "GPO.cmt"), Encoding.Unicode).TrimEnd('\0', '\r', '\n');
+            }
+            catch (UnauthorizedAccessException ex) { throw new NoPermissionException(L.T("Dir fehlt die Berechtigung, die Einstellungen dieses GPO zu lesen."), ex); }
+        }
 
         protected override void DeleteGpo(GpoInfo g) { Sta((gpm, c) => Call(Gpo(gpm, c, g), "Delete")); }
 
@@ -663,7 +678,7 @@ namespace Aducgpc
                     object t = Prop(p, "Trustee");
                     if ((int)Prop(p, "Permission") == apply && Same(trustee, (string)Prop(t, "TrusteeDomain"), (string)Prop(t, "TrusteeName"))) hit = p;
                 }
-                if (hit == null) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Sicherheitsfilterung.");
+                if (hit == null) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ steht nicht in der Sicherheitsfilterung."));
                 Call(si, "Remove", hit);
                 if (IsAuthenticatedUsers(trustee)) Call(si, "Add", Call(gpm, "CreatePermission", "S-1-5-11", Prop(c, "PermGPORead"), false));
                 Call(gpo, "SetSecurityInfo", si);
@@ -704,7 +719,7 @@ namespace Aducgpc
 
         public override void SetDelegation(GpoInfo g, string trustee, GpoLevel level)
         {
-            if (!Settable.Contains(level)) throw new ArgumentException("Diese Stufe lässt sich nicht direkt setzen.");
+            if (!Settable.Contains(level)) throw new ArgumentException(L.T("Diese Stufe lässt sich nicht direkt setzen."));
             Sta((gpm, c) =>
             {
                 object gpo = Gpo(gpm, c, g);

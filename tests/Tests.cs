@@ -20,6 +20,61 @@ namespace Aducgpc
             Check(Equals(expected, actual), what + " – erwartet „" + expected + "“, erhalten „" + actual + "“");
         }
 
+        // Fremde Änderungen zwischen Öffnen und Schreiben: abgewiesen mit Text; ohne fremde Änderung nie eine Meldung.
+        static void StaleChecks(MockDirectory m, AdmxPolicy sperre, AdmxPolicy updates)
+        {
+            GpoWriter w = m.Writer;
+            GpoInfo g = m.Gpos(m.Domains()[0]).First(x => x.Name == "Vertrieb-Laufwerke");
+            Func<Action, string> stale = a => { try { a(); return ""; } catch (StaleException ex) { return ex.Message; } };
+            Func<string, Dictionary<string, string>> sec = n => new Dictionary<string, string> { { "Sekunden", n } };
+
+            // Administrative Vorlagen
+            w.SetPolicy(g, false, sperre, PolicyState.Enabled, sec("300"));
+            List<PolEntry> seen = w.ReadPolicies(g, false);
+            Eq("", stale(() => GpoCheck.Policy(w, g, false, sperre, seen)), "Vorlage: ohne fremde Änderung keine Meldung");
+            w.SetPolicy(g, false, updates, PolicyState.Enabled, new Dictionary<string, string> { { "Art", "1" } });
+            Eq("", stale(() => GpoCheck.Policy(w, g, false, sperre, seen)), "Vorlage: Änderung an anderer Richtlinie stört nicht");
+            w.SetPolicy(g, false, sperre, PolicyState.Enabled, sec("300"));
+            Eq("", stale(() => GpoCheck.Policy(w, g, false, sperre, seen)), "Vorlage: gleiche Werte neu geschrieben, keine Meldung");
+            w.SetPolicy(g, false, sperre, PolicyState.Enabled, sec("900"));
+            Check(stale(() => GpoCheck.Policy(w, g, false, sperre, seen)).Contains("300 → 900"), "Vorlage: fremder Wert erkannt und genannt");
+            w.SetPolicy(g, false, sperre, PolicyState.NotConfigured, null);
+            Check(stale(() => GpoCheck.Policy(w, g, false, sperre, seen)).Contains("Aktiviert → Nicht konfiguriert"), "Vorlage: fremder Status erkannt");
+            Check(stale(() => GpoCheck.Policy(w, g, false, updates, new List<PolEntry>())).Contains("Nicht konfiguriert → Aktiviert"), "Vorlage: beim Hinzufügen inzwischen gesetzt");
+
+            // Delegierung
+            List<GpoDelegate> list = w.Delegation(g);
+            const string who = "CORP\\GG-Vertrieb-Leitung";
+            Eq("", stale(() => GpoCheck.Delegation(w, g, who, list)), "Delegierung: ohne fremde Änderung keine Meldung");
+            w.SetDelegation(g, who, GpoLevel.Edit);
+            Check(stale(() => GpoCheck.Delegation(w, g, who, list)).Contains("nicht eingetragen → Einstellungen bearbeiten"), "Delegierung: fremder Eintrag erkannt");
+            Eq("", stale(() => GpoCheck.Delegation(w, g, "CORP\\GG-Vertrieb", list)), "Delegierung: anderer Eintrag stört nicht");
+            list = w.Delegation(g);
+            w.SetDelegation(g, who, GpoLevel.Read);
+            Check(stale(() => GpoCheck.Delegation(w, g, who, list)).Contains("Einstellungen bearbeiten → Lesen"), "Delegierung: fremde Stufe erkannt");
+            w.RemoveDelegation(g, who);
+            Check(stale(() => GpoCheck.Delegation(w, g, who, list)).Contains("→ nicht eingetragen"), "Delegierung: fremdes Entfernen erkannt");
+
+            // Status, Name, Kommentar, WMI-Filter: der gesehene Stand ist das alte GpoInfo, der Zwischenspeicher ist gefüllt
+            g = m.GetGpo(g.Dn);
+            string comment = m.GpoComment(g) ?? "", wmi = m.WmiName(g);
+            Eq("", stale(() => { GpoCheck.Status(m, g); GpoCheck.Name(m, g); GpoCheck.Comment(m, g, comment); GpoCheck.Wmi(m, g, wmi); }), "GPO: ohne fremde Änderung keine Meldung");
+            w.SetStatus(g, 1); w.Rename(g, "Anders"); w.SetComment(g, "Fremd");
+            WmiFilterInfo f = m.WmiFilters(m.Domains()[0]).First(x => x.Name != wmi);
+            w.SetWmiFilter(g, f);
+            Check(stale(() => GpoCheck.Status(m, g)).Contains(g.Status + " → " + Ad.GpoStatus(1)), "GPO-Status: fremde Änderung erkannt");
+            Check(stale(() => GpoCheck.Name(m, g)).Contains("Vertrieb-Laufwerke → Anders"), "Name: fremde Änderung erkannt");
+            Check(stale(() => GpoCheck.Comment(m, g, comment)).Contains("→ Fremd"), "Kommentar: fremde Änderung erkannt");
+            Check(stale(() => GpoCheck.Wmi(m, g, wmi)).Contains(wmi + " → " + f.Name), "WMI-Filter: fremde Änderung erkannt");
+
+            // Verknüpfung
+            string ou = w.LinkedSoms(g).First();
+            LinkInfo l = DirectoryBase.Links(m.Get(ou)).First(x => x.Guid == g.Guid);
+            Eq("", stale(() => GpoCheck.Link(m, ou, l)), "Verknüpfung: ohne fremde Änderung keine Meldung");
+            w.SetLink(ou, g.Guid, !l.Enabled, l.Enforced);
+            Check(stale(() => GpoCheck.Link(m, ou, l)).Contains(Ad.YesNo(l.Enabled) + " → " + Ad.YesNo(!l.Enabled)), "Verknüpfung: fremde Änderung erkannt");
+        }
+
         static bool Throws<TEx>(Action a) where TEx : Exception
         {
             try { a(); return false; } catch (TEx) { return true; }
@@ -598,9 +653,46 @@ namespace Aducgpc
             System.IO.File.Delete(bak); System.IO.File.Delete(bak2);
             Check(AdWriter.CheckSam(new string('g', 40), false, true) == null && AdWriter.CheckSam(new string('g', 65), false, true) != null, "Gruppen-sAM bis 64 Zeichen");        }
 
+        // Sprache: Auswahl, Tabelle und Testdomäne auf Englisch
+        static void LanguageTests()
+        {
+            Eq(L.De, L.Resolve(L.System, "de"), "Sprache: deutsches Windows");
+            Eq(L.En, L.Resolve(L.System, "en"), "Sprache: englisches Windows");
+            Eq(L.En, L.Resolve(L.System, "fr"), "Sprache: andere Windows-Sprache wird Englisch");
+            Eq(L.De, L.Resolve(L.De, "en"), "Sprache: eigene Wahl geht vor");
+            Eq("Eigenschaften", L.T("Eigenschaften"), "Sprache: Deutsch bleibt unverändert");
+            var us = new System.Globalization.CultureInfo("en-US", false).DateTimeFormat;
+            Eq("M/d/yyyy h:mm:ss tt", AttrFormat.Day(us) + " " + AttrFormat.Time(us), "Datum: Format der Region");
+            us.ShortDatePattern = "d/M/yy"; us.LongTimePattern = "h:mm:ss";
+            Eq("yyyy-MM-dd HH:mm:ss", AttrFormat.Day(us) + " " + AttrFormat.Time(us), "Datum: mehrdeutiges Format wird ISO");
+            Dictionary<string, string> t = L.Table();
+            Check(t.Count > 1300, "Sprache: Tabelle eingebettet");
+            foreach (KeyValuePair<string, string> p in t)
+            {
+                Check(!string.IsNullOrEmpty(p.Value) && p.Value.IndexOf('„') < 0, "Sprache: englischer Text zu „" + p.Key + "“");
+                Eq(p.Key.Count(c => c == '\n'), p.Value.Count(c => c == '\n'), "Sprache: Zeilenumbrüche in „" + p.Key + "“");
+            }
+            foreach (string s in PsSecHost.ScriptTexts)   // stehen in PowerShell zwischen '…'; auch typografische Hochkommas beenden dort den Text
+                Check(t.ContainsKey(s) && t[s].IndexOfAny("'\u2018\u2019\u201A\u201B".ToCharArray()) < 0, "Sprache: Skripttext ohne Hochkomma: „" + s + "“");
+            L.Use("en");
+            try
+            {
+                Eq("Properties", L.T("Eigenschaften"), "Sprache: Englisch");
+                Check(SecBackupStore.Folder.EndsWith("\\Sicherheitsrichtlinie"), "Sprache: Sicherungsordner bleibt gleich");
+                Eq("kein Eintrag", L.T("kein Eintrag"), "Sprache: ohne Eintrag bleibt der deutsche Text");
+                Eq("Read, Apply group policy", L.List("Lesen, Gruppenrichtlinie übernehmen"), "Sprache: Aufzählung");
+                Eq("Edit settings, delete, modify security", L.List("Einstellungen bearbeiten, löschen, Sicherheit ändern"), "Sprache: Stufe mit Komma");
+                Check(NoticeWindow.Text(L.De).StartsWith("ADUCGPC – Rechtliche Hinweise\n") && NoticeWindow.Text(L.De).IndexOf("Legal notices") < 0, "Hinweise: deutscher Teil");
+                Check(NoticeWindow.Text(L.En).StartsWith("ADUCGPC – Legal notices\n") && NoticeWindow.Text(L.En).IndexOf("Rechtliche") < 0, "Hinweise: englischer Teil");
+            }
+            finally { L.Use(L.De); }
+        }
+
         public static int Main()
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE", false);
+            L.Use(L.De);   // die Prüfungen vergleichen deutsche Texte, auch auf einem englischen Windows
             MockDirectory d = MockDirectory.FromResource();
             const string dom = "DC=corp,DC=test";
 
@@ -703,6 +795,12 @@ namespace Aducgpc
             Eq(1, FilterStore.For("andere.test").Count, "andere Domäne unberührt");
             FilterStore.Remove(fb.Id);
             Eq("Kiosk", string.Join("|", FilterStore.For("corp.test").Select(f => f.Name)), "Ansicht gelöscht");
+            L.Use(L.En);
+            FilterStore.Put(new GpoFilter { Domain = "sprache.test", Name = "S", Linked = "Not linked", Wmi = "None", Status = L.T("Alle Einstellungen deaktiviert") });
+            Eq("Not linked", FilterStore.For("sprache.test")[0].Linked, "Ansicht auf Englisch");
+            L.Use(L.De);
+            GpoFilter switched = FilterStore.For("sprache.test")[0];
+            Eq("Nicht verknüpft|Keine|Alle Einstellungen deaktiviert", switched.Linked + "|" + switched.Wmi + "|" + switched.Status, "Ansicht übersteht den Sprachwechsel");
             System.IO.File.WriteAllText(tmp, "kaputt{");
             Eq(0, FilterStore.For("corp.test").Count, "beschädigte Datei wird ignoriert");
             System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(tmp), true);
@@ -920,6 +1018,7 @@ namespace Aducgpc
             Eq(PolicyState.Enabled, PolicyLogic.State(pol("Updates"), w3.ReadPolicies(cb2, false)), "geschriebene Einstellung gelesen");
             w3.SetPolicy(kiosk, true, pol("TaskMgr"), PolicyState.NotConfigured, null);
             Check(m3.GetGpo(kiosk.Dn).Version == 131073 && PolicyLogic.State(pol("TaskMgr"), w3.ReadPolicies(kiosk, true)) == PolicyState.NotConfigured, "Benutzerversion erhöht, Einstellung entfernt");
+            StaleChecks(m3, pol("Sperre"), pol("Updates"));
 
             // Dunkles Design: XAML lädt (auf STA-Thread), Symbolfarben schalten um, HTML bekommt Stilregel
             string xamlError = null; int keys = 0;
@@ -958,6 +1057,8 @@ namespace Aducgpc
             Eq("{\"produkt\":\"aducgpc\",\"installation\":\"ab\",\"version\":\"1.3.0\",\"laufzeit_min\":20160}", Telemetry.ReportBody("ab", "1.3.0", 99999), "Statistik: Meldung");
             Eq("{\"produkt\":\"aducgpc\",\"installation\":\"ab\"}", Telemetry.DeleteBody("ab"), "Statistik: Löschbitte");
 
+
+            LanguageTests();
 
             Console.WriteLine(failed == 0 ? "Alle " + passed + " Prüfungen bestanden." : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen.");
             return failed == 0 ? 0 : 1;

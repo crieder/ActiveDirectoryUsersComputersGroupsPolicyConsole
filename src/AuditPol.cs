@@ -12,14 +12,15 @@ namespace Aducgpc
     public class AuditSub
     {
         public readonly string Guid, Category, Name;
-        public AuditSub(string guid, string category, string name) { Guid = guid; Category = category; Name = name; }
+        public AuditSub(string guid, string category, string name) { Guid = guid; key = category; Category = L.T(category); Name = L.T(name); }
+        readonly string key;   // deutscher Kategoriename, unabhängig von der Sprache der Oberfläche
 
         // Schlüssel der klassischen Kategorie in [Event Audit] (überschreibt die Unterkategorie, solange das Erzwingen nicht aktiv ist).
         public string Legacy
         {
             get
             {
-                switch (Category)
+                switch (key)
                 {
                     case "System": return "AuditSystemEvents";
                     case "An-/Abmeldung": return "AuditLogonEvents";
@@ -111,12 +112,12 @@ namespace Aducgpc
 
         public const string GpoHeader = "Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value";
         public const string ForceKey = @"MACHINE\System\CurrentControlSet\Control\Lsa\SCENoApplyLegacyAuditPolicy";
-        public const string ForceName = "„Überwachung: Unterkategorieeinstellungen der Überwachungsrichtlinie (Windows Vista oder höher) zwingen, Kategorieeinstellungen der Überwachungsrichtlinie außer Kraft zu setzen“";
+        public static readonly string ForceName = L.T("„Überwachung: Unterkategorieeinstellungen der Überwachungsrichtlinie (Windows Vista oder höher) zwingen, Kategorieeinstellungen der Überwachungsrichtlinie außer Kraft zu setzen“");
         static readonly string[] GpoTexts = { "No Auditing", "Success", "Failure", "Success and Failure" };
 
         public static string Text(int? v)
         {
-            return v == null ? "Nicht definiert" : v == 0 ? "Keine Überwachung" : v == 1 ? "Erfolg" : v == 2 ? "Fehler" : "Erfolg und Fehler";
+            return v == null ? L.T("Nicht definiert") : v == 0 ? L.T("Keine Überwachung") : v == 1 ? L.T("Erfolg") : v == 2 ? L.T("Fehler") : L.T("Erfolg und Fehler");
         }
 
         public static bool IsGuid(string g) { return g != null && Regex.IsMatch(g, @"^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$"); }

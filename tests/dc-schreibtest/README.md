@@ -34,7 +34,7 @@ getrennt im Protokoll.
 
 | Parameter | Bedeutung |
 |---|---|
-| `-Exe` | ADUCGPC.exe, die geprüft wird |
+| `-Exe` | Programm, das geprüft wird; für Testläufe `ADUCGPC-Testbau.exe` aus `build.ps1 -Testbau` (sendet keine Nutzungsstatistik) |
 | `-Server` | Testdomäne oder ihr Domänencontroller |
 | `-ElternDn` | vorhandener Container, in dem die Test-OU angelegt wird |
 | `-Ziel` | Ordner für `Protokoll.md`, `Protokoll.csv`, Bilder der Fehlschläge und eine Kopie des Änderungsprotokolls |
@@ -73,6 +73,10 @@ Orte eine Verknüpfung bleibt und das `gPLink` der Domäne zeichengleich wie vor
 Der Fall schreibt außerhalb der Test-OU (Domänenkopf, Konfigurationspartition) und gehört deshalb nur in eine
 Testdomäne mit Sicherung.
 
+`-Sprache en` lässt das Programm mit englischer Oberfläche schreiben (Vorgabe `de`). Jeder Lauf legt vor dem Aufräumen einen
+Abzug des Geschriebenen unter `abzug` ab, ohne Zeitstempel und mit Namen statt GUIDs. `Vergleich-Abzug.ps1` vergleicht zwei Läufe;
+abweichen darf nur der Name der Unterkategorie in `audit.csv`.
+
 Die Test-OU legt Fall 1.01 ohne Löschschutz an. Mit Löschschutz setzt das Programm wie das Original eine
 Verweigerung am übergeordneten Container, und die bliebe nach dem Test stehen.
 
@@ -110,6 +114,7 @@ Ausgabe. Fall 2.02 prüft zusätzlich, dass ADUCGPC das Kennwort weder in der Be
 |---|---|
 | `Schreibtest.ps1` | Ablauf und alle Fälle über die Oberfläche |
 | `Schreibtest-Api.ps1` | dieselben Fälle über die Programmschnittstelle |
+| `Vergleich-Abzug.ps1` | Vergleich zweier Läufe in verschiedenen Sprachen |
 | `lib/Uia.ps1` | Bedienung: Fenster, Baum, Listen, Kontextmenüs, Dialoge |
 | `lib/Verzeichnis.ps1` | Gegenprüfung: LDAP, Rechte, gPLink, SYSVOL, Inventar |
 | `lib/Ablauf.ps1` | Fälle, Soll-Prüfungen, Bestätigungsdialog, Protokoll |

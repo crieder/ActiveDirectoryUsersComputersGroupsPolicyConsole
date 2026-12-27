@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.4.0",
+    "date": "2026-12-27",
+    "new": [
+      { "de": ["Deutsch und Englisch", "wie Windows oder fest gewählt unter Ansicht → Sprache"],
+        "en": ["German and English", "follows Windows or set under View → Language"] },
+      { "de": ["Neues Logo", "drei verbundene blaue Kreise"],
+        "en": ["New logo", "three connected blue circles"] },
+      { "de": ["Rechtliche Hinweise", "im Info-Fenster über den Knopf „Hinweise“"],
+        "en": ["Legal notices", "in the About window via the “Notices” button"] }
+    ],
+    "improved": [
+      { "de": ["Datum und Uhrzeit", "im Format der Windows-Region"],
+        "en": ["Date and time", "in the format of the Windows region"] },
+      { "de": ["Version", "steht im Fenstertitel"],
+        "en": ["Version", "shown in the window title"] }
+    ],
+    "fixed": [
+      { "de": ["Gleichzeitige Änderungen an einem GPO", "ältere Werte überschreiben keine neueren mehr, die Eingaben bleiben stehen"],
+        "en": ["Simultaneous changes to a GPO", "older values no longer overwrite newer ones, your entries are kept"] }
+    ]
+  },
+  {
     "version": "1.3.0",
     "date": "2026-12-23",
     "new": [

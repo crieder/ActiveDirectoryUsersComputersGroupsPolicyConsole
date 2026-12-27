@@ -30,14 +30,14 @@ namespace Aducgpc
 
         public static MockDirectory FromFile(string path)
         {
-            return FromJson(File.ReadAllText(path, Encoding.UTF8), "Testdomäne: " + Path.GetFileName(path));
+            return FromJson(File.ReadAllText(path, Encoding.UTF8), L.T("Testdomäne: ") + Path.GetFileName(path));
         }
 
         public static MockDirectory FromResource()
         {
             using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Aducgpc.Demo.json"))
             using (var r = new StreamReader(s, Encoding.UTF8))
-                return FromJson(r.ReadToEnd(), "Testdomäne (Demo)");
+                return FromJson(r.ReadToEnd(), L.T("Testdomäne (Demo)"));
         }
 
         public static MockDirectory FromJson(string json, string label)
@@ -86,7 +86,7 @@ namespace Aducgpc
                 e.O.Complete();
                 // Vorhandene Demo-Benutzer haben ein Kennwort; nur neu angelegte nicht (wie in AD).
                 if ((e.O.Class == "user" || e.O.Class == "inetOrgPerson") && !e.O.Attrs.ContainsKey("pwdLastSet"))
-                    e.O.Attrs["pwdLastSet"] = new List<string> { "01.09.2026 08:00:00" };
+                    e.O.Attrs["pwdLastSet"] = new List<string> { Str("01.09.2026 08:00:00") };
                 if (e.Acl != null && e.Acl.Owner == null) e.Acl.Owner = defaultOwner;
                 m.byDn[e.O.Dn] = e;
                 m.all.Add(e);
@@ -124,7 +124,10 @@ namespace Aducgpc
         static string Str(object v)
         {
             if (v is bool) return (bool)v ? "TRUE" : "FALSE";
-            return Convert.ToString(v, CultureInfo.InvariantCulture);
+            string s = Convert.ToString(v, CultureInfo.InvariantCulture);
+            DateTime d;   // Zeitpunkte stehen in der Vorlage deutsch
+            return s == "Nie" ? L.T("Nie") : DateTime.TryParseExact(s, "dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)
+                ? d.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture) : s;
         }
 
         static AclInfo ParseAcl(object v)
@@ -137,10 +140,10 @@ namespace Aducgpc
                 acl.Aces.Add(new AceInfo
                 {
                     Trustee = get("trustee", ""),
-                    Type = get("type", "Zulassen"),
-                    Rights = get("rights", ""),
+                    Type = L.T(get("type", "Zulassen")),
+                    Rights = L.List(get("rights", "")),
                     Inherited = Ad.YesNo(get("inherited", "FALSE") == "TRUE"),
-                    AppliesTo = get("appliesTo", "Dieses Objekt und alle untergeordneten Objekte")
+                    AppliesTo = L.T(get("appliesTo", "Dieses Objekt und alle untergeordneten Objekte"))
                 });
             }
             return acl;
@@ -218,7 +221,7 @@ namespace Aducgpc
         public override string GpoReportHtml(GpoInfo g, out string hint)
         {
             Entry e;
-            hint = "Für dieses GPO enthält die Testdomäne keinen Einstellungsbericht.";
+            hint = L.T("Für dieses GPO enthält die Testdomäne keinen Einstellungsbericht.");
             return byDn.TryGetValue(g.Dn, out e) ? e.Report : null;
         }
 
@@ -229,7 +232,7 @@ namespace Aducgpc
                 using (var s = typeof(MockDirectory).Assembly.GetManifestResourceStream(n))
                 using (var ms = new System.IO.MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
             };
-            return AdmxStore.FromXml("Testdomäne (eingebaute Vorlage)", new[] { Tuple.Create(res("Aducgpc.Demo.admx"), res("Aducgpc.Demo.adml")) });
+            return AdmxStore.FromXml(L.T("Testdomäne (eingebaute Vorlage)"), new[] { Tuple.Create(res("Aducgpc.Demo.admx"), res("Aducgpc.Demo.adml")) });
         }
 
         public override string SysvolVersion(GpoInfo g)
@@ -247,7 +250,7 @@ namespace Aducgpc
         {
             Entry e;
             if (!byDn.TryGetValue(dn, out e)) e = all.FirstOrDefault(x => Ad.SameDn(x.O.Dn, dn));
-            if (e == null) throw new InvalidOperationException("Objekt nicht gefunden: " + dn);
+            if (e == null) throw new InvalidOperationException(L.T("Objekt nicht gefunden: ") + dn);
             return e;
         }
 
@@ -282,7 +285,7 @@ namespace Aducgpc
             {
                 m.Need(parentDn);
                 string dn = rdn + "," + parentDn;
-                if (m.Get(dn) != null) throw new InvalidOperationException("Ein Objekt mit diesem Namen gibt es hier schon.");
+                if (m.Get(dn) != null) throw new InvalidOperationException(L.T("Ein Objekt mit diesem Namen gibt es hier schon."));
                 var e = new Entry { O = new AdObject { Dn = dn } };
                 e.O.Attrs["objectClass"] = new List<string> { "top", cls };
                 for (int i = 0; i + 1 < attrs.Length; i += 2) if (!string.IsNullOrEmpty(attrs[i + 1])) e.O.Attrs[attrs[i]] = new List<string> { attrs[i + 1] };
@@ -327,7 +330,7 @@ namespace Aducgpc
             // DN eines Objekts samt Unterobjekten ändern und Verweise (member/memberOf, manager/directReports) nachziehen.
             string Relocate(string dn, string newDn)
             {
-                if (m.Get(newDn) != null) throw new InvalidOperationException("Ein Objekt mit diesem Namen gibt es dort schon.");
+                if (m.Get(newDn) != null) throw new InvalidOperationException(L.T("Ein Objekt mit diesem Namen gibt es dort schon."));
                 Entry root = m.Need(dn);
                 string oldDn = root.O.Dn;
                 foreach (Entry e in m.all.Where(x => Ad.IsUnder(x.O.Dn, oldDn)).ToList())
@@ -348,23 +351,23 @@ namespace Aducgpc
                 return newDn;
             }
 
-            public override string Rename(string dn, string newName) { Must(CheckName(newName)); GuardCritical(m.Need(dn).O, "umbenennen", true); return Relocate(dn, NewDn(dn, newName)); }
+            public override string Rename(string dn, string newName) { Must(CheckName(newName)); GuardCritical(m.Need(dn).O, L.T("umbenennen"), true); return Relocate(dn, NewDn(dn, newName)); }
 
             public override string Move(string dn, string newParentDn)
             {
                 m.Need(newParentDn);
-                GuardCritical(m.Need(dn).O, "verschieben", false);
-                NotProtected(dn, "verschieben");
-                if (Ad.IsUnder(newParentDn, dn)) throw new InvalidOperationException("Ein Container kann nicht in sich selbst verschoben werden.");
+                GuardCritical(m.Need(dn).O, L.T("verschieben"), false);
+                NotProtected(dn, L.T("verschieben"));
+                if (Ad.IsUnder(newParentDn, dn)) throw new InvalidOperationException(L.T("Ein Container kann nicht in sich selbst verschoben werden."));
                 return Relocate(dn, dn.Substring(0, dn.Length - Ad.Parent(dn).Length) + newParentDn);
             }
 
             public override void Delete(string dn)
             {
                 Entry e = m.Need(dn);
-                GuardCritical(e.O, "löschen", false);
-                if (protectedDns.Contains(e.O.Dn)) throw new UnauthorizedAccessException("Das Objekt ist vor versehentlichem Löschen geschützt.");
-                if (m.Children(e.O.Dn).Count > 0) throw new InvalidOperationException("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen.");
+                GuardCritical(e.O, L.T("löschen"), false);
+                if (protectedDns.Contains(e.O.Dn)) throw new UnauthorizedAccessException(L.T("Das Objekt ist vor versehentlichem Löschen geschützt."));
+                if (m.Children(e.O.Dn).Count > 0) throw new InvalidOperationException(L.T("Der Container ist nicht leer. Bitte zuerst seinen Inhalt verschieben oder löschen."));
                 foreach (string g in e.O.AttrList("memberOf").ToList()) RemoveMember(g, e.O.Dn);
                 foreach (string mem in e.O.AttrList("member").ToList()) RemoveMember(e.O.Dn, mem);
                 Report(e.O.Attr("manager"), e.O.Dn, false);
@@ -377,7 +380,7 @@ namespace Aducgpc
             public override void SetEnabled(string dn, bool enabled)
             {
                 int uac;
-                GuardCritical(m.Need(dn).O, enabled ? "aktivieren" : "deaktivieren", false);
+                GuardCritical(m.Need(dn).O, enabled ? L.T("aktivieren") : L.T("deaktivieren"), false);
                 int.TryParse(m.Need(dn).O.Attr("userAccountControl"), out uac);
                 Set(dn, "userAccountControl", (enabled ? uac & ~UacDisabled : uac | UacDisabled).ToString(CultureInfo.InvariantCulture));
             }
@@ -396,7 +399,7 @@ namespace Aducgpc
             public override void AddMember(string groupDn, string memberDn)
             {
                 Entry g = m.Need(groupDn), mem = m.Need(memberDn);
-                if (g.O.AttrList("member").Any(x => Ad.SameDn(x, memberDn))) throw new InvalidOperationException("Das Objekt ist bereits Mitglied dieser Gruppe.");
+                if (g.O.AttrList("member").Any(x => Ad.SameDn(x, memberDn))) throw new InvalidOperationException(L.T("Das Objekt ist bereits Mitglied dieser Gruppe."));
                 Edit(g, "member", mem.O.Dn, true); Edit(mem, "memberOf", g.O.Dn, true);
                 m.Put(g); m.Put(mem);
             }
@@ -412,8 +415,8 @@ namespace Aducgpc
 
             public override void ResetPassword(string dn, string password, bool mustChange, bool unlock)
             {
-                if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("Das Kennwort darf nicht leer sein.");
-                Set(dn, "pwdLastSet", mustChange ? "Nie" : DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture));
+                if (string.IsNullOrEmpty(password)) throw new InvalidOperationException(L.T("Das Kennwort darf nicht leer sein."));
+                Set(dn, "pwdLastSet", mustChange ? L.T("Nie") : DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture));
                 if (unlock) Set(dn, "lockoutTime", null);
             }
 
@@ -426,12 +429,12 @@ namespace Aducgpc
                 if (expected != null)
                     foreach (KeyValuePair<string, string> kv in expected)
                         if (kv.Value != null && !string.Equals(e.O.Attr(kv.Key), AttrFormat.FromWire(kv.Key, kv.Value), StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (NoSuchAttribute): " + kv.Key + " wurde inzwischen geändert.");
+                            throw new InvalidOperationException(L.T("Der Server hat die Änderung abgelehnt (NoSuchAttribute): ") + kv.Key + L.T(" wurde inzwischen geändert."));
                 foreach (string a in changes.Keys)
                 {
                     AttrDef d;
                     if (m.Schema().TryGetValue(a, out d) && d.SystemOnly)
-                        throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (UnwillingToPerform): " + a + " lässt sich so nicht ändern.");
+                        throw new InvalidOperationException(L.T("Der Server hat die Änderung abgelehnt (UnwillingToPerform): ") + a + L.T(" lässt sich so nicht ändern."));
                 }
                 string oldManager = e.O.Attr("manager");
                 foreach (KeyValuePair<string, List<object>> kv in changes)
@@ -460,12 +463,12 @@ namespace Aducgpc
                 foreach (object x in remove ?? new object[0])
                 {
                     string s = AttrFormat.FromWire(attr, x);
-                    if (v.RemoveAll(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase)) == 0) throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (NoSuchAttribute): Wert „" + s + "“ ist nicht vorhanden.");
+                    if (v.RemoveAll(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase)) == 0) throw new InvalidOperationException(L.T("Der Server hat die Änderung abgelehnt (NoSuchAttribute): Wert „") + s + L.T("“ ist nicht vorhanden."));
                 }
                 foreach (object x in add ?? new object[0])
                 {
                     string s = AttrFormat.FromWire(attr, x);
-                    if (v.Any(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Der Server hat die Änderung abgelehnt (AttributeOrValueExists): Wert „" + s + "“ ist schon vorhanden.");
+                    if (v.Any(y => string.Equals(y, s, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException(L.T("Der Server hat die Änderung abgelehnt (AttributeOrValueExists): Wert „") + s + L.T("“ ist schon vorhanden."));
                     v.Add(s);
                 }
                 if (v.Count == 0) e.O.Attrs.Remove(attr); else e.O.Attrs[attr] = v;
@@ -482,7 +485,7 @@ namespace Aducgpc
                 Entry e = m.Need(dn);
                 e.O.Attrs["objectClass"] = new List<string> { "top", "person", "organizationalPerson", "user", "computer" };
                 if (!string.IsNullOrEmpty(joinSid))
-                    e.Acl = new AclInfo { Aces = { new AceInfo { Trustee = joinSid, Type = "Zulassen", Rights = "Lesen, Kennwort zurücksetzen, Kontoeinschränkungen schreiben, DNS-Hostname und SPN schreiben (überprüft)", Inherited = "Nein", AppliesTo = "Nur dieses Objekt" } } };
+                    e.Acl = new AclInfo { Aces = { new AceInfo { Trustee = joinSid, Type = L.T("Zulassen"), Rights = L.T("Lesen, Kennwort zurücksetzen, Kontoeinschränkungen schreiben, DNS-Hostname und SPN schreiben (überprüft)"), Inherited = L.T("Nein"), AppliesTo = L.T("Nur dieses Objekt") } } };
                 m.Put(e);
                 return dn;
             }
@@ -513,14 +516,14 @@ namespace Aducgpc
             {
                 Entry e = m.Need(g.Dn);
                 if (value == null) e.O.Attrs.Remove(attr); else e.O.Attrs[attr] = new List<string> { value };
-                e.O.Attrs["whenChanged"] = new List<string> { DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture) };
+                e.O.Attrs["whenChanged"] = new List<string> { DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture) };
                 m.Put(e);
             }
 
             public override GpoInfo Create(DomainInfo d, string name)
             {
                 string guid = Guid.NewGuid().ToString("B").ToUpperInvariant();
-                string now = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+                string now = DateTime.Now.ToString(AttrFormat.DateFormat, CultureInfo.InvariantCulture);
                 var e = new Entry { O = new AdObject { Dn = "CN=" + guid + ",CN=Policies,CN=System," + d.Nc } };
                 foreach (string[] kv in new[]
                 {
@@ -536,6 +539,7 @@ namespace Aducgpc
             public override void Rename(GpoInfo g, string name) { SetAttr(g, "displayName", name); }
             public override void SetStatus(GpoInfo g, int flags) { SetAttr(g, "flags", flags.ToString(CultureInfo.InvariantCulture)); }
             public override void SetComment(GpoInfo g, string comment) { SetAttr(g, "description", string.IsNullOrEmpty(comment) ? null : comment); }
+            public override string ReadComment(GpoInfo g) { return m.GpoComment(g) ?? ""; }
 
             // Wie GPMgmt: nur das GPO; die Verknüpfungen entfernt GpoWriter.Delete vorher.
             protected override void DeleteGpo(GpoInfo g)
@@ -575,18 +579,18 @@ namespace Aducgpc
             public override void AddSecurityFilter(GpoInfo g, string trustee)
             {
                 AclInfo acl = OwnAcl(g);
-                if (m.SecurityFilter(g).Any(t => string.Equals(t, trustee, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("„" + trustee + "“ steht bereits in der Sicherheitsfilterung.");
-                acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen, " + ApplyGroupPolicy, Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                if (m.SecurityFilter(g).Any(t => string.Equals(t, trustee, StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ steht bereits in der Sicherheitsfilterung."));
+                acl.Aces.Add(new AceInfo { Trustee = trustee, Type = L.T("Zulassen"), Rights = L.T("Lesen, ") + ApplyGroupPolicy, Inherited = L.T("Nein"), AppliesTo = L.T("Dieses Objekt und alle untergeordneten Objekte") });
                 m.ClearCache();
             }
 
             public override void RemoveSecurityFilter(GpoInfo g, string trustee)
             {
                 AclInfo acl = OwnAcl(g);
-                int n = acl.Aces.RemoveAll(a => string.Equals(a.Trustee, trustee, StringComparison.OrdinalIgnoreCase) && a.Type == "Zulassen" && (a.Rights ?? "").Contains(ApplyGroupPolicy));
-                if (n == 0) throw new InvalidOperationException("„" + trustee + "“ steht nicht in der Sicherheitsfilterung.");
+                int n = acl.Aces.RemoveAll(a => string.Equals(a.Trustee, trustee, StringComparison.OrdinalIgnoreCase) && a.Type == L.T("Zulassen") && (a.Rights ?? "").Contains(ApplyGroupPolicy));
+                if (n == 0) throw new InvalidOperationException(L.T("„") + trustee + L.T("“ steht nicht in der Sicherheitsfilterung."));
                 if (IsAuthenticatedUsers(trustee))
-                    acl.Aces.Add(new AceInfo { Trustee = trustee, Type = "Zulassen", Rights = "Lesen", Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                    acl.Aces.Add(new AceInfo { Trustee = trustee, Type = L.T("Zulassen"), Rights = L.T("Lesen"), Inherited = L.T("Nein"), AppliesTo = L.T("Dieses Objekt und alle untergeordneten Objekte") });
                 m.ClearCache();
             }
 
@@ -600,27 +604,27 @@ namespace Aducgpc
 
             public override List<GpoDelegate> Delegation(GpoInfo g)
             {
-                return m.Acl(g.Dn).Aces.Where(a => a.Type == "Zulassen").Select(a => new GpoDelegate { Trustee = a.Trustee, Level = LevelOf(a.Rights), IsInherited = a.Inherited == "Ja" }).ToList();
+                return m.Acl(g.Dn).Aces.Where(a => a.Type == L.T("Zulassen")).Select(a => new GpoDelegate { Trustee = a.Trustee, Level = LevelOf(a.Rights), IsInherited = a.Inherited == L.T("Ja") }).ToList();
             }
 
             public override void SetDelegation(GpoInfo g, string trustee, GpoLevel level)
             {
-                if (!Settable.Contains(level)) throw new ArgumentException("Diese Stufe lässt sich nicht direkt setzen.");
+                if (!Settable.Contains(level)) throw new ArgumentException(L.T("Diese Stufe lässt sich nicht direkt setzen."));
                 CheckDelegation(Delegation(g), trustee, false);
                 if (!trustee.Contains("\\") && m.Search(m.Domains()[0].Nc, trustee.Trim()).All(o => !string.Equals(o.Attr("sAMAccountName"), trustee.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidOperationException("„" + trustee + "“ wurde nicht gefunden.");
+                    throw new InvalidOperationException(L.T("„") + trustee + L.T("“ wurde nicht gefunden."));
                 AclInfo acl = OwnAcl(g);
                 bool apply = acl.Aces.Any(a => Match(a, trustee) && LevelOf(a.Rights) == GpoLevel.Apply);
-                acl.Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != "Ja" && LevelOf(a.Rights) != GpoLevel.Apply);
+                acl.Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != L.T("Ja") && LevelOf(a.Rights) != GpoLevel.Apply);
                 if (!(apply && level == GpoLevel.Read))
-                    acl.Aces.Add(new AceInfo { Trustee = trustee.Contains("\\") ? trustee.Trim() : "CORP\\" + trustee.Trim(), Type = "Zulassen", Rights = LevelName(level), Inherited = "Nein", AppliesTo = "Dieses Objekt und alle untergeordneten Objekte" });
+                    acl.Aces.Add(new AceInfo { Trustee = trustee.Contains("\\") ? trustee.Trim() : "CORP\\" + trustee.Trim(), Type = L.T("Zulassen"), Rights = LevelName(level), Inherited = L.T("Nein"), AppliesTo = L.T("Dieses Objekt und alle untergeordneten Objekte") });
                 m.ClearCache();
             }
 
             public override void RemoveDelegation(GpoInfo g, string trustee)
             {
                 CheckDelegation(Delegation(g), trustee, true);
-                OwnAcl(g).Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != "Ja");
+                OwnAcl(g).Aces.RemoveAll(a => Match(a, trustee) && a.Inherited != L.T("Ja"));
                 m.ClearCache();
             }
 
@@ -665,7 +669,7 @@ namespace Aducgpc
             protected override void DoRestore(BackupInfo b)
             {
                 Entry e;
-                if (!saved.TryGetValue(b.Id, out e)) throw new InvalidOperationException("Diese Sicherung gehört zu einer früheren Sitzung der Testdomäne.");
+                if (!saved.TryGetValue(b.Id, out e)) throw new InvalidOperationException(L.T("Diese Sicherung gehört zu einer früheren Sitzung der Testdomäne."));
                 Entry c = Clone(e);
                 Entry cur;
                 if (m.byDn.TryGetValue(c.O.Dn, out cur))

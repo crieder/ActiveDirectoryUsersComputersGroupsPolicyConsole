@@ -3,9 +3,9 @@
 //   Gesendet werden nur Produkt, eine zufällige Kennung, Version und volle Minuten Laufzeit seit der
 //   letzten angenommenen Meldung. Nie Domänen-, Benutzer-, Rechner- oder Objektnamen.
 //   Hintergrund-Thread, Zeitgrenze 2 s, Fehler bleiben still (nächster Versuch beim nächsten Lauf).
-//   Antworten: 204 angenommen (gemeldete Minuten abziehen), sonst bleiben die Minuten stehen.
-//   Widerspruch: ADUCGPC.exe /statistik-aus (Löschbitte, Kennung weg; ohne Verbindung beim nächsten Start nachgeholt),
-//   wieder an mit /statistik-an (neue Kennung). Prüfläufe (/snapshot, /mock, ADUCGPC_STATISTIK=aus) senden nichts.
+//   Antworten: 204 angenommen (gemeldete Minuten abziehen), 410 Kennung gesperrt (nichts mehr senden, Kennung löschen), sonst bleiben die Minuten stehen.
+//   Installationen mit „aus“ in statistik.txt senden nichts; eine offene Löschbitte wird nachgeholt.
+//   Prüfläufe (/snapshot, /mock) und Testbauten (build.ps1 -Testbau) senden nichts.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -28,28 +28,9 @@ namespace Aducgpc
         const int GapMs = 10000;                               // Webspace schonen: nie zwei Anfragen direkt hintereinander
         static readonly string Store = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "statistik.txt");
 
-        public const string Hint = "ADUCGPC sendet beim Start und danach höchstens alle drei Stunden, solange es läuft, eine Nutzungsstatistik "
-            + "(Programmversion, Datum, gerundete Laufzeit und eine zufällige Kennung; keine Namen aus dem Active Directory, "
-            + "keine Konten oder Inhalte). Sie können jederzeit mit ADUCGPC.exe /statistik-aus widersprechen. Mehr dazu unter Hilfe > Info über ADUCGPC.";
-
-        public const string Passage = "Nutzungsstatistik. Beim Start und danach höchstens alle drei Stunden, solange ADUCGPC läuft, sendet ADUCGPC an "
-            + "software.solutions.foryou.at eine zufällige Kennung dieser Installation, die Programmversion, das Datum und die gerundete Laufzeit. "
-            + "Die Kennung erzeugt ADUCGPC nur dafür; sie ist nicht aus Gerät, Konto oder Benutzername abgeleitet. Namen, Konten, Dateien oder andere Inhalte "
-            + "werden nicht gesendet, auch keine Domänen-, Benutzer-, Computer- oder Gruppennamen. Die Nutzungsstatistik gehört zum Programm.\n"
-            + "Wozu: Mit möglichst wenigen Daten die Zahl der Installationen und die durchschnittliche Laufzeit kennen und Weiterentwicklung, Wartung und Server danach ausrichten.\n"
-            + "Wer: Verantwortlich ist Software.Solutions.ForYou.at, Inhaber Carsten Rieder (siehe Impressum). Server und Hoster sind in Österreich; die Daten bleiben in der EU.\n"
-            + "Wie lange: Einträge zu einer Kennung bis zu Ihrem Widerspruch, spätestens 12 Monate nach der letzten Übermittlung; Zugriffsprotokoll des Servers ca. 31 Tage; "
-            + "Sicherungskopien des Hosters 48 Stunden. Zusammengefasste Zahlen ohne Kennung bewahren wir auf.\n"
-            + "Rechtsgrundlage: Unser berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO). Die Daten sind pseudonym, enthalten keine Inhalte, und wir verknüpfen sie mit nichts anderem. "
-            + "Das Statistik-Skript speichert Ihre IP-Adresse nicht; sie steht nur im Zugriffsprotokoll des Servers.\n"
-            + "Ihr Recht: Sie können jederzeit widersprechen (Art. 21 DSGVO): ADUCGPC.exe /statistik-aus. ADUCGPC sendet dann nichts mehr, bittet den Server, "
-            + "die Daten dieser Installation zu löschen, und löscht die Kennung; ohne Internetverbindung holt es die Löschbitte beim nächsten Start nach. "
-            + "ADUCGPC lässt sich danach weiter verwenden. Mit ADUCGPC.exe /statistik-an ist die Statistik wieder an (mit neuer Kennung).";
-
         static readonly object gate = new object();
         static Thread job;
         static DateTime since = DateTime.UtcNow;
-        static bool disabled, running;
 
         static Telemetry()
         {
@@ -124,7 +105,7 @@ namespace Aducgpc
 
         static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
 
-        // Laufzeit seit Start bzw. letzter Meldung übernehmen (nicht nach Widerspruch).
+        // Laufzeit seit Start bzw. letzter Meldung übernehmen (nicht bei „aus“).
         static void Bank(Dictionary<string, string> d)
         {
             DateTime now = DateTime.UtcNow;
@@ -136,39 +117,28 @@ namespace Aducgpc
 
         // ---------- Ablauf ----------
 
-        // Nach dem Anzeigen des Hauptfensters: einmal den Hinweis, dann melden; danach alle 10 Minuten prüfen, ob 3 h um sind.
-        public static void Start(Window owner, bool testRun)
+        // Nach dem Anzeigen des Hauptfensters: melden; danach alle 10 Minuten prüfen, ob 3 h um sind.
+        public static void Start(bool testRun)
         {
-            disabled = testRun || string.Equals(Environment.GetEnvironmentVariable("ADUCGPC_STATISTIK"), "aus", StringComparison.OrdinalIgnoreCase);
-            if (disabled) return;
+            if (testRun || App.TestBuild) return;
             since = DateTime.UtcNow;
-            owner.Dispatcher.BeginInvoke(new Action(() => Report(owner)), DispatcherPriority.ApplicationIdle);
+            Application.Current.Dispatcher.BeginInvoke(new Action(Report), DispatcherPriority.ApplicationIdle);
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
-            timer.Tick += (s, e) => Report(Application.Current == null ? null : Application.Current.MainWindow);
+            timer.Tick += (s, e) => Report();
             timer.Start();
             Application.Current.Exit += (s, e) => Stop();
         }
 
-        // Läuft auf dem UI-Thread; „running“ verhindert einen zweiten Lauf, während der Hinweis offen ist.
-        static void Report(Window owner)
+        // Läuft auf dem UI-Thread.
+        static void Report()
         {
-            if (running || (job != null && job.IsAlive)) return;
-            running = true;
-            try { ReportNow(owner); }
+            if (job != null && job.IsAlive) return;
+            try { ReportNow(); }
             catch (Exception) { }   // nie ein Fehlerdialog
-            finally { running = false; }
         }
 
-        static void ReportNow(Window owner)
+        static void ReportNow()
         {
-            // Einmal der Hinweis vor der ersten Übermittlung (außerhalb der Sperre, der Dialog ist modal).
-            var first = Load();
-            if (Due(first) && !first.ContainsKey("hinweis"))
-            {
-                first["hinweis"] = "1";
-                Save(first);
-                Msg.Show(owner != null && owner.IsLoaded && owner.IsVisible ? owner : null, Hint, "ADUCGPC – Nutzungsstatistik", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
             string pending = null, id = null;
             int minutes = 0;
             lock (gate)
@@ -196,8 +166,11 @@ namespace Aducgpc
                             lock (gate) { var x = Load(); x.Remove("loeschen"); Save(x); }
                         if (id != null) Thread.Sleep(GapMs);
                     }
-                    if (id != null && Post("melden", ReportBody(id, App.Version, minutes)) == 204)
+                    int code = id == null ? 0 : Post("melden", ReportBody(id, App.Version, minutes));
+                    if (code == 204)
                         lock (gate) { var x = Load(); x["sek"] = Settle(Int(x, "sek"), minutes).ToString(CultureInfo.InvariantCulture); Save(x); }
+                    else if (code == 410)
+                        lock (gate) { var x = Load(); x["aus"] = "1"; x.Remove("kennung"); x.Remove("sek"); x.Remove("zuletzt"); Save(x); }
                 }
                 catch (Exception) { }
             }) { IsBackground = true, Name = "Nutzungsstatistik" };
@@ -214,38 +187,6 @@ namespace Aducgpc
                 lock (gate) { var d = Load(); Bank(d); Save(d); }
             }
             catch (Exception) { }
-        }
-
-        // /statistik-aus: nichts mehr senden, Kennung löschen, Löschbitte jetzt (sonst beim nächsten Start).
-        public static void Objection()
-        {
-            bool ok = true;
-            lock (gate)
-            {
-                var d = Load();
-                d["aus"] = "1";
-                string id;
-                if (d.TryGetValue("kennung", out id) && ValidId(id))
-                {
-                    d["loeschen"] = id;
-                    d.Remove("kennung");
-                    Save(d);
-                    ok = Post("loeschen", DeleteBody(id)) == 204;
-                    if (ok) d.Remove("loeschen");
-                }
-                d.Remove("sek"); d.Remove("zuletzt");
-                Save(d);
-            }
-            Msg.Show(ok ? "Widerspruch gespeichert. ADUCGPC sendet ab jetzt nichts mehr; die Löschbitte ist beim Server angekommen."
-                        : "Widerspruch gespeichert. ADUCGPC sendet ab jetzt nichts mehr; die Löschbitte wird beim nächsten Start nachgeholt.",
-                "ADUCGPC – Nutzungsstatistik", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        // /statistik-an: wieder senden, beim nächsten Lauf mit neuer Kennung.
-        public static void Resume()
-        {
-            lock (gate) { var d = Load(); d.Remove("aus"); d.Remove("kennung"); Save(d); }
-            Msg.Show("Nutzungsstatistik wieder an (mit neuer Kennung).", "ADUCGPC – Nutzungsstatistik", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         // POST an Url + aktion mit harter Gesamtfrist von 2 s (auch für Namensauflösung und Proxy-Suche, die
@@ -277,6 +218,9 @@ namespace Aducgpc
             {
                 var r = ex.Response as HttpWebResponse;
                 int code = r == null ? 0 : (int)r.StatusCode;
+                if (code == 410)   // nur die Antwort des Statistik-Skripts zählt, nicht eine Fehlerseite des Webservers
+                    try { using (var rd = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) if (!rd.ReadToEnd().Contains("\"widersprochen\"")) code = 0; }
+                    catch (Exception) { code = 0; }
                 if (r != null) r.Close();
                 return code;
             }

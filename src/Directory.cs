@@ -107,14 +107,14 @@ namespace Aducgpc
 
         static readonly Dictionary<string, string> Names = new Dictionary<string, string>
         {
-            { "2.5.5.1", "Distinguished Name" }, { "2.5.5.2", "OID" }, { "2.5.5.3", "Zeichenfolge (Groß/klein)" }, { "2.5.5.4", "Zeichenfolge" },
-            { "2.5.5.5", "Zeichenfolge (IA5)" }, { "2.5.5.6", "Ziffernfolge" }, { "2.5.5.7", "DN mit Binärwert" }, { "2.5.5.8", "Boolesch" },
-            { "2.5.5.9", "Ganzzahl" }, { "2.5.5.10", "Oktettzeichenfolge" }, { "2.5.5.11", "Zeitpunkt" }, { "2.5.5.12", "Unicode-Zeichenfolge" },
-            { "2.5.5.13", "Präsentationsadresse" }, { "2.5.5.14", "DN mit Zeichenfolge" }, { "2.5.5.15", "Sicherheitsbeschreibung" },
-            { "2.5.5.16", "Große Ganzzahl / Intervall" }, { "2.5.5.17", "SID" }
+            { "2.5.5.1", "Distinguished Name" }, { "2.5.5.2", "OID" }, { "2.5.5.3", L.T("Zeichenfolge (Groß/klein)") }, { "2.5.5.4", L.T("Zeichenfolge") },
+            { "2.5.5.5", L.T("Zeichenfolge (IA5)") }, { "2.5.5.6", L.T("Ziffernfolge") }, { "2.5.5.7", L.T("DN mit Binärwert") }, { "2.5.5.8", L.T("Boolesch") },
+            { "2.5.5.9", L.T("Ganzzahl") }, { "2.5.5.10", L.T("Oktettzeichenfolge") }, { "2.5.5.11", L.T("Zeitpunkt") }, { "2.5.5.12", L.T("Unicode-Zeichenfolge") },
+            { "2.5.5.13", L.T("Präsentationsadresse") }, { "2.5.5.14", L.T("DN mit Zeichenfolge") }, { "2.5.5.15", L.T("Sicherheitsbeschreibung") },
+            { "2.5.5.16", L.T("Große Ganzzahl / Intervall") }, { "2.5.5.17", "SID" }
         };
 
-        public string SyntaxName { get { string n; return Syntax != null && Names.TryGetValue(Syntax, out n) ? n : Syntax ?? "unbekannt"; } }
+        public string SyntaxName { get { string n; return Syntax != null && Names.TryGetValue(Syntax, out n) ? n : Syntax ?? L.T("unbekannt"); } }
 
         // Syntaxen, die der Attribut-Editor schreiben kann.
         public bool Editable
@@ -126,7 +126,19 @@ namespace Aducgpc
     // Anzeige von Attributwerten und Umwandlung von Eingaben in LDAP-Werte (Zeichenfolge oder byte[]).
     public static class AttrFormat
     {
-        public const string DateFormat = "dd.MM.yyyy HH:mm:ss";
+        // Datum und Uhrzeit folgen der Windows-Region, nicht der Sprache der Oberfläche.
+        public static readonly string DayFormat = Day(CultureInfo.CurrentCulture.DateTimeFormat);
+        public static readonly string DateFormat = DayFormat + " " + Time(CultureInfo.CurrentCulture.DateTimeFormat);
+        public static string DateExample { get { return new DateTime(2026, 12, 31, 14, 30, 0).ToString(DateFormat, CultureInfo.InvariantCulture); } }
+
+        // Die Anzeige wird auch wieder eingelesen: Formate ohne vierstelliges Jahr, ohne Sekunden oder ohne AM/PM wären nicht eindeutig, dann ISO.
+        public static string Day(DateTimeFormatInfo f) { return f.ShortDatePattern.Contains("yyyy") && f.ShortDatePattern.Contains("M") && f.ShortDatePattern.Contains("d") ? f.ShortDatePattern : "yyyy-MM-dd"; }
+        public static string Time(DateTimeFormatInfo f)
+        {
+            string t = f.LongTimePattern;
+            return t.Contains("m") && t.Contains("s") && (t.Contains("H") || (t.Contains("h") && t.Contains("t"))) ? t : "HH:mm:ss";
+        }
+
         const int HexShown = 64;
 
         public static readonly HashSet<string> FileTimeAttrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -144,7 +156,7 @@ namespace Aducgpc
             "msPKIAccountCredentials", "msPKIDPAPIMasterKeys"
         };
 
-        public const string SecretShown = "<geheim, wird nicht angezeigt>";
+        public static readonly string SecretShown = L.T("<geheim, wird nicht angezeigt>");
 
         public static string Display(string prop, object v)
         {
@@ -157,7 +169,7 @@ namespace Aducgpc
                 if (prop.IndexOf("sid", StringComparison.OrdinalIgnoreCase) >= 0)
                     try { return new System.Security.Principal.SecurityIdentifier(bytes, 0).Value; } catch (ArgumentException) { }
                 string hex = Hex(bytes.Take(HexShown).ToArray());
-                return bytes.Length > HexShown ? hex + " … (" + bytes.Length + " Byte)" : hex;
+                return bytes.Length > HexShown ? hex + " … (" + bytes.Length + L.T(" Byte)") : hex;
             }
             if (v is DateTime) return ((DateTime)v).ToLocalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
             if (v is long && FileTimeAttrs.Contains(prop)) return FileTime((long)v);
@@ -166,7 +178,7 @@ namespace Aducgpc
 
         public static string FileTime(long ft)
         {
-            if (ft <= 0 || ft == long.MaxValue) return "Nie";
+            if (ft <= 0 || ft == long.MaxValue) return L.T("Nie");
             try { return DateTime.FromFileTime(ft).ToString(DateFormat, CultureInfo.InvariantCulture); }
             catch (ArgumentOutOfRangeException) { return ft.ToString(CultureInfo.InvariantCulture); }
         }
@@ -205,7 +217,7 @@ namespace Aducgpc
         {
             string t = Regex.Replace(text ?? "", @"[\s\-:]", "");
             if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) t = t.Substring(2);
-            if (t.Length % 2 != 0 || !Regex.IsMatch(t, "^[0-9A-Fa-f]*$")) throw new FormatException("Bitte Hex-Bytes eingeben, z. B. „0A 1B FF“.");
+            if (t.Length % 2 != 0 || !Regex.IsMatch(t, "^[0-9A-Fa-f]*$")) throw new FormatException(L.T("Bitte Hex-Bytes eingeben, z. B. „0A 1B FF“."));
             var b = new byte[t.Length / 2];
             for (int i = 0; i < b.Length; i++) b[i] = byte.Parse(t.Substring(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             return b;
@@ -220,17 +232,17 @@ namespace Aducgpc
                 case "2.5.5.8":
                     if (Regex.IsMatch(t, "^(true|wahr|ja|1)$", RegexOptions.IgnoreCase)) return "TRUE";
                     if (Regex.IsMatch(t, "^(false|falsch|nein|0)$", RegexOptions.IgnoreCase)) return "FALSE";
-                    throw new FormatException("Bitte TRUE oder FALSE eingeben.");
+                    throw new FormatException(L.T("Bitte TRUE oder FALSE eingeben."));
                 case "2.5.5.9":
                     int i;
-                    if (!int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out i)) throw new FormatException("Bitte eine ganze Zahl eingeben (−2147483648 bis 2147483647).");
+                    if (!int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out i)) throw new FormatException(L.T("Bitte eine ganze Zahl eingeben (−2147483648 bis 2147483647)."));
                     return i.ToString(CultureInfo.InvariantCulture);
                 case "2.5.5.16":
                     long n;
                     if (long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
                     {
                         if (string.Equals(d.Name, "pwdLastSet", StringComparison.OrdinalIgnoreCase) && n != 0 && n != -1)
-                            throw new FormatException("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren.");
+                            throw new FormatException(L.T("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren."));
                         return n.ToString(CultureInfo.InvariantCulture);
                     }
                     if (FileTimeAttrs.Contains(d.Name))
@@ -238,34 +250,34 @@ namespace Aducgpc
                         if (string.Equals(d.Name, "pwdLastSet", StringComparison.OrdinalIgnoreCase))
                         {
                             // Nur 0 (Kennwort bei nächster Anmeldung ändern) und -1 (jetzt) sind erlaubt; „Nie“ wäre missverständlich.
-                            throw new FormatException("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren.");
+                            throw new FormatException(L.T("pwdLastSet: 0 = Kennwort muss bei der nächsten Anmeldung geändert werden, -1 = als jetzt gesetzt markieren."));
                         }
-                        if (string.Equals(t, "Nie", StringComparison.OrdinalIgnoreCase)) return "0";
+                        if (string.Equals(t, L.T("Nie"), StringComparison.OrdinalIgnoreCase)) return "0";
                         DateTime dt;
-                        if (DateTime.TryParseExact(t, new[] { DateFormat, "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt))
+                        if (DateTime.TryParseExact(t, new[] { DateFormat, DayFormat }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt))
                             return dt.ToFileTime().ToString(CultureInfo.InvariantCulture);
-                        throw new FormatException("Bitte eine Zahl, „Nie“ oder ein Datum (TT.MM.JJJJ HH:MM:SS) eingeben.");
+                        throw new FormatException(L.T("Bitte eine Zahl, „Nie“ oder ein Datum eingeben, zum Beispiel ") + DateExample + ".");
                     }
-                    throw new FormatException("Bitte eine ganze Zahl eingeben.");
+                    throw new FormatException(L.T("Bitte eine ganze Zahl eingeben."));
                 case "2.5.5.11":
                     DateTime g;
-                    if (!DateTime.TryParseExact(t, new[] { DateFormat, "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out g))
-                        throw new FormatException("Bitte ein Datum im Format TT.MM.JJJJ HH:MM:SS eingeben.");
+                    if (!DateTime.TryParseExact(t, new[] { DateFormat, DayFormat }, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out g))
+                        throw new FormatException(L.T("Bitte ein Datum eingeben, zum Beispiel ") + DateExample + ".");
                     return g.ToUniversalTime().ToString("yyyyMMddHHmmss.0Z", CultureInfo.InvariantCulture);
                 case "2.5.5.10":
-                    if (t.Contains("…")) throw new FormatException("Der Wert ist gekürzt angezeigt und lässt sich hier nicht bearbeiten.");
+                    if (t.Contains("…")) throw new FormatException(L.T("Der Wert ist gekürzt angezeigt und lässt sich hier nicht bearbeiten."));
                     return ParseHex(t);
                 case "2.5.5.6":
-                    if (!Regex.IsMatch(t, "^[0-9 ]*$")) throw new FormatException("Bitte nur Ziffern und Leerzeichen eingeben.");
+                    if (!Regex.IsMatch(t, "^[0-9 ]*$")) throw new FormatException(L.T("Bitte nur Ziffern und Leerzeichen eingeben."));
                     return t;
                 case "2.5.5.1":
-                    if (Ad.Split(t).Any(p => p.IndexOf('=') <= 0)) throw new FormatException("Bitte einen Distinguished Name eingeben, z. B. CN=Name,OU=Ort,DC=firma,DC=local.");
+                    if (Ad.Split(t).Any(p => p.IndexOf('=') <= 0)) throw new FormatException(L.T("Bitte einen Distinguished Name eingeben, z. B. CN=Name,OU=Ort,DC=firma,DC=local."));
                     return t;
                 case "2.5.5.2": case "2.5.5.3": case "2.5.5.4": case "2.5.5.5": case "2.5.5.12":
-                    if (t.Length == 0) throw new FormatException("Bitte einen Wert eingeben; zum Leeren „Löschen“ verwenden.");
+                    if (t.Length == 0) throw new FormatException(L.T("Bitte einen Wert eingeben; zum Leeren „Löschen“ verwenden."));
                     return text;
             }
-            throw new FormatException("Attribute mit der Syntax „" + d.SyntaxName + "“ lassen sich in ADUCGPC nicht bearbeiten.");
+            throw new FormatException(L.T("Attribute mit der Syntax „") + d.SyntaxName + L.T("“ lassen sich in ADUCGPC nicht bearbeiten."));
         }
 
         // Anmeldezeiten (logonHours): 21 Byte, Bit 0 von Byte 0 = Sonntag 00–01 Uhr UTC. Das Raster ist in Ortszeit,
@@ -297,7 +309,7 @@ namespace Aducgpc
         public static DateTime? ExpiryDay(string accountExpires)
         {
             DateTime d;
-            if (string.IsNullOrEmpty(accountExpires) || accountExpires == "Nie") return null;
+            if (string.IsNullOrEmpty(accountExpires) || accountExpires == L.T("Nie")) return null;
             if (!DateTime.TryParseExact(accountExpires, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out d)) return null;
             return d.TimeOfDay == TimeSpan.Zero ? d.Date.AddDays(-1) : d.Date;
         }
@@ -318,7 +330,7 @@ namespace Aducgpc
 
     public abstract class DirectoryBase
     {
-        public const string ApplyGroupPolicy = "Gruppenrichtlinie übernehmen";
+        public static readonly string ApplyGroupPolicy = L.T("Gruppenrichtlinie übernehmen");
 
         static readonly Regex GuidRx = new Regex(@"\{[0-9A-Fa-f\-]{36}\}");
 
@@ -371,7 +383,7 @@ namespace Aducgpc
 
         public virtual string GpoReportHtml(GpoInfo g, out string hint)
         {
-            hint = "Die Einstellungen zeigt ADUCGPC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.";
+            hint = L.T("Die Einstellungen zeigt ADUCGPC, wenn auf diesem PC die Gruppenrichtlinienverwaltung (GPMC) installiert ist.");
             return null;
         }
 
@@ -413,6 +425,7 @@ namespace Aducgpc
             return list;
         }
 
+        // Nur zum Anzeigen: null, wenn er sich nicht lesen lässt. Vor dem Ändern gilt GpoWriter.ReadComment.
         public virtual string GpoComment(GpoInfo g)
         {
             AdObject o = Get(g.Dn);
@@ -506,9 +519,16 @@ namespace Aducgpc
                 Missing = true,
                 DomainDns = Ad.DnsFromDn(dn)
             };
-            if (g.Missing) g.Name = "(nicht gefunden) " + g.Guid;
+            if (g.Missing) g.Name = L.T("(nicht gefunden) ") + g.Guid;
             lock (gpoCache) gpoCache[dn] = g;
             return g;
+        }
+
+        // Am Zwischenspeicher vorbei neu lesen (vom selben DC wie alles andere).
+        public GpoInfo FreshGpo(string dn)
+        {
+            lock (gpoCache) gpoCache.Remove(dn);
+            return GetGpo(dn);
         }
 
         GpoInfo ToGpo(AdObject o)
@@ -578,13 +598,13 @@ namespace Aducgpc
                 if (!string.Equals(d.Dns, m.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (WmiFilterInfo f in WmiFilters(d)) if (f.Id == id) return f;
             }
-            return new WmiFilterInfo { Id = id, Name = "(nicht gefunden) " + id };
+            return new WmiFilterInfo { Id = id, Name = L.T("(nicht gefunden) ") + id };
         }
 
         public string WmiName(GpoInfo g)
         {
             WmiFilterInfo f = WmiForGpo(g);
-            return f == null ? "Keine" : f.Name;
+            return f == null ? L.T("Keine") : f.Name;
         }
 
         public List<AdObject> Sites()
@@ -634,7 +654,7 @@ namespace Aducgpc
             AclInfo acl = Acl(g.Dn);
             if (acl == null) return list;
             foreach (AceInfo a in acl.Aces)
-                if (a.Type == "Zulassen" && a.Rights != null && a.Rights.Contains(ApplyGroupPolicy) && !list.Contains(a.Trustee))
+                if (a.Type == L.T("Zulassen") && a.Rights != null && a.Rights.Contains(ApplyGroupPolicy) && !list.Contains(a.Trustee))
                     list.Add(a.Trustee);
             list.Sort(StringComparer.CurrentCultureIgnoreCase);
             return list;
@@ -753,14 +773,14 @@ namespace Aducgpc
         {
             switch (flags & 3)
             {
-                case 1: return "Benutzerkonfigurationseinstellungen deaktiviert";
-                case 2: return "Computerkonfigurationseinstellungen deaktiviert";
-                case 3: return "Alle Einstellungen deaktiviert";
-                default: return "Aktiviert";
+                case 1: return L.T("Benutzerkonfigurationseinstellungen deaktiviert");
+                case 2: return L.T("Computerkonfigurationseinstellungen deaktiviert");
+                case 3: return L.T("Alle Einstellungen deaktiviert");
+                default: return L.T("Aktiviert");
             }
         }
 
-        public static string YesNo(bool b) { return b ? "Ja" : "Nein"; }
+        public static string YesNo(bool b) { return b ? L.T("Ja") : L.T("Nein"); }
 
         // msWMI-Parm2: "<Anzahl>;" und je Abfrage "<LängeSprache>;<LängeNamespace>;<LängeAbfrage>;WQL;root\CIMv2;SELECT ...;"
         // Die Längen werden genutzt, damit ein Semikolon in der Abfrage nicht stört.
@@ -800,21 +820,21 @@ namespace Aducgpc
             string c = o.Class ?? "";
             switch (c.ToLowerInvariant())
             {
-                case "user": return "Benutzer";
+                case "user": return L.T("Benutzer");
                 case "inetorgperson": return "InetOrgPerson";
                 case "computer": return "Computer";
-                case "contact": return "Kontakt";
-                case "organizationalunit": return "Organisationseinheit";
+                case "contact": return L.T("Kontakt");
+                case "organizationalunit": return L.T("Organisationseinheit");
                 case "container": return "Container";
                 case "builtindomain": return "builtinDomain";
-                case "domaindns": return "Domäne";
+                case "domaindns": return L.T("Domäne");
                 case "group": return GroupTypeName(o.Attr("groupType"));
-                case "foreignsecurityprincipal": return "Sicherheitsprinzipal (fremd)";
-                case "msds-managedserviceaccount": return "Dienstkonto (verwaltet)";
-                case "msds-groupmanagedserviceaccount": return "Dienstkonto (gruppenverwaltet)";
-                case "printqueue": return "Drucker";
-                case "volume": return "Freigegebener Ordner";
-                case "grouppolicycontainer": return "Gruppenrichtlinienobjekt";
+                case "foreignsecurityprincipal": return L.T("Sicherheitsprinzipal (fremd)");
+                case "msds-managedserviceaccount": return L.T("Dienstkonto (verwaltet)");
+                case "msds-groupmanagedserviceaccount": return L.T("Dienstkonto (gruppenverwaltet)");
+                case "printqueue": return L.T("Drucker");
+                case "volume": return L.T("Freigegebener Ordner");
+                case "grouppolicycontainer": return L.T("Gruppenrichtlinienobjekt");
                 default: return c;
             }
         }
@@ -822,11 +842,11 @@ namespace Aducgpc
         public static string GroupTypeName(string groupType)
         {
             long t;
-            if (!long.TryParse(groupType, out t)) return "Gruppe";
-            string kind = (t & 0x80000000L) != 0 ? "Sicherheitsgruppe" : "Verteilergruppe";
-            if ((t & 1) != 0) return kind + " - Lokal (integriert)";
+            if (!long.TryParse(groupType, out t)) return L.T("Gruppe");
+            string kind = (t & 0x80000000L) != 0 ? L.T("Sicherheitsgruppe") : L.T("Verteilergruppe");
+            if ((t & 1) != 0) return kind + L.T(" - Lokal (integriert)");
             if ((t & 2) != 0) return kind + " - Global";
-            if ((t & 4) != 0) return kind + " - Lokal (in Domäne)";
+            if ((t & 4) != 0) return kind + L.T(" - Lokal (in Domäne)");
             if ((t & 8) != 0) return kind + " - Universal";
             return kind;
         }
@@ -839,16 +859,16 @@ namespace Aducgpc
 
         // Systemkritische Objekte (Domänencontroller, krbtgt, isCriticalSystemObject): Löschen, Verschieben und
         // Deaktivieren sperrt ADUCGPC. Liefert den Grund oder null.
-        public const string CriticalObject = "systemkritisches Objekt";
+        public static readonly string CriticalObject = L.T("systemkritisches Objekt");
 
         public static string CriticalReason(AdObject o)
         {
             if (o == null) return null;
             long uac;
-            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x2000) != 0) return "Domänencontroller";
-            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x04000000) != 0) return "schreibgeschützter Domänencontroller (RODC)";
+            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x2000) != 0) return L.T("Domänencontroller");
+            if (long.TryParse(o.Attr("userAccountControl"), out uac) && (uac & 0x04000000) != 0) return L.T("schreibgeschützter Domänencontroller (RODC)");
             string sam = o.Attr("sAMAccountName") ?? "";
-            if (Regex.IsMatch(sam, @"^krbtgt(_\w+)?$", RegexOptions.IgnoreCase)) return "Kerberos-Konto krbtgt";   // auch krbtgt_12345 (RODC), krbtgt_AzureAD
+            if (Regex.IsMatch(sam, @"^krbtgt(_\w+)?$", RegexOptions.IgnoreCase)) return L.T("Kerberos-Konto krbtgt");   // auch krbtgt_12345 (RODC), krbtgt_AzureAD
             if (string.Equals(o.Attr("isCriticalSystemObject"), "True", StringComparison.OrdinalIgnoreCase)) return CriticalObject;
             return null;
         }
@@ -856,6 +876,6 @@ namespace Aducgpc
         // adminCount=1: von AdminSDHolder geschützt; SDProp setzt Berechtigungen etwa stündlich zurück.
         public static bool IsAdminProtected(AdObject o) { return o != null && o.Attr("adminCount") == "1"; }
 
-        public const string AdminCountHint = "⚠ Geschütztes Konto (adminCount=1): Änderungen an Berechtigungen setzt AdminSDHolder etwa stündlich zurück.";
+        public static readonly string AdminCountHint = L.T("⚠ Geschütztes Konto (adminCount=1): Änderungen an Berechtigungen setzt AdminSDHolder etwa stündlich zurück.");
     }
 }

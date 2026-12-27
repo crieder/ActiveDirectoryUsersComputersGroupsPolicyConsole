@@ -46,8 +46,8 @@ namespace Aducgpc
                 try { n = sid.Translate(typeof(NTAccount)).Value; } catch (IdentityNotMappedException) { n = sid.Value; }
                 return sid.Value + "|" + n;
             }
-            catch (IdentityNotMappedException ex) { throw new InvalidOperationException("Das Konto „" + name + "“ wurde nicht gefunden.", ex); }
-            catch (ArgumentException ex) { throw new InvalidOperationException("„" + name + "“ ist kein gültiger Konto- oder SID-Name.", ex); }
+            catch (IdentityNotMappedException ex) { throw new InvalidOperationException(L.T("Das Konto „") + name + L.T("“ wurde nicht gefunden."), ex); }
+            catch (ArgumentException ex) { throw new InvalidOperationException(L.T("„") + name + L.T("“ ist kein gültiger Konto- oder SID-Name."), ex); }
         }
 
         // Namen zu den „*SID“-Einträgen eines INF-Texts, auf diesem PC aufgelöst.
@@ -76,7 +76,7 @@ namespace Aducgpc
         public PsSecHost(string computer)
         {
             target = string.IsNullOrWhiteSpace(computer) ? null : computer.Trim();
-            if (target != null && !System.Text.RegularExpressions.Regex.IsMatch(target, @"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")) throw new ArgumentException("Ungültiger Rechnername.");
+            if (target != null && !System.Text.RegularExpressions.Regex.IsMatch(target, @"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")) throw new ArgumentException(L.T("Ungültiger Rechnername."));
             Remote = target != null;
             Computer = Remote ? target : Environment.MachineName;
         }
@@ -164,9 +164,13 @@ try {
 
         static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
 
+        // Meldungen in den Skripten oben; Übersetzungen ohne Hochkomma, weil sie in '…' stehen.
+        public static readonly string[] ScriptTexts = { "Kein Administrator auf ", " (für die Sicherheitsrichtlinie nötig).", " fehlgeschlagen (Code ", "unbekanntes GPO " };
+
         List<KeyValuePair<string, string>> Run(string body)
         {
             string script = Common.Replace("%BODY%", body);
+            foreach (string t in ScriptTexts) script = script.Replace(t, L.T(t));
             if (Remote)
                 script = "$ErrorActionPreference = 'Stop'\r\ntry { Invoke-Command -ComputerName '" + target.Replace("'", "''") + "' -ErrorAction Stop -ScriptBlock ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
                     + B64(script) + "')))) } catch { '##ERR ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) }";
@@ -183,7 +187,7 @@ try {
             {
                 var err = p.StandardError.ReadToEndAsync();
                 var outp = p.StandardOutput.ReadToEndAsync();
-                if (!p.WaitForExit(180000)) { try { p.Kill(); } catch (Exception) { } throw new TimeoutException("Keine Antwort von " + Computer + " (3 Minuten)."); }
+                if (!p.WaitForExit(180000)) { try { p.Kill(); } catch (Exception) { } throw new TimeoutException(L.T("Keine Antwort von ") + Computer + L.T(" (3 Minuten).")); }
                 output = outp.Result;
                 error = err.Result;
             }
@@ -198,7 +202,7 @@ try {
             }
             KeyValuePair<string, string> e = result.FirstOrDefault(kv => kv.Key == "ERR");
             if (e.Key != null) throw Friendly(e.Value);
-            if (result.Count == 0) throw new InvalidOperationException("Keine Antwort von PowerShell" + (string.IsNullOrWhiteSpace(error) ? "." : ": " + error.Trim()));
+            if (result.Count == 0) throw new InvalidOperationException(L.T("Keine Antwort von PowerShell") + (string.IsNullOrWhiteSpace(error) ? "." : ": " + error.Trim()));
             return result;
         }
 
@@ -207,10 +211,10 @@ try {
             string m = message ?? "";
             if (Remote && (m.IndexOf("WinRM", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("WS-Management", StringComparison.OrdinalIgnoreCase) >= 0
                 || m.IndexOf("cannot be resolved", StringComparison.OrdinalIgnoreCase) >= 0))
-                m = "WinRM auf „" + target + "“ ist nicht erreichbar (TCP 5985). Auf dem Ziel muss PowerShell-Remoting aktiviert sein (Enable-PSRemoting), "
-                    + "die Firewall muss WinRM im Domänenprofil erlauben, und der Rechnername (keine IP) muss auflösbar sein.\n\nDetails: " + message;
+                m = L.T("WinRM auf „") + target + L.T("“ ist nicht erreichbar (TCP 5985). Auf dem Ziel muss PowerShell-Remoting aktiviert sein (Enable-PSRemoting), ")
+                    + L.T("die Firewall muss WinRM im Domänenprofil erlauben, und der Rechnername (keine IP) muss auflösbar sein.\n\nDetails: ") + message;
             else if (m.IndexOf("Access is denied", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Zugriff verweigert", StringComparison.OrdinalIgnoreCase) >= 0)
-                return new UnauthorizedAccessException("Kein Zugriff auf " + Computer + ": Ihr Konto muss dort Administrator sein.\n\nDetails: " + message);
+                return new UnauthorizedAccessException(L.T("Kein Zugriff auf ") + Computer + L.T(": Dein Konto muss dort Administrator sein.\n\nDetails: ") + message);
             return new InvalidOperationException(m);
         }
 
@@ -238,14 +242,14 @@ try {
                         break;
                 }
             }
-            if (snap.LocalText == null) throw new InvalidOperationException("Die Sicherheitsrichtlinie von " + Computer + " ließ sich nicht lesen.");
+            if (snap.LocalText == null) throw new InvalidOperationException(L.T("Die Sicherheitsrichtlinie von ") + Computer + L.T(" ließ sich nicht lesen."));
             return snap;
         }
 
         public override string ExportLocal()
         {
             KeyValuePair<string, string> l = Run(ExportBody).FirstOrDefault(kv => kv.Key == "LOCAL");
-            if (l.Key == null) throw new InvalidOperationException("Die Sicherheitsrichtlinie von " + Computer + " ließ sich nicht lesen.");
+            if (l.Key == null) throw new InvalidOperationException(L.T("Die Sicherheitsrichtlinie von ") + Computer + L.T(" ließ sich nicht lesen."));
             return l.Value;
         }
 
@@ -256,8 +260,8 @@ try {
             string code = r.Where(kv => kv.Key == "EXIT").Select(kv => kv.Value).FirstOrDefault();
             string log = r.Where(kv => kv.Key == "LOG").Select(kv => kv.Value).FirstOrDefault();
             if (code == "0") return null;
-            if (code == "3") return "secedit meldet Warnungen (Code 3)" + (log != null ? ":\n" + log : ".");
-            throw new InvalidOperationException("secedit /configure ist fehlgeschlagen (Code " + (code ?? "?") + ")" + (log != null ? ":\n" + log : "."));
+            if (code == "3") return L.T("secedit meldet Warnungen (Code 3)") + (log != null ? ":\n" + log : ".");
+            throw new InvalidOperationException(L.T("secedit /configure ist fehlgeschlagen (Code ") + (code ?? "?") + ")" + (log != null ? ":\n" + log : "."));
         }
 
         public override string GpUpdate()
@@ -265,7 +269,7 @@ try {
             var r = Run(GpUpdateBody);
             string code = r.Where(kv => kv.Key == "EXIT").Select(kv => kv.Value).FirstOrDefault();
             string log = (r.Where(kv => kv.Key == "LOG").Select(kv => kv.Value).FirstOrDefault() ?? "").Trim();
-            if (code != "0") throw new InvalidOperationException("gpupdate ist fehlgeschlagen (Code " + (code ?? "?") + ")" + (log.Length > 0 ? ":\n" + log : "."));
+            if (code != "0") throw new InvalidOperationException(L.T("gpupdate ist fehlgeschlagen (Code ") + (code ?? "?") + ")" + (log.Length > 0 ? ":\n" + log : "."));
             return log;
         }
 
@@ -273,7 +277,7 @@ try {
         {
             var r = Run(AuditReadBody);
             var a = new AuditSnapshot { Text = r.Where(kv => kv.Key == "AUDIT").Select(kv => kv.Value).FirstOrDefault() };
-            if (a.Text == null) throw new InvalidOperationException("Die Überwachungsrichtlinie von " + Computer + " ließ sich nicht lesen.");
+            if (a.Text == null) throw new InvalidOperationException(L.T("Die Überwachungsrichtlinie von ") + Computer + L.T(" ließ sich nicht lesen."));
             a.Values = AuditPol.Parse(a.Text);
             a.Gpo = AuditPol.Parse(r.Where(kv => kv.Key == "AUDGPO").Select(kv => kv.Value).FirstOrDefault());
             return a;
@@ -287,7 +291,7 @@ try {
         public override string ResolveAccount(string name)
         {
             KeyValuePair<string, string> s = Run(ResolveBody.Replace("%NAME%", B64(name))).FirstOrDefault(kv => kv.Key == "SID");
-            if (s.Key == null) throw new InvalidOperationException("Das Konto „" + name + "“ wurde auf " + Computer + " nicht gefunden.");
+            if (s.Key == null) throw new InvalidOperationException(L.T("Das Konto „") + name + L.T("“ wurde auf ") + Computer + L.T(" nicht gefunden."));
             return s.Value;
         }
     }
@@ -409,7 +413,7 @@ try {
             foreach (KeyValuePair<string, string> n in Names)
                 if (string.Equals(n.Value, name, StringComparison.OrdinalIgnoreCase) || string.Equals(n.Value.Split('\\').Last(), name, StringComparison.OrdinalIgnoreCase) || n.Key == name)
                     return n.Key + "|" + n.Value;
-            throw new InvalidOperationException("Das Konto „" + name + "“ wurde auf " + Computer + " nicht gefunden.");
+            throw new InvalidOperationException(L.T("Das Konto „") + name + L.T("“ wurde auf ") + Computer + L.T(" nicht gefunden."));
         }
     }
 }

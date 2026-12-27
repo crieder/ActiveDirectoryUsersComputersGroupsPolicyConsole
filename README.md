@@ -1,3 +1,5 @@
+<img src="assets/AppIcon.png" alt="ADUCGPC-Logo" width="96" height="96">
+
 # ADUCGPC – Active Directory Users Computers Groups Policy Console
 
 Windows-Werkzeug, das „Active Directory-Benutzer und -Computer“ und die Gruppenrichtlinienverwaltung in einem Fenster vereint.
@@ -26,6 +28,7 @@ Hersteller: **Software.Solutions.ForYou.at**
   Überwachung, Benutzerrechte, Sicherheitsoptionen) und erweiterte Überwachung (`audit.csv`) bearbeiten: zeilengenau, mit Versionserhöhung, Sicherung, Konfliktprüfung und Sperren gegen Aussperren.
 - **Neues Fenster von hier**: Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe, im Baum, in Listen und in Suchergebnissen.
   Bei einem Objekt wird sein Container die Wurzel und das Objekt markiert.
+- Oberfläche auf Deutsch und Englisch, Vorgabe wie System (andere Sprachen: Englisch); umstellbar unter Ansicht → Sprache (Language), gilt ab dem nächsten Start.
 - Suche wie in ADUC nach Benutzern, Kontakten, Gruppen, Computern oder GPOs (Strg+F), Tippen springt in Listen und im Baum zum passenden Eintrag, Adressfeld mit dem Distinguished Name, das auch DN, kanonische Pfade und Teilnamen annimmt (Strg+L), Aktualisieren (F5), Export jeder Liste als CSV, Ansicht „Erweiterte Ansicht“ und „Container im Baum anzeigen“.
 
 ## Voraussetzungen
@@ -70,13 +73,14 @@ Prüfhilfe ohne Bedienung: `ADUCGPC.exe /demo /snapshot bild.png /select "ADUCGP
 | `src/Windows.cs` | Inhaltsliste, Suchfenster, Kurzanleitung |
 | `src/Address.cs` | Suchfilter, Adressfeld und Sprung zu einem DN |
 | `src/Ui.cs` | Symbole, Listen, CSV-Export |
+| `NOTICE` | Rechtliche Hinweise, im Programm unter Hilfe → Info über ADUCGPC → Hinweise |
 | `tests/Tests.cs` | Logiktests |
 
 ## Haftungsausschluss und Lizenz
 
-> **Wichtig – bitte vor dem Einsatz lesen:** ADUCGPC ändert Ihr Active Directory und Ihre Gruppenrichtlinien. Was geändert werden kann, hängt von den Rechten des angemeldeten Windows-Kontos ab. Fehlerhafte Änderungen können Anmeldungen, Berechtigungen und Richtlinien in der ganzen Domäne beeinträchtigen und lassen sich nicht immer rückgängig machen. Testen Sie ADUCGPC zuerst in einer Testumgebung, und sichern Sie Ihr Active Directory und Ihre Gruppenrichtlinien, bevor Sie Änderungen vornehmen. ADUCGPC zeigt jede Änderung vor dem Speichern an. Prüfen Sie sie, bevor Sie bestätigen: Für bestätigte Änderungen sind Sie selbst verantwortlich.
+> **Wichtig – bitte vor dem Einsatz lesen:** ADUCGPC ändert Dein Active Directory und Deine Gruppenrichtlinien. Was geändert werden kann, hängt von den Rechten des angemeldeten Windows-Kontos ab. Fehlerhafte Änderungen können Anmeldungen, Berechtigungen und Richtlinien in der ganzen Domäne beeinträchtigen und lassen sich nicht immer rückgängig machen. Teste ADUCGPC zuerst in einer Testumgebung, und sichere Dein Active Directory und Deine Gruppenrichtlinien, bevor Du Änderungen vornimmst. ADUCGPC zeigt jede Änderung vor dem Speichern an. Prüfe sie, bevor Du bestätigst: Für bestätigte Änderungen bist Du selbst verantwortlich.
 >
-> Abfragen, Protokolle und Exporte können personenbezogene Daten enthalten, etwa Namen, Konten oder Anmeldezeiten. Für deren Verarbeitung, Speicherung und Weitergabe sind Sie selbst verantwortlich.
+> Abfragen, Protokolle und Exporte können personenbezogene Daten enthalten, etwa Namen, Konten oder Anmeldezeiten. Für deren Verarbeitung, Speicherung und Weitergabe bist Du selbst verantwortlich.
 >
 > ADUCGPC wird ohne Gewähr bereitgestellt. Die Nutzung erfolgt auf eigene Verantwortung. Wir haften nur, soweit das Gesetz eine Haftung zwingend vorsieht, insbesondere bei Vorsatz, grober Fahrlässigkeit oder Personenschäden. Im Übrigen gilt die [MIT-Lizenz](LICENSE).
 >

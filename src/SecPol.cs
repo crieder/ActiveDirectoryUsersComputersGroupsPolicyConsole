@@ -158,93 +158,93 @@ namespace Aducgpc
 
         static readonly string[][] AccountDefs =
         {
-            new[] { "Kennwortrichtlinie", "PasswordHistorySize", "Kennwortchronik erzwingen", "N", "0", "24", "gespeicherte Kennwörter" },
-            new[] { "Kennwortrichtlinie", "MaximumPasswordAge", "Maximales Kennwortalter", "N", "-1", "999", "Tage (0 oder -1: läuft nie ab)" },
-            new[] { "Kennwortrichtlinie", "MinimumPasswordAge", "Minimales Kennwortalter", "N", "0", "998", "Tage" },
-            new[] { "Kennwortrichtlinie", "MinimumPasswordLength", "Minimale Kennwortlänge", "N", "0", "14", "Zeichen" },
-            new[] { "Kennwortrichtlinie", "PasswordComplexity", "Kennwort muss Komplexitätsvoraussetzungen entsprechen", "B" },
-            new[] { "Kennwortrichtlinie", "ClearTextPassword", "Kennwörter mit umkehrbarer Verschlüsselung speichern", "B" },
-            new[] { "Kontosperrungsrichtlinie", "LockoutDuration", "Kontosperrdauer", "N", "-1", "99999", "Minuten (-1: bis ein Administrator entsperrt)" },
-            new[] { "Kontosperrungsrichtlinie", "LockoutBadCount", "Kontensperrungsschwelle", "N", "0", "999", "ungültige Anmeldeversuche (0: keine Sperre)" },
-            new[] { "Kontosperrungsrichtlinie", "ResetLockoutCount", "Zurücksetzungsdauer des Kontosperrungszählers", "N", "1", "99999", "Minuten" },
+            new[] { L.T("Kennwortrichtlinie"), "PasswordHistorySize", L.T("Kennwortchronik erzwingen"), "N", "0", "24", L.T("gespeicherte Kennwörter") },
+            new[] { L.T("Kennwortrichtlinie"), "MaximumPasswordAge", L.T("Maximales Kennwortalter"), "N", "-1", "999", L.T("Tage (0 oder -1: läuft nie ab)") },
+            new[] { L.T("Kennwortrichtlinie"), "MinimumPasswordAge", L.T("Minimales Kennwortalter"), "N", "0", "998", L.T("Tage") },
+            new[] { L.T("Kennwortrichtlinie"), "MinimumPasswordLength", L.T("Minimale Kennwortlänge"), "N", "0", "14", L.T("Zeichen") },
+            new[] { L.T("Kennwortrichtlinie"), "PasswordComplexity", L.T("Kennwort muss Komplexitätsvoraussetzungen entsprechen"), "B" },
+            new[] { L.T("Kennwortrichtlinie"), "ClearTextPassword", L.T("Kennwörter mit umkehrbarer Verschlüsselung speichern"), "B" },
+            new[] { L.T("Kontosperrungsrichtlinie"), "LockoutDuration", L.T("Kontosperrdauer"), "N", "-1", "99999", L.T("Minuten (-1: bis ein Administrator entsperrt)") },
+            new[] { L.T("Kontosperrungsrichtlinie"), "LockoutBadCount", L.T("Kontensperrungsschwelle"), "N", "0", "999", L.T("ungültige Anmeldeversuche (0: keine Sperre)") },
+            new[] { L.T("Kontosperrungsrichtlinie"), "ResetLockoutCount", L.T("Zurücksetzungsdauer des Kontosperrungszählers"), "N", "1", "99999", L.T("Minuten") },
         };
 
         // Nur in GPOs (wirkt nur aus einem GPO der Domäne).
         static readonly string[][] KerberosDefs =
         {
-            new[] { "Kerberos-Richtlinie", "MaxTicketAge", "Maximale Gültigkeitsdauer des Benutzertickets", "N", "0", "99999", "Stunden" },
-            new[] { "Kerberos-Richtlinie", "MaxRenewAge", "Maximale Zeitspanne für die Erneuerung von Benutzertickets", "N", "0", "99999", "Tage" },
-            new[] { "Kerberos-Richtlinie", "MaxServiceAge", "Maximale Gültigkeitsdauer des Diensttickets", "N", "0", "99999", "Minuten (0: läuft nie ab, sonst mindestens 10)" },
-            new[] { "Kerberos-Richtlinie", "MaxClockSkew", "Maximale Toleranz für die Synchronisierung des Computertakts", "N", "0", "99999", "Minuten" },
-            new[] { "Kerberos-Richtlinie", "TicketValidateClient", "Benutzeranmeldeeinschränkungen erzwingen", "B" },
+            new[] { L.T("Kerberos-Richtlinie"), "MaxTicketAge", L.T("Maximale Gültigkeitsdauer des Benutzertickets"), "N", "0", "99999", L.T("Stunden") },
+            new[] { L.T("Kerberos-Richtlinie"), "MaxRenewAge", L.T("Maximale Zeitspanne für die Erneuerung von Benutzertickets"), "N", "0", "99999", L.T("Tage") },
+            new[] { L.T("Kerberos-Richtlinie"), "MaxServiceAge", L.T("Maximale Gültigkeitsdauer des Diensttickets"), "N", "0", "99999", L.T("Minuten (0: läuft nie ab, sonst mindestens 10)") },
+            new[] { L.T("Kerberos-Richtlinie"), "MaxClockSkew", L.T("Maximale Toleranz für die Synchronisierung des Computertakts"), "N", "0", "99999", L.T("Minuten") },
+            new[] { L.T("Kerberos-Richtlinie"), "TicketValidateClient", L.T("Benutzeranmeldeeinschränkungen erzwingen"), "B" },
         };
 
         static readonly string[][] SysOptionDefs =
         {
-            new[] { "EnableAdminAccount", "Konten: Administratorkontostatus", "B" },
-            new[] { "EnableGuestAccount", "Konten: Gastkontenstatus", "B" },
-            new[] { "NewAdministratorName", "Konten: Administrator umbenennen", "T" },
-            new[] { "NewGuestName", "Konten: Gastkonto umbenennen", "T" },
-            new[] { "LSAAnonymousNameLookup", "Netzwerkzugriff: Anonyme SID-/Namensübersetzung zulassen", "B" },
-            new[] { "ForceLogoffWhenHourExpire", "Netzwerksicherheit: Abmeldung nach Ablauf der Anmeldezeit erzwingen", "B" },
+            new[] { "EnableAdminAccount", L.T("Konten: Administratorkontostatus"), "B" },
+            new[] { "EnableGuestAccount", L.T("Konten: Gastkontenstatus"), "B" },
+            new[] { "NewAdministratorName", L.T("Konten: Administrator umbenennen"), "T" },
+            new[] { "NewGuestName", L.T("Konten: Gastkonto umbenennen"), "T" },
+            new[] { "LSAAnonymousNameLookup", L.T("Netzwerkzugriff: Anonyme SID-/Namensübersetzung zulassen"), "B" },
+            new[] { "ForceLogoffWhenHourExpire", L.T("Netzwerksicherheit: Abmeldung nach Ablauf der Anmeldezeit erzwingen"), "B" },
         };
 
         static readonly string[][] AuditDefs =
         {
-            new[] { "AuditAccountLogon", "Anmeldeversuche überwachen" }, new[] { "AuditAccountManage", "Kontenverwaltung überwachen" },
-            new[] { "AuditDSAccess", "Verzeichnisdienstzugriff überwachen" }, new[] { "AuditLogonEvents", "Anmeldeereignisse überwachen" },
-            new[] { "AuditObjectAccess", "Objektzugriffsversuche überwachen" }, new[] { "AuditPolicyChange", "Richtlinienänderungen überwachen" },
-            new[] { "AuditPrivilegeUse", "Rechteverwendung überwachen" }, new[] { "AuditProcessTracking", "Prozessnachverfolgung überwachen" },
-            new[] { "AuditSystemEvents", "Systemereignisse überwachen" },
+            new[] { "AuditAccountLogon", L.T("Anmeldeversuche überwachen") }, new[] { "AuditAccountManage", L.T("Kontenverwaltung überwachen") },
+            new[] { "AuditDSAccess", L.T("Verzeichnisdienstzugriff überwachen") }, new[] { "AuditLogonEvents", L.T("Anmeldeereignisse überwachen") },
+            new[] { "AuditObjectAccess", L.T("Objektzugriffsversuche überwachen") }, new[] { "AuditPolicyChange", L.T("Richtlinienänderungen überwachen") },
+            new[] { "AuditPrivilegeUse", L.T("Rechteverwendung überwachen") }, new[] { "AuditProcessTracking", L.T("Prozessnachverfolgung überwachen") },
+            new[] { "AuditSystemEvents", L.T("Systemereignisse überwachen") },
         };
 
         public static readonly Dictionary<string, string> RightNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "SeTrustedCredManAccessPrivilege", "Auf Anmeldeinformations-Manager als vertrauenswürdigem Aufrufer zugreifen" },
-            { "SeNetworkLogonRight", "Auf diesen Computer vom Netzwerk aus zugreifen" },
-            { "SeTcbPrivilege", "Als Teil des Betriebssystems handeln" },
-            { "SeMachineAccountPrivilege", "Hinzufügen von Arbeitsstationen zur Domäne" },
-            { "SeIncreaseQuotaPrivilege", "Anpassen von Speicherkontingenten für einen Prozess" },
-            { "SeInteractiveLogonRight", "Lokal anmelden zulassen" },
-            { "SeRemoteInteractiveLogonRight", "Anmelden über Remotedesktopdienste zulassen" },
-            { "SeBackupPrivilege", "Sichern von Dateien und Verzeichnissen" },
-            { "SeChangeNotifyPrivilege", "Auslassen der durchsuchenden Überprüfung" },
-            { "SeSystemtimePrivilege", "Ändern der Systemzeit" },
-            { "SeTimeZonePrivilege", "Ändern der Zeitzone" },
-            { "SeCreatePagefilePrivilege", "Erstellen einer Auslagerungsdatei" },
-            { "SeCreateTokenPrivilege", "Erstellen eines Tokenobjekts" },
-            { "SeCreateGlobalPrivilege", "Erstellen globaler Objekte" },
-            { "SeCreatePermanentPrivilege", "Erstellen dauerhaft freigegebener Objekte" },
-            { "SeCreateSymbolicLinkPrivilege", "Erstellen symbolischer Verknüpfungen" },
-            { "SeDebugPrivilege", "Debuggen von Programmen" },
-            { "SeDenyNetworkLogonRight", "Zugriff vom Netzwerk auf diesen Computer verweigern" },
-            { "SeDenyBatchLogonRight", "Anmelden als Batchauftrag verweigern" },
-            { "SeDenyServiceLogonRight", "Anmelden als Dienst verweigern" },
-            { "SeDenyInteractiveLogonRight", "Lokal anmelden verweigern" },
-            { "SeDenyRemoteInteractiveLogonRight", "Anmelden über Remotedesktopdienste verweigern" },
-            { "SeEnableDelegationPrivilege", "Ermöglichen, dass Computer- und Benutzerkonten für Delegierungszwecke vertraut wird" },
-            { "SeRemoteShutdownPrivilege", "Erzwingen des Herunterfahrens von einem Remotesystem aus" },
-            { "SeAuditPrivilege", "Generieren von Sicherheitsüberwachungen" },
-            { "SeImpersonatePrivilege", "Annehmen der Clientidentität nach Authentifizierung" },
-            { "SeIncreaseWorkingSetPrivilege", "Arbeitssatz eines Prozesses vergrößern" },
-            { "SeIncreaseBasePriorityPrivilege", "Anheben der Zeitplanungspriorität" },
-            { "SeLoadDriverPrivilege", "Laden und Entfernen von Gerätetreibern" },
-            { "SeLockMemoryPrivilege", "Sperren von Seiten im Speicher" },
-            { "SeBatchLogonRight", "Anmelden als Batchauftrag" },
-            { "SeServiceLogonRight", "Anmelden als Dienst" },
-            { "SeSecurityPrivilege", "Verwalten von Überwachungs- und Sicherheitsprotokollen" },
-            { "SeRelabelPrivilege", "Bezeichnung von Objekten ändern" },
-            { "SeSystemEnvironmentPrivilege", "Verändern der Firmwareumgebungsvariablen" },
-            { "SeManageVolumePrivilege", "Durchführen von Volumewartungsaufgaben" },
-            { "SeProfileSingleProcessPrivilege", "Erstellen eines Profils für einen Einzelprozess" },
-            { "SeSystemProfilePrivilege", "Erstellen eines Profils der Systemleistung" },
-            { "SeUndockPrivilege", "Entfernen des Computers von der Dockingstation" },
-            { "SeAssignPrimaryTokenPrivilege", "Ersetzen eines Tokens auf Prozessebene" },
-            { "SeRestorePrivilege", "Wiederherstellen von Dateien und Verzeichnissen" },
-            { "SeShutdownPrivilege", "Herunterfahren des Systems" },
-            { "SeSyncAgentPrivilege", "Synchronisieren von Verzeichnisdienstdaten" },
-            { "SeTakeOwnershipPrivilege", "Übernehmen des Besitzes von Dateien und Objekten" },
-            { "SeDelegateSessionUserImpersonatePrivilege", "Abrufen eines Identitätswechseltokens für einen anderen Benutzer in derselben Sitzung" },
+            { "SeTrustedCredManAccessPrivilege", L.T("Auf Anmeldeinformations-Manager als vertrauenswürdigem Aufrufer zugreifen") },
+            { "SeNetworkLogonRight", L.T("Auf diesen Computer vom Netzwerk aus zugreifen") },
+            { "SeTcbPrivilege", L.T("Als Teil des Betriebssystems handeln") },
+            { "SeMachineAccountPrivilege", L.T("Hinzufügen von Arbeitsstationen zur Domäne") },
+            { "SeIncreaseQuotaPrivilege", L.T("Anpassen von Speicherkontingenten für einen Prozess") },
+            { "SeInteractiveLogonRight", L.T("Lokal anmelden zulassen") },
+            { "SeRemoteInteractiveLogonRight", L.T("Anmelden über Remotedesktopdienste zulassen") },
+            { "SeBackupPrivilege", L.T("Sichern von Dateien und Verzeichnissen") },
+            { "SeChangeNotifyPrivilege", L.T("Auslassen der durchsuchenden Überprüfung") },
+            { "SeSystemtimePrivilege", L.T("Ändern der Systemzeit") },
+            { "SeTimeZonePrivilege", L.T("Ändern der Zeitzone") },
+            { "SeCreatePagefilePrivilege", L.T("Erstellen einer Auslagerungsdatei") },
+            { "SeCreateTokenPrivilege", L.T("Erstellen eines Tokenobjekts") },
+            { "SeCreateGlobalPrivilege", L.T("Erstellen globaler Objekte") },
+            { "SeCreatePermanentPrivilege", L.T("Erstellen dauerhaft freigegebener Objekte") },
+            { "SeCreateSymbolicLinkPrivilege", L.T("Erstellen symbolischer Verknüpfungen") },
+            { "SeDebugPrivilege", L.T("Debuggen von Programmen") },
+            { "SeDenyNetworkLogonRight", L.T("Zugriff vom Netzwerk auf diesen Computer verweigern") },
+            { "SeDenyBatchLogonRight", L.T("Anmelden als Batchauftrag verweigern") },
+            { "SeDenyServiceLogonRight", L.T("Anmelden als Dienst verweigern") },
+            { "SeDenyInteractiveLogonRight", L.T("Lokal anmelden verweigern") },
+            { "SeDenyRemoteInteractiveLogonRight", L.T("Anmelden über Remotedesktopdienste verweigern") },
+            { "SeEnableDelegationPrivilege", L.T("Ermöglichen, dass Computer- und Benutzerkonten für Delegierungszwecke vertraut wird") },
+            { "SeRemoteShutdownPrivilege", L.T("Erzwingen des Herunterfahrens von einem Remotesystem aus") },
+            { "SeAuditPrivilege", L.T("Generieren von Sicherheitsüberwachungen") },
+            { "SeImpersonatePrivilege", L.T("Annehmen der Clientidentität nach Authentifizierung") },
+            { "SeIncreaseWorkingSetPrivilege", L.T("Arbeitssatz eines Prozesses vergrößern") },
+            { "SeIncreaseBasePriorityPrivilege", L.T("Anheben der Zeitplanungspriorität") },
+            { "SeLoadDriverPrivilege", L.T("Laden und Entfernen von Gerätetreibern") },
+            { "SeLockMemoryPrivilege", L.T("Sperren von Seiten im Speicher") },
+            { "SeBatchLogonRight", L.T("Anmelden als Batchauftrag") },
+            { "SeServiceLogonRight", L.T("Anmelden als Dienst") },
+            { "SeSecurityPrivilege", L.T("Verwalten von Überwachungs- und Sicherheitsprotokollen") },
+            { "SeRelabelPrivilege", L.T("Bezeichnung von Objekten ändern") },
+            { "SeSystemEnvironmentPrivilege", L.T("Verändern der Firmwareumgebungsvariablen") },
+            { "SeManageVolumePrivilege", L.T("Durchführen von Volumewartungsaufgaben") },
+            { "SeProfileSingleProcessPrivilege", L.T("Erstellen eines Profils für einen Einzelprozess") },
+            { "SeSystemProfilePrivilege", L.T("Erstellen eines Profils der Systemleistung") },
+            { "SeUndockPrivilege", L.T("Entfernen des Computers von der Dockingstation") },
+            { "SeAssignPrimaryTokenPrivilege", L.T("Ersetzen eines Tokens auf Prozessebene") },
+            { "SeRestorePrivilege", L.T("Wiederherstellen von Dateien und Verzeichnissen") },
+            { "SeShutdownPrivilege", L.T("Herunterfahren des Systems") },
+            { "SeSyncAgentPrivilege", L.T("Synchronisieren von Verzeichnisdienstdaten") },
+            { "SeTakeOwnershipPrivilege", L.T("Übernehmen des Besitzes von Dateien und Objekten") },
+            { "SeDelegateSessionUserImpersonatePrivilege", L.T("Abrufen eines Identitätswechseltokens für einen anderen Benutzer in derselben Sitzung") },
         };
 
         // Anmelderechte, aus denen die Administratoren nicht entfernt werden dürfen, und Verweigern-Rechte.
@@ -266,7 +266,7 @@ namespace Aducgpc
             SecInf local = SecInf.Parse(snap.LocalText), merged = SecInf.Parse(snap.MergedText ?? snap.LocalText);
             var list = new List<SecSetting>();
             foreach (string[] d in gpo ? AccountDefs.Concat(KerberosDefs) : AccountDefs)
-                list.Add(new SecSetting { Area = SecArea.Account, Section = d[0] == "Kerberos-Richtlinie" ? SecInf.Kerberos : SecInf.SysAccess, Group = d[0], Key = d[1], Name = d[2], Kind = d[3] == "B" ? SecKind.Bool : SecKind.Number,
+                list.Add(new SecSetting { Area = SecArea.Account, Section = d[0] == L.T("Kerberos-Richtlinie") ? SecInf.Kerberos : SecInf.SysAccess, Group = d[0], Key = d[1], Name = d[2], Kind = d[3] == "B" ? SecKind.Bool : SecKind.Number,
                     Min = d.Length > 4 ? long.Parse(d[4], CultureInfo.InvariantCulture) : 0, Max = d.Length > 5 ? long.Parse(d[5], CultureInfo.InvariantCulture) : 1, Unit = d.Length > 6 ? d[6] : null });
             foreach (string[] d in AuditDefs)
                 list.Add(new SecSetting { Area = SecArea.Audit, Section = SecInf.EventAudit, Key = d[0], Name = d[1], Kind = SecKind.Audit });
@@ -284,7 +284,7 @@ namespace Aducgpc
                 string g;
                 if (snap.Gpos.TryGetValue(s.Section + "|" + NormKey(s), out g)) s.Gpo = g;
                 // Sicherheitsnetz: weicht der wirksame Wert ab, gibt ihn ein GPO vor, auch wenn RSOP ihn nicht nennt.
-                else if (s.Effective != null && !SameRaw(s, s.Local, s.Effective)) s.Gpo = snap.GpoError != null ? "GPO (RSOP nicht lesbar)" : "GPO (unbekannt)";
+                else if (s.Effective != null && !SameRaw(s, s.Local, s.Effective)) s.Gpo = snap.GpoError != null ? L.T("GPO (RSOP nicht lesbar)") : L.T("GPO (unbekannt)");
             }
             return list.OrderBy(s => s.Area).ThenBy(s => s.Group ?? "").ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
@@ -410,28 +410,28 @@ namespace Aducgpc
         // Vordefinierte Gruppen, die es nur auf Domänencontrollern gibt; Clients können sie nicht auflösen.
         static readonly Dictionary<string, string> BuiltinNames = new Dictionary<string, string>
         {
-            { "S-1-5-32-548", @"VORDEFINIERT\Konten-Operatoren" }, { "S-1-5-32-549", @"VORDEFINIERT\Server-Operatoren" },
-            { "S-1-5-32-550", @"VORDEFINIERT\Druck-Operatoren" }, { "S-1-5-32-554", @"VORDEFINIERT\Prä-Windows 2000 kompatibler Zugriff" },
+            { "S-1-5-32-548", L.Pick(@"VORDEFINIERT\Konten-Operatoren", @"BUILTIN\Account Operators") }, { "S-1-5-32-549", L.Pick(@"VORDEFINIERT\Server-Operatoren", @"BUILTIN\Server Operators") },
+            { "S-1-5-32-550", L.Pick(@"VORDEFINIERT\Druck-Operatoren", @"BUILTIN\Print Operators") }, { "S-1-5-32-554", L.Pick(@"VORDEFINIERT\Prä-Windows 2000 kompatibler Zugriff", @"BUILTIN\Pre-Windows 2000 Compatible Access") },
         };
 
         // Optionsnamen, deren Text in wsecedit.dll fehlen kann (Windows 11 25H2: NoLMHash, -59058).
         static readonly Dictionary<string, string> OptionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "NoLMHash", "Netzwerksicherheit: Keine LAN Manager-Hashwerte für nächste Kennwortänderung speichern" },
+            { "NoLMHash", L.T("Netzwerksicherheit: Keine LAN Manager-Hashwerte für nächste Kennwortänderung speichern") },
         };
 
         public static string Display(SecSetting s, string raw, IDictionary<string, string> names)
         {
-            if (raw == null) return "Nicht definiert";
+            if (raw == null) return L.T("Nicht definiert");
             switch (s.Kind)
             {
                 case SecKind.Accounts:
-                    if (Accounts(raw).Count == 0) return "(keine Konten)";
+                    if (Accounts(raw).Count == 0) return L.T("(keine Konten)");
                     return string.Join(", ", Accounts(raw).Select(a => AccountName(a, names)).OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase));
                 case SecKind.Audit:
                     long? au = Number(s, raw);
-                    return au == null ? raw : au == 0 ? "Keine Überwachung" : au == 1 ? "Erfolg" : au == 2 ? "Fehler" : "Erfolg, Fehler";
-                case SecKind.Bool: return Number(s, raw) == 1 || Plain(s, raw) == "1" ? "Aktiviert" : "Deaktiviert";
+                    return au == null ? raw : au == 0 ? L.T("Keine Überwachung") : au == 1 ? L.T("Erfolg") : au == 2 ? L.T("Fehler") : L.T("Erfolg, Fehler");
+                case SecKind.Bool: return Number(s, raw) == 1 || Plain(s, raw) == "1" ? L.T("Aktiviert") : L.T("Deaktiviert");
                 case SecKind.Choice:
                     long? c = Number(s, raw);
                     var ch = s.Choices.FirstOrDefault(x => c != null && x.Key == c);
@@ -440,7 +440,7 @@ namespace Aducgpc
                     long? m = Number(s, raw);
                     if (m == null) return Plain(s, raw);
                     var on = s.Choices.Where(x => (m & x.Key) == x.Key && x.Key != 0).Select(x => x.Value).ToList();
-                    return on.Count == 0 ? "Keine" : string.Join(", ", on);
+                    return on.Count == 0 ? L.T("Keine") : string.Join(", ", on);
                 case SecKind.Multi: return string.Join("; ", MultiParts(raw));
                 case SecKind.Number:
                     string p = Plain(s, raw);
@@ -477,15 +477,15 @@ namespace Aducgpc
             if (s.Kind == SecKind.Number || s.Kind == SecKind.Choice || s.Kind == SecKind.Bitmask || s.Kind == SecKind.Bool || s.Kind == SecKind.Audit)
             {
                 long v;
-                if (!long.TryParse(plain, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return "Bitte eine ganze Zahl eingeben.";
+                if (!long.TryParse(plain, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return L.T("Bitte eine ganze Zahl eingeben.");
                 long min = s.Kind == SecKind.Number ? s.Min : 0, max = s.Kind == SecKind.Number ? s.Max : s.Kind == SecKind.Audit ? 3 : s.Kind == SecKind.Bool ? 1 : uint.MaxValue;
-                if (v < min || v > max) return "Erlaubt ist " + min + " bis " + max + ".";
+                if (v < min || v > max) return L.T("Erlaubt ist ") + min + L.T(" bis ") + max + ".";
             }
-            if ((s.Kind == SecKind.Text || s.Kind == SecKind.Multi) && (plain ?? "").IndexOf('"') >= 0) return "Anführungszeichen sind hier nicht möglich.";
-            if ((s.Kind == SecKind.Text || s.Kind == SecKind.Multi) && (plain ?? "").Any(char.IsControl)) return "Zeilenumbrüche und Steuerzeichen sind hier nicht möglich.";
-            if (s.Kind == SecKind.Multi && (plain ?? "").IndexOf(';') >= 0) return "Semikolons sind hier nicht möglich.";
-            if (s.Kind == SecKind.Text && s.Section == SecInf.SysAccess && string.IsNullOrWhiteSpace(plain)) return "Der Name darf nicht leer sein.";
-            if (s.Section == SecInf.Kerberos && s.Key == "MaxServiceAge" && plain != "0" && Number(s, plain) < 10) return "Erlaubt ist 0 (läuft nie ab) oder mindestens 10 Minuten.";
+            if ((s.Kind == SecKind.Text || s.Kind == SecKind.Multi) && (plain ?? "").IndexOf('"') >= 0) return L.T("Anführungszeichen sind hier nicht möglich.");
+            if ((s.Kind == SecKind.Text || s.Kind == SecKind.Multi) && (plain ?? "").Any(char.IsControl)) return L.T("Zeilenumbrüche und Steuerzeichen sind hier nicht möglich.");
+            if (s.Kind == SecKind.Multi && (plain ?? "").IndexOf(';') >= 0) return L.T("Semikolons sind hier nicht möglich.");
+            if (s.Kind == SecKind.Text && s.Section == SecInf.SysAccess && string.IsNullOrWhiteSpace(plain)) return L.T("Der Name darf nicht leer sein.");
+            if (s.Section == SecInf.Kerberos && s.Key == "MaxServiceAge" && plain != "0" && Number(s, plain) < 10) return L.T("Erlaubt ist 0 (läuft nie ab) oder mindestens 10 Minuten.");
             return null;
         }
 
@@ -496,10 +496,10 @@ namespace Aducgpc
             var oldSet = new HashSet<string>(Accounts(oldRaw).Select(Sid), StringComparer.OrdinalIgnoreCase);
             var newSet = new HashSet<string>(Accounts(newRaw).Select(Sid), StringComparer.OrdinalIgnoreCase);
             if (KeepAdmins.Contains(s.Key, StringComparer.OrdinalIgnoreCase) && oldSet.Contains(Admins) && !newSet.Contains(Admins))
-                return "Die Administratoren dürfen nicht aus „" + s.Name + "“ entfernt werden, sonst kann sich niemand mehr verwalten (Schutz gegen Aussperren).";
+                return L.T("Die Administratoren dürfen nicht aus „") + s.Name + L.T("“ entfernt werden, sonst kann sich niemand mehr verwalten (Schutz gegen Aussperren).");
             if (DenyRights.Contains(s.Key, StringComparer.OrdinalIgnoreCase))
                 foreach (string sid in newSet.Where(x => IsNoDeny(x) && !oldSet.Contains(x)))
-                    return "„" + WellKnown(sid) + "“ darf nicht in „" + s.Name + "“ eingetragen werden (Schutz gegen Aussperren).";
+                    return L.T("„") + WellKnown(sid) + L.T("“ darf nicht in „") + s.Name + L.T("“ eingetragen werden (Schutz gegen Aussperren).");
             return null;
         }
 
@@ -543,19 +543,21 @@ namespace Aducgpc
         {
             switch (sid)
             {
-                case Admins: return "Administratoren";
-                case Everyone: return "Jeder";
-                case AuthUsers: return "Authentifizierte Benutzer";
-                case Users: return "Benutzer";
-                case "S-1-5-2": return "NETZWERK";
-                case "S-1-5-4": return "INTERAKTIV";
-                case "S-1-5-14": return "REMOTEINTERAKTIV";
-                case "S-1-5-9": return "Domänencontroller der Organisation";
+                case Admins: return L.Pick("Administratoren", "Administrators");
+                case Everyone: return L.Pick("Jeder", "Everyone");
+                case AuthUsers: return L.Pick("Authentifizierte Benutzer", "Authenticated Users");
+                case Users: return L.Pick("Benutzer", "Users");
+                case "S-1-5-2": return L.Pick("NETZWERK", "NETWORK");
+                case "S-1-5-4": return L.Pick("INTERAKTIV", "INTERACTIVE");
+                case "S-1-5-14": return L.Pick("REMOTEINTERAKTIV", "REMOTE INTERACTIVE LOGON");
+                case "S-1-5-9": return L.Pick("Domänencontroller der Organisation", "Enterprise Domain Controllers");
                 default:
                     string rid = sid.Substring(sid.LastIndexOf('-') + 1);
                     if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal)) return sid;
-                    return rid == "512" ? "Domänen-Admins" : rid == "513" ? "Domänen-Benutzer" : rid == "515" ? "Domänencomputer" : rid == "516" ? "Domänencontroller"
-                        : rid == "519" ? "Organisations-Admins" : rid == "498" ? "Schreibgeschützte Domänencontroller der Organisation" : sid;
+                    return rid == "512" ? L.Pick("Domänen-Admins", "Domain Admins") : rid == "513" ? L.Pick("Domänen-Benutzer", "Domain Users")
+                        : rid == "515" ? L.Pick("Domänencomputer", "Domain Computers") : rid == "516" ? L.Pick("Domänencontroller", "Domain Controllers")
+                        : rid == "519" ? L.Pick("Organisations-Admins", "Enterprise Admins")
+                        : rid == "498" ? L.Pick("Schreibgeschützte Domänencontroller der Organisation", "Enterprise Read-only Domain Controllers") : sid;
             }
         }
 
@@ -563,11 +565,11 @@ namespace Aducgpc
         {
             var w = new List<string>();
             if (s.Section == SecInf.RegValues && Risky.Any(r => s.Key.IndexOf(r, StringComparison.OrdinalIgnoreCase) >= 0))
-                w.Add("⚠ Diese Einstellung kann Netzwerk-, Anmelde- oder Remoteverbindungen unterbrechen." + (remote ? " Die eigene Verbindung zu diesem Computer kann abbrechen." : ""));
-            if (s.Key == "ClearTextPassword" && Number(s, newRaw) == 1) w.Add("⚠ Unsicher: Kennwörter werden umkehrbar verschlüsselt gespeichert.");
-            if (s.Key == "EnableAdminAccount" && Number(s, newRaw) == 0) w.Add("⚠ Das eingebaute Administratorkonto wird deaktiviert.");
+                w.Add(L.T("⚠ Diese Einstellung kann Netzwerk-, Anmelde- oder Remoteverbindungen unterbrechen.") + (remote ? L.T(" Die eigene Verbindung zu diesem Computer kann abbrechen.") : ""));
+            if (s.Key == "ClearTextPassword" && Number(s, newRaw) == 1) w.Add(L.T("⚠ Unsicher: Kennwörter werden umkehrbar verschlüsselt gespeichert."));
+            if (s.Key == "EnableAdminAccount" && Number(s, newRaw) == 0) w.Add(L.T("⚠ Das eingebaute Administratorkonto wird deaktiviert."));
             if (s.Kind == SecKind.Accounts && (KeepAdmins.Contains(s.Key, StringComparer.OrdinalIgnoreCase) || DenyRights.Contains(s.Key, StringComparer.OrdinalIgnoreCase)))
-                w.Add("⚠ Anmelderecht: Falsche Einträge können Anmeldungen an diesem Computer verhindern." + (remote ? " Die eigene Verbindung kann abbrechen." : ""));
+                w.Add(L.T("⚠ Anmelderecht: Falsche Einträge können Anmeldungen an diesem Computer verhindern.") + (remote ? L.T(" Die eigene Verbindung kann abbrechen.") : ""));
             return w;
         }
 
@@ -583,7 +585,7 @@ namespace Aducgpc
                     if (d != null && d.Local == null && !d.Locked && !result.Any(c => c.Setting == d))
                     {
                         result.Add(new SecChange(d, "30"));
-                        notes.Add(d.Name + ": nicht definiert → 30 Minuten (wird mit der Sperrschwelle gesetzt, wie in secpol)");
+                        notes.Add(d.Name + L.T(": nicht definiert → 30 Minuten (wird mit der Sperrschwelle gesetzt, wie in secpol)"));
                     }
                 }
             return result;
@@ -599,8 +601,8 @@ namespace Aducgpc
             };
             long? bad = val("LockoutBadCount"), dur = val("LockoutDuration"), reset = val("ResetLockoutCount");
             bool touches = changes.Any(c => (c.Setting.Key == "LockoutDuration" || c.Setting.Key == "ResetLockoutCount") && c.NewRaw != null);
-            if (touches && (bad == null || bad == 0)) return "Sperrdauer und Zählerrücksetzung gelten nur mit einer Kontensperrungsschwelle über 0. Bitte zuerst die Schwelle setzen.";
-            if (dur != null && dur > 0 && reset != null && reset > dur) return "Die Zurücksetzungsdauer des Zählers darf nicht länger als die Kontosperrdauer sein.";
+            if (touches && (bad == null || bad == 0)) return L.T("Sperrdauer und Zählerrücksetzung gelten nur mit einer Kontensperrungsschwelle über 0. Bitte zuerst die Schwelle setzen.");
+            if (dur != null && dur > 0 && reset != null && reset > dur) return L.T("Die Zurücksetzungsdauer des Zählers darf nicht länger als die Kontosperrdauer sein.");
             // Kerberos (nur in GPOs): Dienstticket ≤ Benutzerticket ≤ Erneuerung, wie im Gruppenrichtlinien-Editor
             Func<string, long?> kv = k =>
             {
@@ -611,8 +613,8 @@ namespace Aducgpc
             if (changes.Any(c => c.Setting.Section == SecInf.Kerberos && c.NewRaw != null))
             {
                 long? ticket = kv("MaxTicketAge"), renew = kv("MaxRenewAge"), service = kv("MaxServiceAge");
-                if (ticket > 0 && service > 0 && service > ticket * 60) return "Die Gültigkeit des Diensttickets darf nicht länger sein als die des Benutzertickets.";
-                if (ticket > 0 && renew > 0 && ticket > renew * 24) return "Die Gültigkeit des Benutzertickets darf nicht länger sein als die Zeitspanne für die Erneuerung.";
+                if (ticket > 0 && service > 0 && service > ticket * 60) return L.T("Die Gültigkeit des Diensttickets darf nicht länger sein als die des Benutzertickets.");
+                if (ticket > 0 && renew > 0 && ticket > renew * 24) return L.T("Die Gültigkeit des Benutzertickets darf nicht länger sein als die Zeitspanne für die Erneuerung.");
             }
             return null;
         }
@@ -644,7 +646,7 @@ namespace Aducgpc
                     SecSetting s = settings.FirstOrDefault(x => x.Section == section && string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase))
                         ?? new SecSetting { Section = section, Key = k, Name = k, Kind = section == SecInf.Rights ? SecKind.Accounts : SecKind.Text, Local = c };
                     if (SameRaw(s, b, c)) continue;
-                    if (b == null && section != SecInf.Rights) { notReset.Add(s.Name + " (in der Sicherung nicht definiert)"); continue; }
+                    if (b == null && section != SecInf.Rights) { notReset.Add(s.Name + L.T(" (in der Sicherung nicht definiert)")); continue; }
                     list.Add(new SecChange(s, b ?? ""));
                 }
             }
@@ -665,7 +667,7 @@ namespace Aducgpc
                         ?? new SecSetting { Section = section, Key = k, Name = k, Kind = section == SecInf.Rights ? SecKind.Accounts : SecKind.Text, Local = cur.Get(section, k) };
                     bool differs = !SameRaw(s, s.Local, kv.Value) || (s.Locked && !SameRaw(s, s.Effective, kv.Value));
                     if (!differs) continue;
-                    if (s.Locked && !includeLocked) { skipped.Add(s.Name + " (GPO „" + s.Gpo + "“)"); continue; }
+                    if (s.Locked && !includeLocked) { skipped.Add(s.Name + L.T(" (GPO „") + s.Gpo + L.T("“)")); continue; }
                     list.Add(new SecChange(s, kv.Value));
                 }
             return list;
@@ -716,9 +718,9 @@ namespace Aducgpc
 
         public static string CheckName(string name)
         {
-            if (string.IsNullOrWhiteSpace(name)) return "Bitte einen Namen eingeben.";
+            if (string.IsNullOrWhiteSpace(name)) return L.T("Bitte einen Namen eingeben.");
             if (name.Trim().Length > 80 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Trim().EndsWith(".", StringComparison.Ordinal))
-                return "Der Name darf höchstens 80 Zeichen haben und keine der Zeichen \\ / : * ? \" < > | enthalten.";
+                return L.T("Der Name darf höchstens 80 Zeichen haben und keine der Zeichen \\ / : * ? \" < > | enthalten.");
             return null;
         }
 

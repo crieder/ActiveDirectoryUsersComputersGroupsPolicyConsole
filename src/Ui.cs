@@ -335,8 +335,8 @@ namespace Aducgpc
                 open(true);
             };
             var cm = new ContextMenu();
-            cm.Items.Add(Mi("Öffnen", "Eingabe", (s, e) => open(false)));
-            cm.Items.Add(Mi("Neues Fenster von hier", "Umschalt+Eingabe", (s, e) => open(true)));
+            cm.Items.Add(Mi(L.T("Öffnen"), L.T("Eingabe"), (s, e) => open(false)));
+            cm.Items.Add(Mi(L.T("Neues Fenster von hier"), L.T("Umschalt+Eingabe"), (s, e) => open(true)));
             lv.ContextMenu = cm;
             return cm;
         }

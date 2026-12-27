@@ -17,7 +17,7 @@ namespace Aducgpc
 {
     public class GpoFilter
     {
-        public const string All = "(alle)", LinkedYes = "Verknüpft", LinkedNo = "Nicht verknüpft";
+        public static readonly string All = L.T("(alle)"), LinkedYes = L.T("Verknüpft"), LinkedNo = L.T("Nicht verknüpft");
 
         public string Id { get; set; }
         public string Domain { get; set; }
@@ -69,11 +69,11 @@ namespace Aducgpc
         public string Describe()
         {
             var parts = new List<string>();
-            if (N(Text).Length > 0) parts.Add("Text „" + N(Text) + "“");
-            if (N(Status, All) != All) parts.Add("Status: " + Status);
-            if (N(Wmi, All) != All) parts.Add("WMI-Filter: " + Wmi);
+            if (N(Text).Length > 0) parts.Add(L.T("Text „") + N(Text) + L.T("“"));
+            if (N(Status, All) != All) parts.Add(L.T("Status: ") + Status);
+            if (N(Wmi, All) != All) parts.Add(L.T("WMI-Filter: ") + Wmi);
             if (N(Linked, All) != All) parts.Add(Linked);
-            return parts.Count == 0 ? "ohne Filter" : string.Join(", ", parts);
+            return parts.Count == 0 ? L.T("ohne Filter") : string.Join(", ", parts);
         }
     }
 
@@ -82,8 +82,8 @@ namespace Aducgpc
     {
         public static readonly string[][] All =
         {
-            new[] { "Blau", "#2F6FBF" }, new[] { "Grün", "#3C8D3C" }, new[] { "Gelb", "#D4A017" }, new[] { "Orange", "#E07B24" },
-            new[] { "Rot", "#C0504D" }, new[] { "Violett", "#7A5BB5" }, new[] { "Türkis", "#2A9D8F" }, new[] { "Grau", "#808080" }
+            new[] { L.T("Blau"), "#2F6FBF" }, new[] { L.T("Grün"), "#3C8D3C" }, new[] { L.T("Gelb"), "#D4A017" }, new[] { "Orange", "#E07B24" },
+            new[] { L.T("Rot"), "#C0504D" }, new[] { L.T("Violett"), "#7A5BB5" }, new[] { L.T("Türkis"), "#2A9D8F" }, new[] { L.T("Grau"), "#808080" }
         };
 
         public static Color Of(string hex)
@@ -110,7 +110,7 @@ namespace Aducgpc
             try
             {
                 if (!File.Exists(FilePath)) return new List<GpoFilter>();
-                return new JavaScriptSerializer().Deserialize<List<GpoFilter>>(File.ReadAllText(FilePath, Encoding.UTF8)) ?? new List<GpoFilter>();
+                return (new JavaScriptSerializer().Deserialize<List<GpoFilter>>(File.ReadAllText(FilePath, Encoding.UTF8)) ?? new List<GpoFilter>()).Select(f => Texts(f, false)).ToList();
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -119,7 +119,26 @@ namespace Aducgpc
             return new List<GpoFilter>();
         }
 
-        static void Write(List<GpoFilter> all) { QueryStore.WriteAtomic(FilePath, new JavaScriptSerializer().Serialize(all)); }
+        static void Write(List<GpoFilter> all) { QueryStore.WriteAtomic(FilePath, new JavaScriptSerializer().Serialize(all.Select(f => Texts(f, true)).ToList())); }
+
+        // Feste Auswahltexte stehen in der Datei immer deutsch (wie bis 1.3.0), damit Ansichten einen Sprachwechsel überstehen.
+        static readonly string[] Fixed =
+        {
+            "(alle)", "Keine", "Verknüpft", "Nicht verknüpft", "Benutzerkonfigurationseinstellungen deaktiviert", "Computerkonfigurationseinstellungen deaktiviert", "Alle Einstellungen deaktiviert", "Aktiviert"
+        };
+
+        static GpoFilter Texts(GpoFilter f, bool store)
+        {
+            GpoFilter c = f.Copy();
+            c.Status = Text(c.Status, store); c.Wmi = Text(c.Wmi, store); c.Linked = Text(c.Linked, store);
+            return c;
+        }
+
+        static string Text(string value, bool store)
+        {
+            string german = Fixed.FirstOrDefault(g => (store ? L.T(g) : g) == value);
+            return german == null ? value : store ? german : L.T(german);
+        }
 
         public static List<GpoFilter> For(string domain)
         {
@@ -177,7 +196,7 @@ namespace Aducgpc
         readonly GpoFilter saved;
         readonly TextBox text = new TextBox { Width = 220, VerticalContentAlignment = VerticalAlignment.Center };
         readonly ComboBox status = Combo(), wmi = Combo(), linked = Combo();
-        readonly Button save = new Button { Content = "Speichern", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
+        readonly Button save = new Button { Content = L.T("Speichern"), Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
         readonly ContentControl host = new ContentControl();
         ListView list;
         List<Row> rows;
@@ -195,22 +214,22 @@ namespace Aducgpc
                 pair.Children.Add(el);
                 bar.Children.Add(pair);
             };
-            text.ToolTip = "Begriffe durch Leerzeichen trennen, alle müssen passen. „-Begriff“ schließt aus, * und ? sind Platzhalter.\nGesucht wird in Name, GPO-Status und WMI-Filter.";
-            System.Windows.Automation.AutomationProperties.SetName(text, "Filtertext");
+            text.ToolTip = L.T("Begriffe durch Leerzeichen trennen, alle müssen passen. „-Begriff“ schließt aus, * und ? sind Platzhalter.\nGesucht wird in Name, GPO-Status und WMI-Filter.");
+            System.Windows.Automation.AutomationProperties.SetName(text, L.T("Filtertext"));
             add("Filter:", text);
-            add("GPO-Status:", status);
-            add("WMI-Filter:", wmi);
-            add("Verknüpfung:", linked);
+            add(L.T("GPO-Status:"), status);
+            add(L.T("WMI-Filter:"), wmi);
+            add(L.T("Verknüpfung:"), linked);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-            var reset = new Button { Content = "Zurücksetzen", Padding = new Thickness(10, 1, 10, 1) };
+            var reset = new Button { Content = L.T("Zurücksetzen"), Padding = new Thickness(10, 1, 10, 1) };
             reset.Click += (s, e) => Apply(saved ?? new GpoFilter());
-            reset.ToolTip = saved == null ? "Alle Filter leeren" : "Gespeicherten Filter wiederherstellen";
-            var saveAs = new Button { Content = saved == null ? "Als Tab speichern …" : "Als neuen Tab …", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
+            reset.ToolTip = saved == null ? L.T("Alle Filter leeren") : L.T("Gespeicherten Filter wiederherstellen");
+            var saveAs = new Button { Content = saved == null ? L.T("Als Tab speichern …") : L.T("Als neuen Tab …"), Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
             saveAs.Click += (s, e) => owner.SaveFilterAsTab(node, Current());
             buttons.Children.Add(reset);
             if (saved != null)
             {
-                save.ToolTip = "Den geänderten Filter in diesem Tab speichern";
+                save.ToolTip = L.T("Den geänderten Filter in diesem Tab speichern");
                 save.Click += (s, e) => { GpoFilter f = Current(); f.Id = saved.Id; f.Domain = saved.Domain; f.Name = saved.Name; f.Color = saved.Color; owner.UpdateFilterTab(this, f); };
                 buttons.Children.Add(save);
             }
@@ -218,16 +237,16 @@ namespace Aducgpc
             bar.Children.Add(buttons);
             DockPanel.SetDock(bar, Dock.Top);
             Children.Add(bar);
-            host.Content = Lists.Note("Wird geladen …");
+            host.Content = Lists.Note(L.T("Wird geladen …"));
             Children.Add(host);
 
             text.TextChanged += (s, e) => Refilter();
             foreach (ComboBox c in new[] { status, wmi, linked }) c.SelectionChanged += (s, e) => Refilter();
             linked.ItemsSource = new[] { GpoFilter.All, GpoFilter.LinkedYes, GpoFilter.LinkedNo };
             status.ItemsSource = new[] { GpoFilter.All }.Concat(new[] { 0, 1, 2, 3 }.Select(Ad.GpoStatus)).ToList();
-            wmi.ItemsSource = new[] { GpoFilter.All, "Keine" };
+            wmi.ItemsSource = new[] { GpoFilter.All, L.T("Keine") };
             Apply(saved ?? new GpoFilter());
-            SetCount("Wird geladen …");
+            SetCount(L.T("Wird geladen …"));
 
             MainWindow.Run(() =>
             {
@@ -236,7 +255,7 @@ namespace Aducgpc
                 var r = owner.ChildrenOf(node).Select(c =>
                 {
                     GpoInfo g = dir.GetGpo(c.Dn);
-                    Row row = Row.ForNode(c, "Gruppenrichtlinienobjekt");
+                    Row row = Row.ForNode(c, L.T("Gruppenrichtlinienobjekt"));
                     int n;
                     row.Status = g.Status; row.Wmi = dir.WmiName(g); row.Changed = g.Changed; row.Created = g.Created;
                     row.Links = counts.TryGetValue(g.Guid ?? "", out n) ? n : 0;
@@ -245,15 +264,15 @@ namespace Aducgpc
                 return Tuple.Create(r, wmiNames);
             }, t =>
             {
-                if (t.IsFaulted) { host.Content = Lists.Note("Fehler beim Lesen: " + t.Exception.GetBaseException().Message); SetCount(""); return; }
+                if (t.IsFaulted) { host.Content = Lists.Note(L.T("Fehler beim Lesen: ") + t.Exception.GetBaseException().Message); SetCount(""); return; }
                 rows = t.Result.Item1;
                 GpoFilter keep = Current();
-                wmi.ItemsSource = new[] { GpoFilter.All, "Keine" }.Concat(t.Result.Item2).ToList();
+                wmi.ItemsSource = new[] { GpoFilter.All, L.T("Keine") }.Concat(t.Result.Item2).ToList();
                 loading = true;
                 Select(wmi, keep.Wmi);
                 loading = false;
-                list = Lists.Make(rows, new Col("Name", "Name", 260, true), new Col("GPO-Status", "Status", 250), new Col("WMI-Filter", "Wmi", 130),
-                    new Col("Verknüpfungen", "Links", 95), new Col("Geändert", "Changed", 130), new Col("Erstellt", "Created", 130));
+                list = Lists.Make(rows, new Col("Name", "Name", 260, true), new Col(L.T("GPO-Status"), "Status", 250), new Col(L.T("WMI-Filter"), "Wmi", 130),
+                    new Col(L.T("Verknüpfungen"), "Links", 95), new Col(L.T("Geändert"), "Changed", 130), new Col(L.T("Erstellt"), "Created", 130));
                 owner.WireNodeList(list);
                 host.Content = list;
                 Refilter();
@@ -305,7 +324,7 @@ namespace Aducgpc
             ICollectionView view = CollectionViewSource.GetDefaultView(list.ItemsSource);
             view.Filter = o => f.Matches((Row)o);
             int shown = rows.Count(f.Matches);
-            SetCount(shown == rows.Count ? rows.Count + " GPOs" : shown + " von " + rows.Count + " GPOs");
+            SetCount(shown == rows.Count ? rows.Count + " GPOs" : shown + L.Pick(" von ", " of ") + rows.Count + " GPOs");
         }
 
         // Nach dem Speichern: der Tab hat jetzt diesen Filter als Stand.
@@ -328,9 +347,9 @@ namespace Aducgpc
             };
             var panel = new StackPanel { Margin = new Thickness(14) };
             var box = new TextBox { Width = 320, Margin = new Thickness(0, 4, 0, 12), Text = f.Name ?? "" };
-            panel.Children.Add(new TextBlock { Text = "Name des Tabs:" });
+            panel.Children.Add(new TextBlock { Text = L.T("Name des Tabs:") });
             panel.Children.Add(box);
-            panel.Children.Add(new TextBlock { Text = "Farbe:" });
+            panel.Children.Add(new TextBlock { Text = L.T("Farbe:") });
             var colors = new WrapPanel { Margin = new Thickness(0, 4, 0, 8), Width = 330 };
             string chosen = f.Color ?? TabColors.All[0][1];
             foreach (string[] c in TabColors.All)
@@ -347,7 +366,7 @@ namespace Aducgpc
             panel.Children.Add(colors);
             panel.Children.Add(new TextBlock { Text = "Filter: " + f.Describe(), Foreground = Glyphs.Dark, TextWrapping = TextWrapping.Wrap, MaxWidth = 330, Margin = new Thickness(0, 0, 0, 12) });
             var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "Abbrechen", Width = 80, IsCancel = true };
+            var cancel = new Button { Content = L.T("Abbrechen"), Width = 80, IsCancel = true };
             ok.Click += (s, e) =>
             {
                 if (box.Text.Trim().Length == 0) { box.Focus(); return; }

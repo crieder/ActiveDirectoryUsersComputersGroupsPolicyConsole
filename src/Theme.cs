@@ -29,12 +29,27 @@ namespace Aducgpc
         public static void Init()
         {
             try { ThemeMode m; if (Enum.TryParse(File.ReadAllText(SettingsFile).Trim(), out m)) Mode = m; } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, e) => TitleBar((Window)s)));
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, e) => { TitleBar((Window)s); Fit((Window)s); }));
             SystemEvents.UserPreferenceChanged += (s, e) =>
             {
                 if (Mode == ThemeMode.System && Application.Current != null) Application.Current.Dispatcher.BeginInvoke(new Action(Apply));
             };
             Apply();
+        }
+
+        // Bei starker Vergrößerung (z. B. 200 % auf 1920 × 1080) sind manche Fenster größer als der Bildschirm: verkleinern und hineinschieben.
+        // WorkArea gilt nur für den Hauptbildschirm; Fenster, deren Mitte auf einem anderen liegt, bleiben unverändert.
+        static void Fit(Window w)
+        {
+            if (w.WindowState != WindowState.Normal) return;
+            double width = w.ActualWidth, height = w.ActualHeight;
+            var primary = new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+            if (!primary.Contains(w.Left + width / 2, w.Top + height / 2)) return;
+            Rect area = SystemParameters.WorkArea;
+            if (width > area.Width) { w.MinWidth = Math.Min(w.MinWidth, area.Width); w.Width = width = area.Width; }
+            if (height > area.Height) { w.MinHeight = Math.Min(w.MinHeight, area.Height); w.Height = height = area.Height; }
+            w.Left = Math.Max(area.Left, Math.Min(w.Left, area.Right - width));
+            w.Top = Math.Max(area.Top, Math.Min(w.Top, area.Bottom - height));
         }
 
         public static void Set(ThemeMode m, bool save = true)
@@ -122,9 +137,9 @@ namespace Aducgpc
             var choices = new List<KeyValuePair<string, MessageBoxResult>>();
             switch (buttons)
             {
-                case MessageBoxButton.OKCancel: choices.Add(Pair("OK", MessageBoxResult.OK)); choices.Add(Pair("Abbrechen", MessageBoxResult.Cancel)); break;
-                case MessageBoxButton.YesNo: choices.Add(Pair("Ja", MessageBoxResult.Yes)); choices.Add(Pair("Nein", MessageBoxResult.No)); break;
-                case MessageBoxButton.YesNoCancel: choices.Add(Pair("Ja", MessageBoxResult.Yes)); choices.Add(Pair("Nein", MessageBoxResult.No)); choices.Add(Pair("Abbrechen", MessageBoxResult.Cancel)); break;
+                case MessageBoxButton.OKCancel: choices.Add(Pair("OK", MessageBoxResult.OK)); choices.Add(Pair(L.T("Abbrechen"), MessageBoxResult.Cancel)); break;
+                case MessageBoxButton.YesNo: choices.Add(Pair(L.T("Ja"), MessageBoxResult.Yes)); choices.Add(Pair(L.T("Nein"), MessageBoxResult.No)); break;
+                case MessageBoxButton.YesNoCancel: choices.Add(Pair(L.T("Ja"), MessageBoxResult.Yes)); choices.Add(Pair(L.T("Nein"), MessageBoxResult.No)); choices.Add(Pair(L.T("Abbrechen"), MessageBoxResult.Cancel)); break;
                 default: choices.Add(Pair("OK", MessageBoxResult.OK)); break;
             }
             MessageBoxResult cancel = buttons == MessageBoxButton.YesNo ? MessageBoxResult.No : buttons == MessageBoxButton.OK ? MessageBoxResult.OK : MessageBoxResult.Cancel;
