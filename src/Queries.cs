@@ -137,14 +137,19 @@ namespace Aducgpc
             Children.Add(head);
             list = Lists.Make(new List<Row>(), new Col("Name", "Name", 240, true), new Col(L.T("Typ"), "Type", 180), new Col(L.T("Ordner"), "Path", 280), new Col(L.T("Beschreibung"), "Description", 260));
             Children.Add(list);
-            ContextMenu cm = Lists.WireOpen(list, shift =>
+            ContextMenu cm = Lists.WireOpen(list, mode =>
             {
                 var r = list.SelectedItem as Row;
                 if (r == null) return;
-                if (shift || r.Obj.IsContainer) owner.OpenWindowForObject(r.Obj);
+                if (mode != OpenMode.Here || r.Obj.IsContainer) owner.OpenObject(r.Obj, mode == OpenMode.Here ? OpenMode.Tab : mode);
                 else owner.ShowProperties(r.Obj.Dn);
             });
             cm.Items.Add(Lists.Mi(L.T("Eigenschaften"), null, (s, e) => { var r = list.SelectedItem as Row; if (r != null) owner.ShowProperties(r.Obj.Dn); }));
+            cm.Opened += (s, e) =>
+            {
+                var r = list.SelectedItem as Row;
+                Lists.EnableItems(cm, r != null, r != null && r.Obj.IsContainer);
+            };
             owner.AttachObjectMenu(cm, () => { var r = list.SelectedItem as Row; return r == null ? null : r.Obj; }, () => q.BaseDn);
             SetCount(L.T("Wird ausgeführt …"));
             MainWindow.Run(() => dir.Query(q.BaseDn, QueryStore.Expand(q.Filter, DateTime.Now), q.Subtree), t =>
@@ -184,7 +189,7 @@ namespace Aducgpc
             cm.Items.Add(Lists.Mi(L.T("Abfrage löschen"), null, (s, e) =>
             {
                 if (Msg.Show(this, L.T("Gespeicherte Abfrage „") + cur.Name + L.T("“ löschen?\n(Nur die Abfrage auf diesem PC; im Active Directory ändert sich nichts.)"), "ADUCGPC",
-                        MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK)
+                        MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, L.T("Löschen")) == MessageBoxResult.OK)
                     SaveQuery(() => QueryStore.Remove(cur.Id));
             }));
         }
@@ -194,6 +199,7 @@ namespace Aducgpc
             try { save(); }
             catch (Exception ex) { Msg.Show(this, L.T("Die Abfragen ließen sich nicht speichern:\n") + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             foreach (MainWindow w in Application.Current.Windows.OfType<MainWindow>()) w.ReloadQueries();
+            ReloadAreas(null, NodeKind.Query, NodeKind.QueriesFolder);
         }
 
         // Ordner „Gespeicherte Abfragen“ neu laden; war eine Abfrage gewählt, bleibt sie gewählt (falls noch vorhanden).

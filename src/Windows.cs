@@ -19,17 +19,21 @@ namespace Aducgpc
         readonly TextBlock path = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly Button up;
         string listDn, focusDn;
+        bool takeKeyboard = true;
+
+        public string ShownDn { get { return listDn; } }
+
+        public override object State
+        {
+            get { return Tuple.Create(listDn, SelectedObject == null ? null : SelectedObject.Dn, IsKeyboardFocusWithin); }
+        }
 
         public ContentView(MainWindow owner, DirectoryBase dir, Node node, string focusDn) : base(owner)
         {
             this.dir = dir; this.node = node; this.focusDn = focusDn;
             var bar = new DockPanel { Margin = new Thickness(4, 4, 4, 2) };
-            up = new Button
-            {
-                Content = Glyphs.Icon("", Glyphs.Dark), ToolTip = L.T("Übergeordneter Ordner"), Padding = new Thickness(6, 2, 0, 2),
-                Margin = new Thickness(0, 0, 8, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0)
-            };
-            up.Click += (s, e) => { if (!Ad.SameDn(listDn, node.Dn)) Load(Ad.Parent(listDn)); };
+            up = MainWindow.SymbolButton(Glyphs.Up, L.T("Übergeordneter Ordner"), () => { if (!Ad.SameDn(listDn, node.Dn)) Load(Ad.Parent(listDn)); });
+            up.Margin = new Thickness(0, 0, 6, 0);
             DockPanel.SetDock(up, Dock.Left);
             bar.Children.Add(up);
             bar.Children.Add(path);
@@ -39,7 +43,15 @@ namespace Aducgpc
             list = Lists.Make(new List<Row>(), new Col("Name", "Name", 280, true), new Col(L.T("Typ"), "Type", 220), new Col(L.T("Beschreibung"), "Description", 420));
             Children.Add(list);
             Wire();
-            Load(node.Dn);
+            var before = area.TakeState() as Tuple<string, string, bool>;
+            if (before == null) { Load(node.Dn); return; }
+            // Neu geladen: derselbe Ordner und dieselbe Markierung; die Tastatur bleibt, wo sie war.
+            string folder = before.Item1;
+            if (!Ad.SameDn(folder, node.Dn))
+                try { if (dir.Get(folder) == null) folder = node.Dn; } catch (Exception) { folder = node.Dn; }
+            this.focusDn = before.Item2;
+            takeKeyboard = before.Item3;
+            Load(folder);
         }
 
         public AdObject SelectedObject
@@ -50,17 +62,17 @@ namespace Aducgpc
         void Load(string dn)
         {
             listDn = dn;
-            up.IsEnabled = !Ad.SameDn(dn, node.Dn);
+            Tips.Enable(up, !Ad.SameDn(dn, node.Dn), L.T("Das ist die oberste Stelle dieses Bereichs."));
             path.Text = Ad.Canonical(dn);
-            owner.ShowAddress(dn);
+            if (area.Active) owner.ShowAddress(dn);
             list.ItemsSource = null;
             SetCount(L.T("Wird geladen …"));
-            MainWindow.Run(() => dir.Children(dn), t =>
+            MainWindow.Run(() => dir.Children(dn).Where(o => ViewSettings.Advanced || !o.AdvancedOnly)
+                .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList(), t =>
             {
                 if (dn != listDn) return;
                 if (t.IsFaulted) { SetCount(L.T("Fehler: ") + t.Exception.GetBaseException().Message); return; }
-                List<Row> rows = t.Result.Where(o => ViewSettings.Advanced || !o.AdvancedOnly)
-                    .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).Select(Row.ForObject).ToList();
+                List<Row> rows = t.Result;
                 list.ItemsSource = rows;
                 SetCount(rows.Count + (rows.Count == 1 ? L.T(" Objekt") : L.T(" Objekte")));
                 if (focusDn != null)
@@ -71,7 +83,7 @@ namespace Aducgpc
                     {
                         list.SelectedItem = hit;
                         list.ScrollIntoView(hit);
-                        Dispatcher.BeginInvoke(new Action(() =>
+                        if (takeKeyboard) Dispatcher.BeginInvoke(new Action(() =>
                         {
                             var it = list.ItemContainerGenerator.ContainerFromItem(hit) as ListViewItem;
                             if (it != null) it.Focus();
@@ -85,28 +97,29 @@ namespace Aducgpc
         public void Navigate(string dn, string focus)
         {
             focusDn = focus;
+            takeKeyboard = true;
             Load(dn);
         }
 
-        void Open(bool newWindow)
+        void Open(OpenMode mode)
         {
             AdObject o = SelectedObject;
             if (o == null) return;
-            if (newWindow) { owner.OpenWindowForObject(o); return; }
+            if (mode != OpenMode.Here) { owner.OpenObject(o, mode); return; }
             if (!o.IsContainer) { owner.ShowProperties(o.Dn); return; }
-            if (Ad.SameDn(listDn, node.Dn) && owner.TrySelectTreeChild(o.Dn)) return;
+            if (area.Active && Ad.SameDn(listDn, node.Dn) && owner.TrySelectTreeChild(o.Dn)) return;
             Load(o.Dn);
         }
 
         void Wire()
         {
-            list.SelectionChanged += (s, e) => owner.ShowAddress(SelectedObject != null ? SelectedObject.Dn : listDn);
+            list.SelectionChanged += (s, e) => { if (area.Active) owner.ShowAddress(SelectedObject != null ? SelectedObject.Dn : listDn); };
             list.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && up.IsEnabled) { e.Handled = true; Load(Ad.Parent(listDn)); } };
             ContextMenu cm = Lists.WireOpen(list, Open);
             cm.Items.Add(Lists.Mi(L.T("Eigenschaften"), null, (s, e) => { if (SelectedObject != null) owner.ShowProperties(SelectedObject.Dn); }));
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi(L.T("Distinguished Name kopieren"), null, (s, e) => { if (SelectedObject != null) MainWindow.CopyText(SelectedObject.Dn); }));
-            cm.Opened += (s, e) => { bool any = SelectedObject != null; foreach (MenuItem m in cm.Items.OfType<MenuItem>()) m.IsEnabled = any; };
+            cm.Opened += (s, e) => { AdObject o = SelectedObject; Lists.EnableItems(cm, o != null, o != null && o.IsContainer); };
             owner.AttachObjectMenu(cm, () => SelectedObject, () => listDn);
         }
     }
@@ -169,6 +182,7 @@ namespace Aducgpc
             cm.Opened += (s, e) =>
             {
                 bool gpo = Ad.IsGpo(Selected);
+                Lists.EnableItems(cm, Selected != null, gpo || (Selected != null && Selected.IsContainer));
                 props.Visibility = show.Visibility = gpo ? Visibility.Collapsed : Visibility.Visible;
                 links.Visibility = gpo ? Visibility.Visible : Visibility.Collapsed;
             };
@@ -180,6 +194,7 @@ namespace Aducgpc
             dock.Children.Add(list);
             Content = dock;
             Loaded += (s, e) => name.Focus();
+            KeyDown += (s, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = true; Close(); } };
         }
 
         AdObject Selected { get { var r = list.SelectedItem as Row; return r == null ? null : r.Obj; } }
@@ -212,16 +227,15 @@ namespace Aducgpc
             return r;
         }
 
-        void Open(bool newWindow)
+        void Open(OpenMode mode)
         {
             AdObject o = Selected;
             if (o == null) return;
             if (Ad.IsGpo(o))
             {
-                if (newWindow) owner.OpenWindow(new Node { Kind = NodeKind.Gpo, Title = Ad.Label(o), Dn = o.Dn, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
-                else owner.ShowGpo(o.Dn, null);
+                owner.OpenGpo(o.Dn, Ad.Label(o), mode);
             }
-            else if (newWindow) owner.OpenWindowForObject(o);
+            else if (mode != OpenMode.Here) owner.OpenObject(o, mode);
             else if (o.IsContainer) owner.NavigateTo(o);
             else owner.ShowProperties(o.Dn);
         }
@@ -232,9 +246,9 @@ namespace Aducgpc
     {
         static readonly string[][] Topics =
         {
-            new[] { L.T("Baum und Fenster"), L.T("Links der Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs; „Inhalt“ zeigt die Objekte wie in ADUC. Umschalt+Klick, Umschalt+Eingabe oder „Neues Fenster von hier“ öffnet ein neues Fenster ab dieser Stelle. F5 aktualisiert.") },
+            new[] { L.T("Tabs, Fenster und dritte Spalte"), L.T("Links der Baum, in der Mitte die geöffneten Bereiche als Tabs, darunter ihre Ansichten; „Inhalt“ zeigt die Objekte wie in ADUC. Jeder Bereich lässt sich mehrmals öffnen: Strg+Klick, Strg+Eingabe oder ein Klick mit dem Mausrad öffnet einen neuen Tab, Umschalt+Klick oder Umschalt+Eingabe ein neues Fenster. Strg+T öffnet den aktiven Tab noch einmal, Strg+W oder Entf schließt ihn. Strg+Tab wechselt zum nächsten Tab, Alt+Bild ab zur nächsten Ansicht, F6 zur nächsten Spalte; mit Umschalt bzw. Bild auf geht es zurück. „Rechts anpinnen“ (Rechtsklick oder Strg+Umschalt+P) legt einen Bereich in die dritte Spalte, zum Beispiel die Gruppenrichtlinienobjekte. Dort bleibt er stehen und ist beim nächsten Start wieder da. Ein Klick auf den Namen klappt ihn zu und wieder auf. Strg+3 blendet die Spalte ein und aus. F5 aktualisiert.") },
             new[] { L.T("Suchen und Adressfeld"), L.T("Strg+F sucht wie in ADUC nach Benutzern, Kontakten, Gruppen, Computern oder Gruppenrichtlinienobjekten (Anzeigename oder GUID), in der ganzen Domäne oder im aktuellen Container; Doppelklick öffnet die Eigenschaften bzw. das GPO, „Im Hauptfenster zeigen“ springt zum Objekt, bei GPOs „Verknüpfungen zeigen“ zum Tab „Bereich“. In Listen und im Baum springt die Markierung beim Tippen zum ersten passenden Eintrag; schnell getippte Buchstaben gelten als Anfang, nach einer Sekunde Pause beginnt die Suche neu. Das Adressfeld (Strg+L) zeigt den Distinguished Name des angezeigten Containers bzw. Objekts zum Markieren und Kopieren. Eingabe + Eingabetaste springt dorthin: ein DN (Groß-/Kleinschreibung und Leerzeichen egal, fehlende DC-Teile ergänzt ADUCGPC), corp.test/Firma/Vertrieb, Firma/Vertrieb oder ein einzelner (Teil-)Name; bei mehreren Treffern erscheint eine Vorschlagsliste. Gibt es den Pfad nicht, zeigt ADUCGPC den nächsthöheren vorhandenen Container und markiert das Feld rot.") },
-            new[] { L.T("Änderungen"), L.T("Jede Änderung zeigt vorher, was geändert wird, und läuft erst nach „OK“. Sie wird vorher und mit Ergebnis protokolliert (") + GpoWriter.LogFile + L.T("); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUCGPC nie. Fehlen Deinem Konto die Rechte, meldet ADUCGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUCGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUCGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller.") },
+            new[] { L.T("Änderungen"), L.T("Jede Änderung zeigt vorher, was geändert wird, und läuft erst, wenn Du sie bestätigst. Sie wird vorher und mit Ergebnis protokolliert (") + GpoWriter.LogFile + L.T("); lässt sich das Protokoll nicht schreiben, unterbleibt sie. Geheime Werte (Kennwörter, LAPS) zeigt und protokolliert ADUCGPC nie. Fehlen Deinem Konto die Rechte, meldet ADUCGPC das. Hat jemand das Objekt inzwischen geändert, schreibt ADUCGPC nichts und zeigt den neuen Stand. Gelingt eine Änderung aus mehreren Schritten nur zum Teil, sagt die Meldung genau, was schon geschrieben ist. Domänencontroller, krbtgt und systemkritische Objekte (z. B. Administrator) lassen sich nicht löschen, verschieben, aktivieren oder deaktivieren. Bei Domänencontrollern und krbtgt ändert ADUCGPC nur Beschreibung, Anmerkungen, Standort, Anzeigename und Kommentar; kein Konto wird per Attribut zum Domänencontroller.") },
             new[] { L.T("Neu anlegen"), L.T("Rechtsklick auf Domäne, OU oder Container → Neu: Organisationseinheit, Benutzer, Gruppe, Kontakt, Computer. Ein Kontakt hat kein Konto, nur Namen und Anzeigename. Beim Computer: wer ihn in die Domäne aufnehmen darf, Prä-Windows 2000 und die Vorab-Bereitstellung mit GUID/UUID oder MAC-Adresse (WDS). Ein neues Computerkonto erhält ein Zufallskennwort; nur mit „Prä-Windows 2000“ ist es wie in ADUC der Name in Kleinbuchstaben. Namen prüft ADUCGPC vor dem Anlegen, etwas strenger als ADUC: Computer höchstens 15 Zeichen, nur Buchstaben, Ziffern und Bindestrich (kein Unterstrich, wegen DNS); Anmeldenamen höchstens 20, Gruppennamen höchstens 64 Zeichen.") },
             new[] { L.T("Eigenschaften"), L.T("Doppelklick auf ein Objekt. Benutzer: Allgemein, Adresse, Konto (Anmeldename, Anmeldezeiten, „Anmelden an“, Entsperren, Kontooptionen, Ablaufdatum), Profil, Rufnummern, Organisation. Gruppen, Computer und OUs: Allgemein und „Verwaltet von“. Änderungen mit „Übernehmen“ oder „OK“.") },
             new[] { L.T("Attribut-Editor"), L.T("Im Eigenschaften-Fenster: alle Attribute des Objekts, auf Wunsch nur die mit Werten. Doppelklick bearbeitet; ADUCGPC prüft das Format (Zahl, Datum, Hex, DN …). Bei mehrwertigen Attributen (z. B. member) schreibt ADUCGPC nur die hinzugefügten und entfernten Werte; alle übrigen bleiben unberührt, auch bei Gruppen mit mehr als 1500 Mitgliedern. Vor dem Leeren eines Attributs sichert ADUCGPC die alten Werte im Ordner „Wertesicherung“ neben dem Protokoll; ab zwei Werten fragt es ein zweites Mal. Was Dein Konto nicht schreiben darf, bleibt gesperrt. Wie in ADSIEdit lassen sich auch Systemobjekte wie „RID Set“ oder „NTDS Settings“ bearbeiten; dort nur mit genauer Kenntnis ändern.") },
@@ -242,7 +256,7 @@ namespace Aducgpc
             new[] { L.T("Gespeicherte Abfragen"), L.T("Im Baum unter „Gespeicherte Abfragen“: Rechtsklick → Neue Abfrage. Vorlagen (z. B. deaktivierte Konten, seit 90 Tagen nicht angemeldet) oder ein eigener LDAP-Filter. {TAGE:n} steht beim Ausführen für „vor n Tagen“. Export und Import als Datei; gespeichert wird nur auf diesem PC.") },
             new[] { L.T("GPO-Delegierung"), L.T("Im Tab „Delegierung“ eines GPO stehen wie in der Gruppenrichtlinienverwaltung die Gruppen und Benutzer mit ihrer Berechtigungsstufe: Lesen, Einstellungen bearbeiten oder Einstellungen bearbeiten, löschen, Sicherheit ändern. „Hinzufügen“, „Berechtigung ändern“ und „Entfernen“ sichern das GPO vorher. Einträge aus der Sicherheitsfilterung („Lesen (durch Sicherheitsfilterung)“) änderst Du im Tab „Bereich“; SYSTEM und die Domänencontroller bleiben, benutzerdefinierte und geerbte Rechte änderst Du in der Gruppenrichtlinienverwaltung. Ohne GPMC zeigt der Tab die einzelnen Rechte nur an.") },
             new[] { L.T("Gruppenrichtlinien"), L.T("GPOs erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, WMI- und Sicherheitsfilter, Sicherung und Wiederherstellung, Administrative Vorlagen. Im Tab „Sicherheit“ eines GPO: Kontorichtlinien mit Kerberos, Überwachung, Benutzerrechte, Sicherheitsoptionen und die erweiterte Überwachung (Unterkategorien) anzeigen und ändern; „Diese Richtlinieneinstellung definieren“ abwählen entfernt einen Wert aus dem GPO. Dieselben Sperren gegen Aussperren wie bei der lokalen Richtlinie. Vor jeder Änderung an einem bestehenden GPO legt ADUCGPC eine Sicherung an (außer beim Wiederherstellen aus einer Sicherung). Änderungen an GPOs und Verknüpfungen brauchen die Gruppenrichtlinienverwaltung (RSAT). „Bearbeiten …“ öffnet den Gruppenrichtlinienverwaltungs-Editor (RSAT).") },
-            new[] { L.T("Sprache und Darstellung"), L.T("Ansicht → Sprache (Language): Wie System, Deutsch oder English, gilt ab dem nächsten Start. Ansicht → Darstellung: Wie System, Hell oder Dunkel.") }
+            new[] { L.T("Sprache und Darstellung"), L.T("Ansicht → Sprache (Language): System, Deutsch oder English, gilt ab dem nächsten Start. Ansicht → Darstellung: Hell, Dunkel oder System.") }
         };
 
         public static void Show(Window owner)
@@ -256,7 +270,7 @@ namespace Aducgpc
             foreach (string[] t in Topics)
             {
                 p.Children.Add(new TextBlock { Text = t[0], FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 6, 0, 2) });
-                p.Children.Add(new TextBlock { Text = t[1], TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+                p.Children.Add(Lists.Wrapped(t[1], 6));
             }
             var close = new Button { Content = L.T("Schließen"), Width = 90, IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8) };
             close.Click += (s, e) => w.Close();

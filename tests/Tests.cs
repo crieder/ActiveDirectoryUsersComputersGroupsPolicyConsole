@@ -20,6 +20,56 @@ namespace Aducgpc
             Check(Equals(expected, actual), what + " – erwartet „" + expected + "“, erhalten „" + actual + "“");
         }
 
+        // Angepinnte Bereiche: speichern, laden, Weg im Baum wiederfinden; beschädigte Datei stört nicht.
+        static double Contrast(System.Windows.ResourceDictionary d, string a, string b)
+        {
+            Func<string, double> lum = n =>
+            {
+                System.Windows.Media.Color c = ((System.Windows.Media.SolidColorBrush)d["B." + n]).Color;
+                Func<byte, double> f = x => { double v = x / 255.0; return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); };
+                return 0.2126 * f(c.R) + 0.7152 * f(c.G) + 0.0722 * f(c.B);
+            };
+            double x1 = lum(a), x2 = lum(b);
+            return (Math.Max(x1, x2) + 0.05) / (Math.Min(x1, x2) + 0.05);
+        }
+
+        static void PinTests()
+        {
+            string file = PinStore.FilePath;
+            PinStore.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aducgpc-test-ansicht-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                var dom = new DomainInfo { Dns = "corp.test", Nc = "DC=corp,DC=test" };
+                var root = new Node { Kind = NodeKind.Root, Title = "ADUCGPC" };
+                var domain = new Node { Kind = NodeKind.Domain, Title = "corp.test", Dn = dom.Nc, Domain = dom };
+                var gpos = new Node { Kind = NodeKind.GposFolder, Title = "Gruppenrichtlinienobjekte", Dn = "CN=Policies,CN=System," + dom.Nc, Domain = dom };
+                Func<Node, List<Node>> children = n => n == root ? new List<Node> { domain } : n == domain ? new List<Node> { gpos } : new List<Node>();
+
+                Eq(0, PinStore.Load("corp.test").Pins.Count, "Anpinnen: ohne Datei leer");
+                var p = new PinLayout { Visible = true, Width = 410, Maximized = true, Bounds = new[] { 10.0, 20, 1200, 800 }, Tree = 280 };
+                p.Pins.Add(PinStore.Entry(new List<Node> { root, domain, gpos }, gpos, "Inhalt"));
+                p.Pins.Add(PinStore.Entry(null, domain, null));
+                p.Pins[1].Folded = true; p.Pins[1].Share = 1.4;
+                PinStore.Save("corp.test", p);
+                PinStore.Save("andere.test", new PinLayout());
+                PinLayout q = PinStore.Load("CORP.TEST");
+                Check(!q.Pins[0].Folded && q.Pins[1].Folded && q.Pins[1].Share == 1.4, "Anpinnen: Zuklappen und Höhe gemerkt");
+                Check(q.Visible && q.Width == 410 && q.Maximized && q.Bounds.Length == 4 && q.Tree == 280 && q.Pins.Count == 2, "Anpinnen: gespeichert und je Gesamtstruktur geladen");
+                Check(q.Pins[0].InTree && q.Pins[0].View == "Inhalt" && !q.Pins[1].InTree, "Anpinnen: Weg und Ansicht erhalten");
+                List<Node> path = PinStore.Resolve(q.Pins[0], root, children);
+                Check(path != null && path.Count == 3 && path[2] == gpos, "Anpinnen: Weg im Baum gefunden");
+                gpos.Title = "Group Policy Objects";
+                Check(PinStore.Resolve(q.Pins[0], root, children) != null, "Anpinnen: anderer Titel (Sprache, Umbenennen) stört nicht");
+                gpos.Dn = "CN=Weg";
+                Check(PinStore.Resolve(q.Pins[0], root, children) == null, "Anpinnen: verschwundener Bereich erkannt");
+                Check(MainWindow.Match(domain, new Node { Kind = NodeKind.Domain, Dn = "dc=CORP,dc=test" }) && !MainWindow.Match(domain, gpos), "Knotenvergleich ohne Titel");
+                System.IO.File.WriteAllText(PinStore.FilePath, "{kaputt");
+                Eq(0, PinStore.Load("corp.test").Pins.Count, "Anpinnen: beschädigte Datei wird übergangen");
+            }
+            finally { System.IO.File.Delete(PinStore.FilePath); PinStore.FilePath = file; }
+            Eq(Tips.Labels.Count(), Tips.Labels.Distinct().Count(), "Mouse-Over: jede Beschriftung nur einmal");
+        }
+
         // Fremde Änderungen zwischen Öffnen und Schreiben: abgewiesen mit Text; ohne fremde Änderung nie eine Meldung.
         static void StaleChecks(MockDirectory m, AdmxPolicy sperre, AdmxPolicy updates)
         {
@@ -1026,17 +1076,38 @@ namespace Aducgpc
             {
                 try
                 {
-                    using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Dunkel.xaml"))
-                        keys = ((System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(s)).Count;
+                    System.Windows.ResourceDictionary style = Theme.Load();
+                    Tips.Attach(style);
+                    keys = style.Count;
+                    foreach (string k in new[] { "BereichTabs", "BereichTab", "SymbolKnopf", "SymbolSchalter", "PfeilKnopf", "TabSchliessen", "TabListe", "HauptKnopf", "GefahrKnopf" })
+                        if (!style.Contains(k)) xamlError = "fehlt: " + k;
+                    // Jede in den Vorlagen verwendete Farbe steht in der Farbtabelle, hell wie dunkel.
+                    string xaml;
+                    using (var r = new System.IO.StreamReader(typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Stil.xaml"))) xaml = r.ReadToEnd();
+                    foreach (bool dark in new[] { false, true })
+                    {
+                        System.Windows.ResourceDictionary colors = Theme.Colors(dark, false);
+                        foreach (System.Text.RegularExpressions.Match m2 in System.Text.RegularExpressions.Regex.Matches(xaml, @"DynamicResource (B\.\w+)"))
+                            if (!colors.Contains(m2.Groups[1].Value)) xamlError = "Farbe fehlt: " + m2.Groups[1].Value;
+                        foreach (string[] p in new[] { new[] { "Text", "4.5" }, new[] { "Text2", "4.5" }, new[] { "Line", "3" }, new[] { "Disabled", "3" }, new[] { "Accent", "3" } })
+                            foreach (string fill in new[] { "Bar", "Panel", "Window", "Control" })
+                            {
+                                double c = Contrast(colors, p[0], fill);
+                                if (c < double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture)) xamlError = "Kontrast " + p[0] + "/" + fill + (dark ? " dunkel " : " hell ") + c.ToString("0.00");
+                            }
+                        foreach (string p in new[] { "OnSelect/Select", "OnIdle/Idle", "OnPressed/Pressed", "OnMainPressed/MainPressed", "OnAccent/Accent", "OnDanger/Danger", "Text/Hover", "Text2/Tip" })
+                            if (Contrast(colors, p.Split('/')[0], p.Split('/')[1]) < 4.5) xamlError = "Kontrast " + p + (dark ? " dunkel" : " hell");
+                    }
                 }
-                catch (Exception ex) { xamlError = ex.Message; }
+                catch (Exception ex) { xamlError = ex.ToString(); }
             });
             sta.SetApartmentState(System.Threading.ApartmentState.STA); sta.Start(); sta.Join();
-            Check(xamlError == null && keys > 30, "Dunkel.xaml lädt (" + keys + " Einträge) " + xamlError);
+            Check(xamlError == null && keys > 40, "Stil.xaml lädt, Farben und Kontraste (" + keys + " Einträge) " + xamlError);
+            PinTests();
             Glyphs.SetDark(true);
             Eq("#FFE0B050", Glyphs.Gold.Color.ToString(), "Symbolfarbe dunkel");
             Glyphs.SetDark(false);
-            Eq("#FFC4912B", Glyphs.Gold.Color.ToString(), "Symbolfarbe hell");
+            Eq("#FFA87416", Glyphs.Gold.Color.ToString(), "Symbolfarbe hell");
             Eq("<p>x</p>", Theme.Html("<p>x</p>"), "HTML im hellen Design unverändert");
 
             PhaseOne(dom);

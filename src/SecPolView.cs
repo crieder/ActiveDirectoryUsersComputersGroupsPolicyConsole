@@ -422,7 +422,7 @@ namespace Aducgpc
                         + (secWarning != null ? "\n\n" + secWarning : ""), null);
             }, L.T("Sicherheitsrichtlinie ") + host.Computer);
             if (done == true && secWarning != null) Msg.Show(this, L.T("Die Änderung ist geschrieben und geprüft. ") + secWarning, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
-            if (done != null) RefreshCurrent();
+            if (done != null) RefreshEverything(dir);
         }
 
         // ---------- Sicherungen ----------
@@ -591,7 +591,7 @@ namespace Aducgpc
                 }
                 if (bad.Count > 0) throw new PartialChangeException(L.T("Nicht übernommen: ") + string.Join(", ", bad) + "." + backupNote, null);
             }, L.T("Überwachungsrichtlinie ") + host.Computer);
-            if (done != null) RefreshCurrent();
+            if (done != null) RefreshEverything(dir);
         }
 
         void RestoreAudit(Node n, SecBackup b)
@@ -641,9 +641,9 @@ namespace Aducgpc
             cm.Items.Add(Lists.Mi(L.T("Vorlage löschen …"), null, (s, e) =>
             {
                 SecTemplate t = sel();
-                if (t == null || Msg.Show(this, L.T("Vorlage „") + t.Name + L.T("“ löschen?\n") + t.File, "ADUCGPC", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+                if (t == null || Msg.Show(this, L.T("Vorlage „") + t.Name + L.T("“ löschen?\n") + t.File, "ADUCGPC", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, L.T("Löschen")) != MessageBoxResult.OK) return;
                 try { System.IO.File.Delete(t.File); } catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
-                RefreshCurrent();
+                RefreshEverything(dir);
             }));
             cm.Items.Add(Lists.Mi(L.T("Ordner öffnen"), null, (s, e) => { if (System.IO.Directory.Exists(SecTemplateStore.Folder)) Process.Start("explorer.exe", "\"" + SecTemplateStore.Folder + "\""); }));
             lv.ContextMenu = cm;
@@ -691,7 +691,7 @@ namespace Aducgpc
                 SecSnapshot snap = n.Sec.Read();
                 string text = merged ? snap.MergedText ?? snap.LocalText : snap.LocalText;
                 SecTemplateStore.Save(name.Text, text, (merged ? L.T("Wirksame Werte") : L.T("Lokale Werte")) + L.Pick(" von ", " from ") + snap.Computer + ", " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-            })) RefreshCurrent();
+            })) RefreshEverything(dir);
         }
 
         void ApplyTemplate(Node n, SecTemplate t)
@@ -740,7 +740,7 @@ namespace Aducgpc
                 L.T("Setzt alle Werte, die GPOs vorgeben, sofort wieder auf den Stand der Domäne. Lokale Werte ohne GPO bleiben, wie sie sind."), log => output = host.GpUpdate(),
                 L.T("Sicherheitsrichtlinie ") + host.Computer);
             if (done == true) Msg.Show(this, L.T("Die Domänenrichtlinie wurde neu angewendet.") + (string.IsNullOrEmpty(output) ? "" : "\n\n" + output), "ADUCGPC");
-            if (done != null) RefreshCurrent();
+            if (done != null) RefreshEverything(dir);
         }
     }
 }

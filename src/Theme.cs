@@ -1,5 +1,5 @@
-// ADUCGPC - Design Hell / Dunkel / System. Hell ist der unveränderte Windows-Standard; Dunkel hängt Dunkel.xaml ein,
-// färbt die Symbole um und schaltet den Fenstertitel über DWM dunkel. „System“ folgt der Windows-App-Einstellung live.
+// ADUCGPC - Darstellung Hell / Dunkel / System. Die Formen stehen in Stil.xaml, hier nur die Farben (Design-Vorgabe D243) und die
+// Umschaltung samt Fenstertitel. „System“ folgt der Windows-App-Einstellung live, hoher Kontrast nutzt nur die Farben von Windows.
 using System;
 using System.IO;
 using System.Linq;
@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Markup;
+using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace Aducgpc
@@ -18,8 +19,8 @@ namespace Aducgpc
         public static ThemeMode Mode = ThemeMode.System;
         public static bool IsDark { get; private set; }
         public static event Action Changed;
-        static ResourceDictionary dark;
-        static bool applied;
+        static ResourceDictionary colors;
+        static bool applied, contrast;
 
         static string SettingsFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ADUCGPC", "design.txt"); } }
 
@@ -32,9 +33,74 @@ namespace Aducgpc
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, e) => { TitleBar((Window)s); Fit((Window)s); }));
             SystemEvents.UserPreferenceChanged += (s, e) =>
             {
-                if (Mode == ThemeMode.System && Application.Current != null) Application.Current.Dispatcher.BeginInvoke(new Action(Apply));
+                if (Application.Current != null) Application.Current.Dispatcher.BeginInvoke(new Action(Apply));
             };
+            ResourceDictionary style = Load();
+            Tips.Attach(style);
+            Application.Current.Resources.MergedDictionaries.Add(style);
             Apply();
+        }
+
+        public static ResourceDictionary Load()
+        {
+            using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Stil.xaml")) return (ResourceDictionary)XamlReader.Load(s);
+        }
+
+        // Name, hell, dunkel, bei hohem Kontrast. Idle: markiert ohne Fokus. Off: gesperrter Hauptknopf. Swatch: Rand der Farbquadrate.
+        static readonly object[][] Palette =
+        {
+            new object[] { "Bar", "#E6ECF7", "#10141C", SystemColors.WindowColorKey },
+            new object[] { "Panel", "#F3F6FB", "#1B212D", SystemColors.WindowColorKey },
+            new object[] { "Window", "#FFFFFF", "#151A23", SystemColors.WindowColorKey },
+            new object[] { "Control", "#FFFFFF", "#232B3A", SystemColors.WindowColorKey },
+            new object[] { "Border", "#D3DBE9", "#2D3749", SystemColors.WindowTextColorKey },
+            new object[] { "Divider", "#BFCADB", "#3B475C", SystemColors.WindowTextColorKey },
+            new object[] { "Line", "#6C7A93", "#74839D", SystemColors.WindowTextColorKey },
+            new object[] { "Text", "#16202E", "#EAF0F9", SystemColors.WindowTextColorKey },
+            new object[] { "Text2", "#53617A", "#A9B5C9", SystemColors.WindowTextColorKey },
+            new object[] { "Disabled", "#6F7B91", "#7D8AA1", SystemColors.GrayTextColorKey },
+            new object[] { "Hover", "#DCE6F8", "#273247", SystemColors.WindowColorKey },
+            new object[] { "Select", "#CFE0FD", "#1D4690", SystemColors.HighlightColorKey },
+            new object[] { "OnSelect", "#16202E", "#FFFFFF", SystemColors.HighlightTextColorKey },
+            new object[] { "Idle", "#D3DBE9", "#2D3749", SystemColors.HighlightColorKey },
+            new object[] { "OnIdle", "#16202E", "#EAF0F9", SystemColors.HighlightTextColorKey },
+            new object[] { "Pressed", "#0F3FA0", "#7FB4FF", SystemColors.HighlightColorKey },
+            new object[] { "OnPressed", "#FFFFFF", "#0D1420", SystemColors.HighlightTextColorKey },
+            new object[] { "MainPressed", "#0F3FA0", "#4A8AE6", SystemColors.WindowTextColorKey },
+            new object[] { "OnMainPressed", "#FFFFFF", "#0D1420", SystemColors.WindowColorKey },
+            new object[] { "Accent", "#1450C8", "#7FB4FF", SystemColors.HighlightColorKey },
+            new object[] { "OnAccent", "#FFFFFF", "#151A23", SystemColors.HighlightTextColorKey },
+            new object[] { "Danger", "#B3261E", "#FF8A80", SystemColors.HighlightColorKey },
+            new object[] { "OnDanger", "#FFFFFF", "#0D1420", SystemColors.HighlightTextColorKey },
+            new object[] { "Off", "#D3DBE9", "#2D3749", SystemColors.WindowColorKey },
+            new object[] { "OffLine", "#D3DBE9", "#2D3749", SystemColors.GrayTextColorKey },
+            new object[] { "OnOff", "#53617A", "#A9B5C9", SystemColors.GrayTextColorKey },
+            new object[] { "Tip", "#FFFFFF", "#232B3A", SystemColors.WindowColorKey },
+            new object[] { "Swatch", "#00FFFFFF", "#00FFFFFF", SystemColors.WindowTextColorKey }
+        };
+
+        // Systemfarben, auf die Bausteine ohne eigene Vorlage (Kalender, Fensterfläche) dynamisch zugreifen.
+        static readonly object[][] SystemBrushes =
+        {
+            new object[] { SystemColors.WindowBrushKey, "Window" }, new object[] { SystemColors.WindowTextBrushKey, "Text" }, new object[] { SystemColors.ControlBrushKey, "Panel" },
+            new object[] { SystemColors.ControlLightBrushKey, "Control" }, new object[] { SystemColors.ControlDarkBrushKey, "Divider" }, new object[] { SystemColors.ControlTextBrushKey, "Text" },
+            new object[] { SystemColors.GrayTextBrushKey, "Disabled" }, new object[] { SystemColors.HighlightBrushKey, "Select" }, new object[] { SystemColors.HighlightTextBrushKey, "OnSelect" },
+            new object[] { SystemColors.MenuBrushKey, "Tip" }, new object[] { SystemColors.MenuTextBrushKey, "Text" }, new object[] { SystemColors.HotTrackBrushKey, "Accent" }
+        };
+
+        static Color ColorOf(string text) { return (Color)ColorConverter.ConvertFromString(text); }
+
+        public static ResourceDictionary Colors(bool dark, bool highContrast)
+        {
+            var d = new ResourceDictionary();
+            foreach (object[] p in Palette)
+            {
+                var b = new SolidColorBrush(highContrast ? (Color)Application.Current.FindResource(p[3]) : ColorOf((string)p[dark ? 2 : 1]));
+                b.Freeze();
+                d["B." + p[0]] = b;
+            }
+            if (!highContrast) foreach (object[] s in SystemBrushes) d[s[0]] = d["B." + s[1]];
+            return d;
         }
 
         // Bei starker Vergrößerung (z. B. 200 % auf 1920 × 1080) sind manche Fenster größer als der Bildschirm: verkleinern und hineinschieben.
@@ -72,20 +138,18 @@ namespace Aducgpc
 
         static void Apply()
         {
-            bool d = Mode == ThemeMode.Dunkel || (Mode == ThemeMode.System && SystemIsDark());
-            if (applied && d == IsDark) return;
+            // Hoher Kontrast ist eine Einstellung für die Lesbarkeit und geht jeder Darstellung vor.
+            bool hc = SystemParameters.HighContrast;
+            bool d = !hc && (Mode == ThemeMode.Dunkel || (Mode == ThemeMode.System && SystemIsDark()));
+            if (applied && d == IsDark && !hc && !contrast) return;
             applied = true;
             IsDark = d;
+            contrast = hc;
             var merged = Application.Current.Resources.MergedDictionaries;
-            if (d)
-            {
-                if (dark == null)
-                    using (Stream s = typeof(Theme).Assembly.GetManifestResourceStream("Aducgpc.Dunkel.xaml"))
-                        dark = (ResourceDictionary)XamlReader.Load(s);
-                if (!merged.Contains(dark)) merged.Add(dark);
-            }
-            else if (dark != null) merged.Remove(dark);
-            Glyphs.SetDark(d);
+            ResourceDictionary old = colors;
+            merged.Add(colors = Colors(d, hc));
+            if (old != null) merged.Remove(old);
+            Glyphs.SetDark(d, hc ? (Color?)SystemColors.WindowTextColor : null);
             foreach (Window w in Application.Current.Windows.OfType<Window>().ToList()) TitleBar(w);
             if (Changed != null) Changed();
         }
@@ -97,6 +161,10 @@ namespace Aducgpc
             if (h == IntPtr.Zero) return;
             int on = IsDark ? 1 : 0;
             if (DwmSetWindowAttribute(h, 20, ref on, 4) != 0) DwmSetWindowAttribute(h, 19, ref on, 4);
+            // Windows 11 färbt die Titelleiste wie die Leiste darunter (DWMWA_CAPTION_COLOR = 35); -1 = Vorgabe von Windows.
+            Color c = ((SolidColorBrush)colors["B.Bar"]).Color;
+            int bar = contrast ? -1 : c.R | c.G << 8 | c.B << 16;
+            DwmSetWindowAttribute(h, 35, ref bar, 4);
             // Windows 10 zeichnet die Titelleiste erst nach WM_NCACTIVATE neu (0x86).
             if (w.IsLoaded) { SendMessage(h, 0x86, IntPtr.Zero, IntPtr.Zero); if (w.IsActive) SendMessage(h, 0x86, new IntPtr(1), IntPtr.Zero); }
         }
@@ -105,7 +173,7 @@ namespace Aducgpc
         public static string Html(string html)
         {
             if (!IsDark || html == null) return html;
-            const string css = "<style>html,body,table,tr,td,th,div,span,p,h1,h2,h3,h4{background:#202020 !important;color:#F3F3F3 !important;border-color:#4A4A4A !important}a{color:#60CDFF !important}</style>";
+            const string css = "<style>html,body,table,tr,td,th,div,span,p,h1,h2,h3,h4{background:#151A23 !important;color:#EAF0F9 !important;border-color:#3B475C !important}a{color:#7FB4FF !important}</style>";
             int i = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
             return i >= 0 ? html.Insert(i, css) : css + html;
         }
@@ -119,8 +187,8 @@ namespace Aducgpc
     using System.Windows.Input;
     using System.Windows.Media;
 
-    // Meldungen: im hellen Design das Windows-Meldungsfenster, im dunklen ein gleichwertiger eigener Dialog
-    // (das Windows-Meldungsfenster bleibt immer hell). Tastatur wie gewohnt: Enter, Esc, Pfeiltasten, Standardknopf.
+    // Meldungen als eigener Dialog. Tastatur wie im Windows-Meldungsfenster: Enter, Esc, Pfeiltasten, Standardknopf.
+    // Der Knopf, der etwas ausführt, ist der Hauptknopf; danger färbt ihn rot und beschriftet ihn, wenn der Schritt etwas entfernt.
     public static class Msg
     {
         public static MessageBoxResult Show(string text, string title, MessageBoxButton buttons, MessageBoxImage image)
@@ -129,11 +197,8 @@ namespace Aducgpc
         }
 
         public static MessageBoxResult Show(Window owner, string text, string title, MessageBoxButton buttons = MessageBoxButton.OK,
-            MessageBoxImage image = MessageBoxImage.None, MessageBoxResult defaultResult = MessageBoxResult.None)
+            MessageBoxImage image = MessageBoxImage.None, MessageBoxResult defaultResult = MessageBoxResult.None, string danger = null)
         {
-            if (!Theme.IsDark)
-                return owner == null ? MessageBox.Show(text, title, buttons, image, defaultResult) : MessageBox.Show(owner, text, title, buttons, image, defaultResult);
-
             var choices = new List<KeyValuePair<string, MessageBoxResult>>();
             switch (buttons)
             {
@@ -159,17 +224,25 @@ namespace Aducgpc
                     Foreground = image == MessageBoxImage.Error ? Glyphs.Red : image == MessageBoxImage.Warning ? Glyphs.Gold : Glyphs.Blue };
                 body.Children.Add(ic);
             }
-            body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 520, VerticalAlignment = VerticalAlignment.Center });
+            TextBlock message = Lists.Wrapped(text, 0);
+            message.MaxWidth = 520;
+            message.VerticalAlignment = VerticalAlignment.Center;
+            body.Children.Add(new ScrollViewer
+            {
+                Content = message,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height - 180), Focusable = false
+            });
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(18, 0, 18, 14) };
             var made = new List<Button>();
             foreach (var c in choices)
             {
                 var cc = c;
-                var b = new Button { Content = c.Key, MinWidth = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = c.Value == cancel };
+                var b = new Button { Content = made.Count == 0 && danger != null ? danger : c.Key, MinWidth = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = c.Value == cancel };
+                b.SetResourceReference(FrameworkElement.StyleProperty, made.Count > 0 ? "Knopf" : danger != null ? "GefahrKnopf" : "HauptKnopf");
                 b.Click += (s, e) => { result = cc.Value; w.Close(); };
                 bar.Children.Add(b); made.Add(b);
             }
-            Button def = made[Math.Max(0, choices.FindIndex(c => c.Value == defaultResult))];
+            Button def = made[Math.Max(0, choices.FindIndex(c => c.Value == (danger != null ? cancel : defaultResult)))];   // Enter entfernt nie etwas aus Versehen
             def.IsDefault = true;
             w.PreviewKeyDown += (s, e) =>
             {

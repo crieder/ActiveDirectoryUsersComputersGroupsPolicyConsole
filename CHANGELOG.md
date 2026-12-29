@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.4.1
+
+- **Bereiche mehrmals öffnen:** Jeder Bereich, zum Beispiel eine OU, die Gruppenrichtlinienobjekte, eine Abfrage oder die lokale Sicherheitsrichtlinie, lässt sich beliebig oft als Tab (Strg+Klick, Strg+Eingabe, Mausrad-Klick, Strg+T) oder als Fenster (Umschalt+Klick, Umschalt+Eingabe, Strg+N) öffnen. Der Baum folgt dem aktiven Tab.
+- **Dritte Spalte:** Bereiche lassen sich rechts anpinnen und bleiben dort stehen, während man links weiterarbeitet. Sie lassen sich zuklappen und sind beim nächsten Start wieder da. Ein- und ausblenden mit Strg+3.
+- **Neue Oberfläche:** eigene Farben, Knöpfe, Listen und Dialoge, hell und dunkel im selben Stil. Schritte, die etwas entfernen, haben einen roten Knopf.
+- **Tastatur:** Strg+Tab wechselt den Tab, Alt+Bild auf/ab die Ansicht, F6 die Spalte.
+- **Mouse-Over-Informationen** zu den Funktionen, mit Maus und Tastatur. Gesperrte Einträge nennen den Grund, gekürzte Texte zeigen den vollen Namen.
+- Nach einer Änderung zeigen alle offenen Fenster, Tabs und angepinnten Bereiche den neuen Stand. Filter, geöffneter Ordner und Markierung bleiben, nicht gespeicherte Eingaben in Eigenschaften-Fenstern auch. Gelesen wird im Hintergrund, das Fenster bleibt dabei bedienbar.
+- Das Startfenster merkt sich Größe, Lage und Spaltenbreiten.
+- Bei hohem Kontrast gelten die in Windows eingestellten Farben. Die Darstellung heißt jetzt Hell, Dunkel oder System.
+- Die Meldung, dass ein Stand inzwischen geändert wurde, trägt das Warnsymbol.
+
 ## 1.4.0
 
 - **Oberfläche auf Deutsch und Englisch.** Vorgabe ist die Sprache von Windows, bei anderen Sprachen Englisch. Umstellen unter Ansicht > Sprache (Language), wirksam ab dem nächsten Start, oder für einen einzelnen Start mit `/sprache de|en|system`.

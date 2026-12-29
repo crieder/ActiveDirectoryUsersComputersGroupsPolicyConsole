@@ -56,7 +56,7 @@ namespace Aducgpc
                         bool blocked = DirectoryBase.BlocksInheritance(dir.Get(n.Dn));
                         Change(blocked ? L.T("Vererbung wieder aktivieren") : L.T("Vererbung deaktivieren"),
                             new[] { L.T("Container: ") + Ad.Canonical(n.Dn), L.T("Vererbung deaktiviert: ") + Ad.YesNo(blocked) + " → " + Ad.YesNo(!blocked) },
-                            null, w => w.BlockInheritance(n.Dn, !blocked), n);
+                            null, w => w.BlockInheritance(n.Dn, !blocked));
                     }));
                     AdObject self = dir.Get(n.Dn);
                     if (dir.AdWriter != null && self != null)
@@ -77,19 +77,19 @@ namespace Aducgpc
                     if (l == null) break;
                     string where = L.T("Verknüpfung von „") + g.Name + L.T("“ an ") + Ad.Canonical(n.Som);
                     list.Add(Check(L.T("Erzwungen"), l.Enforced, (s, e) => Change(l.Enforced ? L.T("Erzwingen aufheben") : L.T("Verknüpfung erzwingen"),
-                        new[] { where, L.T("Erzwungen: ") + Ad.YesNo(l.Enforced) + " → " + Ad.YesNo(!l.Enforced) }, null, w => w.SetLink(n.Som, g.Guid, l.Enabled, !l.Enforced), n, check: w => GpoCheck.Link(dir, n.Som, l))));
+                        new[] { where, L.T("Erzwungen: ") + Ad.YesNo(l.Enforced) + " → " + Ad.YesNo(!l.Enforced) }, null, w => w.SetLink(n.Som, g.Guid, l.Enabled, !l.Enforced), check: w => GpoCheck.Link(dir, n.Som, l))));
                     list.Add(Check(L.T("Verknüpfung aktiviert"), l.Enabled, (s, e) => Change(l.Enabled ? L.T("Verknüpfung deaktivieren") : L.T("Verknüpfung aktivieren"),
-                        new[] { where, L.T("Verknüpfung aktiviert: ") + Ad.YesNo(l.Enabled) + " → " + Ad.YesNo(!l.Enabled) }, null, w => w.SetLink(n.Som, g.Guid, !l.Enabled, l.Enforced), n, check: w => GpoCheck.Link(dir, n.Som, l))));
+                        new[] { where, L.T("Verknüpfung aktiviert: ") + Ad.YesNo(l.Enabled) + " → " + Ad.YesNo(!l.Enabled) }, null, w => w.SetLink(n.Som, g.Guid, !l.Enabled, l.Enforced), check: w => GpoCheck.Link(dir, n.Som, l))));
                     int count = DirectoryBase.Links(dir.Get(n.Som)).Count;
                     var up = Lists.Mi(l.Order > 1 ? L.T("Nach oben (Reihenfolge ") + (l.Order - 1) + ")" : L.T("Nach oben"), null, (s, e) => Change(L.T("Verknüpfungsreihenfolge ändern"),
-                        new[] { where, L.T("Verknüpfungsreihenfolge: ") + l.Order + " → " + (l.Order - 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order - 1), n));
-                    up.IsEnabled = l.Order > 1;
+                        new[] { where, L.T("Verknüpfungsreihenfolge: ") + l.Order + " → " + (l.Order - 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order - 1)));
+                    Tips.Enable(up, l.Order > 1, L.T("Weiter nach oben geht es nicht."));
                     var down = Lists.Mi(l.Order < count ? L.T("Nach unten (Reihenfolge ") + (l.Order + 1) + ")" : L.T("Nach unten"), null, (s, e) => Change(L.T("Verknüpfungsreihenfolge ändern"),
-                        new[] { where, L.T("Verknüpfungsreihenfolge: ") + l.Order + " → " + (l.Order + 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order + 1), n));
-                    down.IsEnabled = l.Order < count;
+                        new[] { where, L.T("Verknüpfungsreihenfolge: ") + l.Order + " → " + (l.Order + 1) }, null, w => w.MoveLink(n.Som, g.Guid, l.Order, l.Order + 1)));
+                    Tips.Enable(down, l.Order < count, L.T("Weiter nach unten geht es nicht."));
                     list.Add(up); list.Add(down);
                     list.Add(Lists.Mi(L.T("Verknüpfung löschen …"), null, (s, e) => Change(L.T("Verknüpfung löschen"),
-                        new[] { where, L.T("Das GPO selbst bleibt erhalten.") }, null, w => w.Unlink(n.Som, g.Guid), n, true)));
+                        new[] { where, L.T("Das GPO selbst bleibt erhalten.") }, null, w => w.Unlink(n.Som, g.Guid), danger: L.T("Löschen"))));
                     break;
                 case NodeKind.Gpo:
                     list.AddRange(GpoItems(dir.GetGpo(n.Dn), n));
@@ -98,7 +98,7 @@ namespace Aducgpc
                     list.Add(Lists.Mi(L.T("Neues GPO …"), null, (s, e) =>
                     {
                         string name = AskName(L.T("Neues GPO"), L.T("Name des neuen Gruppenrichtlinienobjekts:"), L.T("Neues Gruppenrichtlinienobjekt"));
-                        if (name != null) Change(L.T("GPO erstellen"), new[] { L.T("Domäne: ") + n.Domain.Dns, L.T("Name: ") + name, L.T("Das GPO wird nicht verknüpft.") }, null, w => w.Create(n.Domain, name), null);
+                        if (name != null) Change(L.T("GPO erstellen"), new[] { L.T("Domäne: ") + n.Domain.Dns, L.T("Name: ") + name, L.T("Das GPO wird nicht verknüpft.") }, null, w => w.Create(n.Domain, name));
                     }));
                     list.Add(Lists.Mi(L.T("Sicherungen verwalten …"), null, (s, e) => ShowBackups(n.Domain)));
                     break;
@@ -117,7 +117,7 @@ namespace Aducgpc
                 status.Items.Add(Check(Ad.GpoStatus(flags), (g.Flags & 3) == flags, (s, e) =>
                 {
                     if ((g.Flags & 3) == flags) return;
-                    Change(L.T("GPO-Status ändern"), new[] { what, L.T("GPO-Status: ") + g.Status + " → " + Ad.GpoStatus(flags) }, g, w => w.SetStatus(g, (g.Flags & ~3) | flags), n, check: w => GpoCheck.Status(dir, g));
+                    Change(L.T("GPO-Status ändern"), new[] { what, L.T("GPO-Status: ") + g.Status + " → " + Ad.GpoStatus(flags) }, g, w => w.SetStatus(g, (g.Flags & ~3) | flags), check: w => GpoCheck.Status(dir, g));
                 }));
             }
             yield return status;
@@ -127,7 +127,7 @@ namespace Aducgpc
                 {
                     string name = text.Trim();
                     return name.Length == 0 || name == g.Name
-                        || Change(L.T("GPO umbenennen"), new[] { what, L.T("Name: ") + g.Name + " → " + name }, g, w => w.Rename(g, name), n, check: w => GpoCheck.Name(dir, g), dialog: dialog);
+                        || Change(L.T("GPO umbenennen"), new[] { what, L.T("Name: ") + g.Name + " → " + name }, g, w => w.Rename(g, name), check: w => GpoCheck.Name(dir, g), dialog: dialog);
                 });
             });
             yield return Lists.Mi(L.T("Kommentar …"), null, (s, e) =>
@@ -138,7 +138,7 @@ namespace Aducgpc
                 {
                     string c = text.Trim();
                     return c == old
-                        || Change(L.T("Kommentar ändern"), new[] { what, L.T("Kommentar: „") + old + L.T("“ → „") + c + L.T("“") }, g, w => w.SetComment(g, c), n, check: w => GpoCheck.Comment(dir, g, old), dialog: dialog);
+                        || Change(L.T("Kommentar ändern"), new[] { what, L.T("Kommentar: „") + old + L.T("“ → „") + c + L.T("“") }, g, w => w.SetComment(g, c), check: w => GpoCheck.Comment(dir, g, old), dialog: dialog);
                 });
             });
             yield return Lists.Mi(L.T("WMI-Filter …"), null, (s, e) =>
@@ -152,14 +152,14 @@ namespace Aducgpc
                 {
                     WmiFilterInfo wf = filters.FirstOrDefault(f => f.Name == pick);
                     return pick == cur
-                        || Change(L.T("WMI-Filter ändern"), new[] { what, L.T("WMI-Filter: ") + cur + " → " + pick }, g, w => w.SetWmiFilter(g, wf), n, check: w => GpoCheck.Wmi(dir, g, cur), dialog: dialog);
+                        || Change(L.T("WMI-Filter ändern"), new[] { what, L.T("WMI-Filter: ") + cur + " → " + pick }, g, w => w.SetWmiFilter(g, wf), check: w => GpoCheck.Wmi(dir, g, cur), dialog: dialog);
                 });
             });
             yield return Lists.Mi(L.T("Sicherheitsfilter hinzufügen …"), null, (s, e) =>
             {
                 string t = InputBox.Ask(this, L.T("Sicherheitsfilterung"), L.T("Gruppe, Benutzer oder Computer (DOMÄNE\\Name):"));
                 if (!string.IsNullOrWhiteSpace(t))
-                    Change(L.T("Sicherheitsfilter hinzufügen"), new[] { what, L.T("Neu in der Sicherheitsfilterung: ") + t.Trim() + L.T(" (Lesen, Gruppenrichtlinie übernehmen)") }, g, w => w.AddSecurityFilter(g, t.Trim()), n);
+                    Change(L.T("Sicherheitsfilter hinzufügen"), new[] { what, L.T("Neu in der Sicherheitsfilterung: ") + t.Trim() + L.T(" (Lesen, Gruppenrichtlinie übernehmen)") }, g, w => w.AddSecurityFilter(g, t.Trim()));
             });
             var remove = new MenuItem { Header = L.T("Sicherheitsfilter entfernen") };
             foreach (string t in dir.SecurityFilter(g))
@@ -167,21 +167,21 @@ namespace Aducgpc
                 string trustee = t;
                 remove.Items.Add(Lists.Mi(trustee, null, (s, e) => Change(L.T("Sicherheitsfilter entfernen"),
                     new[] { what, L.T("Aus der Sicherheitsfilterung entfernen: ") + trustee + L.T(" (Recht „Gruppenrichtlinie übernehmen“)"),
-                        GpoWriter.IsAuthenticatedUsers(trustee) ? L.T("Das Recht „Lesen“ bleibt erhalten, damit Computer das GPO weiter lesen können (MS16-072).") : "" }.Where(x => x.Length > 0), g, w => w.RemoveSecurityFilter(g, trustee), n)));
+                        GpoWriter.IsAuthenticatedUsers(trustee) ? L.T("Das Recht „Lesen“ bleibt erhalten, damit Computer das GPO weiter lesen können (MS16-072).") : "" }.Where(x => x.Length > 0), g, w => w.RemoveSecurityFilter(g, trustee), danger: L.T("Entfernen"))));
             }
-            remove.IsEnabled = remove.Items.Count > 0;
+            Tips.Enable(remove, remove.Items.Count > 0, L.T("Es gibt keinen Eintrag zum Entfernen."));
             yield return remove;
             yield return Lists.Mi(L.T("Kopieren …"), null, (s, e) =>
             {
                 string name = AskName(L.T("GPO kopieren"), L.T("Name der Kopie:"), L.T("Kopie von ") + g.Name);
-                if (name != null) Change(L.T("GPO kopieren"), new[] { L.T("Quelle: ") + what, L.T("Neues GPO: ") + name, L.T("Die Kopie wird nicht verknüpft.") }, null, w => w.Copy(g, name), null);
+                if (name != null) Change(L.T("GPO kopieren"), new[] { L.T("Quelle: ") + what, L.T("Neues GPO: ") + name, L.T("Die Kopie wird nicht verknüpft.") }, null, w => w.Copy(g, name));
             });
             yield return Lists.Mi(L.T("Jetzt sichern"), null, (s, e) => BackupNow(g));
             yield return Lists.Mi(L.T("Löschen …"), null, (s, e) =>
             {
                 int links = dir.Writer.LinkedSoms(g).Count;
                 Change(L.T("GPO löschen"), new[] { what, links == 0 ? L.T("Das GPO ist nirgends verknüpft.") : L.T("Vorher werden seine Verknüpfungen entfernt (") + links + L.T(" Verknüpfungsorte: Domäne, OUs, Standorte)."),
-                    L.T("Über „Sicherungen verwalten“ lässt es sich wiederherstellen.") }, g, w => w.Delete(g), n, true);
+                    L.T("Über „Sicherungen verwalten“ lässt es sich wiederherstellen.") }, g, w => w.Delete(g), danger: L.T("Löschen"));
             });
         }
 
@@ -209,16 +209,18 @@ namespace Aducgpc
                 lv.SelectionChanged += (s, e) =>
                 {
                     GpoDelegate d = sel();
-                    change.IsEnabled = d != null && !d.IsInherited && d.Level != GpoLevel.Custom;
-                    remove.IsEnabled = d != null && !d.IsInherited && d.Level != GpoLevel.Custom && d.Level != GpoLevel.Apply && !GpoWriter.IsSystemTrustee(d.Trustee, d.Sid);
+                    string why = d == null ? L.T("Zuerst einen Eintrag markieren.") : L.T("Geerbte, besondere und vom System vergebene Berechtigungen lassen sich hier nicht ändern.");
+                    Tips.Enable(change, d != null && !d.IsInherited && d.Level != GpoLevel.Custom, why);
+                    Tips.Enable(remove, d != null && !d.IsInherited && d.Level != GpoLevel.Custom && d.Level != GpoLevel.Apply && !GpoWriter.IsSystemTrustee(d.Trustee, d.Sid), why);
                 };
+                foreach (Button b in new[] { change, remove }) Tips.SetReason(b, L.T("Zuerst einen Eintrag markieren."));
                 add.Click += (s, e) => EditDelegation(g, res.Item2, null);
                 change.Click += (s, e) => { if (sel() != null) EditDelegation(g, res.Item2, sel()); };
                 remove.Click += (s, e) => { if (sel() != null) RemoveDelegation(g, res.Item2, sel()); };
                 var cm = new ContextMenu();
                 cm.Items.Add(Lists.Mi(L.T("Berechtigung ändern …"), null, (s, e) => change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
                 cm.Items.Add(Lists.Mi(L.T("Entfernen"), null, (s, e) => remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
-                cm.Opened += (s, e) => { ((MenuItem)cm.Items[0]).IsEnabled = change.IsEnabled; ((MenuItem)cm.Items[1]).IsEnabled = remove.IsEnabled; };
+                cm.Opened += (s, e) => { Tips.Enable((MenuItem)cm.Items[0], change.IsEnabled, Tips.GetReason(change)); Tips.Enable((MenuItem)cm.Items[1], remove.IsEnabled, Tips.GetReason(remove)); };
                 lv.ContextMenu = cm;
                 var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 6, 6, 2) };
                 bar.Children.Add(add); bar.Children.Add(change); bar.Children.Add(remove);
@@ -247,12 +249,12 @@ namespace Aducgpc
             if (d != null && d.Level == l) return true;
             var lines = new List<string> { L.T("GPO „") + g.Name + L.T("“ ") + g.Guid, L.T("Gruppe oder Benutzer: ") + t, L.T("Berechtigungen: ") + (d != null ? d.LevelText + " → " : "") + GpoWriter.LevelName(l) };
             if (l == GpoLevel.EditSecurityDelete) lines.Add(L.T("⚠ Damit darf „") + t + L.T("“ das GPO auch löschen und seine Berechtigungen ändern."));
-            return Change(d == null ? L.T("Delegierung hinzufügen") : L.T("Delegierung ändern"), lines, g, w => w.SetDelegation(g, t, l), null, check: w => GpoCheck.Delegation(w, g, t, seen), dialog: dialog);
+            return Change(d == null ? L.T("Delegierung hinzufügen") : L.T("Delegierung ändern"), lines, g, w => w.SetDelegation(g, t, l), check: w => GpoCheck.Delegation(w, g, t, seen), dialog: dialog);
         }
 
         void RemoveDelegation(GpoInfo g, List<GpoDelegate> seen, GpoDelegate d)
         {
-            Change(L.T("Delegierung entfernen"), new[] { L.T("GPO „") + g.Name + L.T("“ ") + g.Guid, L.T("Entfernen: ") + d.Trustee + " (" + d.LevelText + ")" }, g, w => w.RemoveDelegation(g, d.Trustee), null, check: w => GpoCheck.Delegation(w, g, d.Trustee, seen));
+            Change(L.T("Delegierung entfernen"), new[] { L.T("GPO „") + g.Name + L.T("“ ") + g.Guid, L.T("Entfernen: ") + d.Trustee + " (" + d.LevelText + ")" }, g, w => w.RemoveDelegation(g, d.Trustee), check: w => GpoCheck.Delegation(w, g, d.Trustee, seen), danger: L.T("Entfernen"));
         }
 
         string AskName(string title, string prompt, string value)
@@ -264,7 +266,7 @@ namespace Aducgpc
         // Bestätigen → sichern → ändern → protokollieren → Ansicht neu laden.
         // check vergleicht den gesehenen Stand mit dem aktuellen (StaleException): einmal vor der Rückfrage und noch einmal
         // unmittelbar vor dem Schreiben. dialog: der offene Eingabedialog, der bei einem Abbruch stehen bleibt.
-        bool Change(string title, IEnumerable<string> details, GpoInfo backupOf, Action<GpoWriter> act, Node changed, bool removed = false, Action<GpoWriter> check = null, Window dialog = null)
+        bool Change(string title, IEnumerable<string> details, GpoInfo backupOf, Action<GpoWriter> act, Action<GpoWriter> check = null, Window dialog = null, string danger = null)
         {
             GpoWriter w = dir.Writer;
             if (w == null) return false;
@@ -272,7 +274,7 @@ namespace Aducgpc
             if (check != null)
             {
                 try { check(w); }
-                catch (StaleException ex) { ShowStale(owner, ex); AfterChange(null, false); return false; }
+                catch (StaleException ex) { ShowStale(owner, ex); AfterChange(); return false; }
                 catch (Exception) { }   // andere Fehler meldet und protokolliert Execute
             }
             bool? done = Execute(owner, title, details, backupOf != null ? L.T("Vorher wird automatisch eine Sicherung des GPO angelegt.") : null, log =>
@@ -280,26 +282,26 @@ namespace Aducgpc
                 if (backupOf != null) log.Add(L.T(" [Sicherung ") + w.Backup(backupOf, L.T("Vor: ") + title).Id + "]");
                 if (check != null) check(w);
                 act(w);
-            });
+            }, danger: danger);
             if (done == null) return false;
-            AfterChange(done == true ? changed : null, done == true && removed);
+            AfterChange();
             return done == true;
         }
 
         void ShowStale(Window owner, StaleException ex)
         {
             Msg.Show(owner, ex.Message + (owner == this ? "" : L.T("\n\nDeine Eingaben bleiben im Dialog stehen. Um mit dem aktuellen Stand weiterzuarbeiten, schließe den Dialog und öffne ihn neu.")),
-                "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information);
+                "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         // Bestätigen → ausführen → protokollieren; auch für Dialoge (owner). null: abgebrochen, false: fehlgeschlagen.
         // act darf Zusätze für das Protokoll anhängen (z. B. die Sicherungsnummer).
-        public bool? Execute(Window owner, string title, IEnumerable<string> details, string note, Action<List<string>> act, string target = null)
+        public bool? Execute(Window owner, string title, IEnumerable<string> details, string note, Action<List<string>> act, string target = null, string danger = null)
         {
             string where = target ?? dir.SourceLabel;
             List<string> lines = details.ToList();
             string text = title + "\n\n" + string.Join("\n", lines) + (note != null ? "\n\n" + note : "") + "\n\n" + where + L.T("\nÄnderung jetzt ausführen?");
-            if (Msg.Show(owner, text, L.T("ADUCGPC – Änderung bestätigen"), MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return null;
+            if (Msg.Show(owner, text, L.T("ADUCGPC – Änderung bestätigen"), MessageBoxButton.OKCancel, danger != null ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.Cancel, danger) != MessageBoxResult.OK) return null;
             string action = title + ": " + string.Join("; ", lines);
             // Erst protokollieren, dann ändern: Lässt sich das Protokoll nicht schreiben, unterbleibt die Änderung.
             string logError = GpoWriter.Log(where, action, L.T("Beginn"));
@@ -340,31 +342,8 @@ namespace Aducgpc
             return outcome;
         }
 
-        // Ansicht nach einer Änderung neu laden; war der geänderte Knoten im Baum gewählt, wird der Elternknoten neu geladen.
-        void AfterChange(Node changed, bool removed)
-        {
-            dir.ClearCache();
-            var item = tree.SelectedItem as TreeViewItem;
-            var parent = item == null ? null : item.Parent as TreeViewItem;
-            if (changed != null && parent != null && item.Tag == changed)
-            {
-                parent.IsSelected = true;
-                LoadChildren(parent);
-                parent.IsExpanded = true;
-                if (!removed)
-                {
-                    TreeViewItem again = parent.Items.OfType<TreeViewItem>().FirstOrDefault(t =>
-                    {
-                        var x = (Node)t.Tag;
-                        return x.Kind == changed.Kind && string.Equals(x.Dn ?? "", changed.Dn ?? "", StringComparison.OrdinalIgnoreCase);
-                    });
-                    if (again != null) again.IsSelected = true;
-                }
-                if (parent.IsSelected) ShowNode((Node)parent.Tag);
-                return;
-            }
-            RefreshCurrent();
-        }
+        // Nach einer Änderung zeigen alle offenen Fenster, Tabs und angepinnten Bereiche den neuen Stand.
+        void AfterChange() { RefreshEverything(dir); }
 
         void CreateAndLink(Node som)
         {
@@ -386,7 +365,7 @@ namespace Aducgpc
                         }
                         throw new InvalidOperationException(ex.Message.Trim() + L.T("\nDas eben erstellte GPO wurde wieder gelöscht; es ist nichts geändert."), ex);
                     }
-                }, null);
+                });
         }
 
         void LinkExisting(Node som)
@@ -398,7 +377,7 @@ namespace Aducgpc
             GpoInfo gi = pick == null ? null : gpos.FirstOrDefault(g => g.Name == pick);
             if (gi == null) return;
             Change(L.T("GPO verknüpfen"), new[] { L.T("GPO „") + gi.Name + L.T("“ ") + gi.Guid, L.T("Verknüpfen mit: ") + Ad.Canonical(som.Dn), L.T("Neue Verknüpfung ans Ende der Reihenfolge, aktiviert, nicht erzwungen.") },
-                null, w => w.Link(som.Dn, gi), null);
+                null, w => w.Link(som.Dn, gi));
         }
 
         void EditGpo(GpoInfo g)
@@ -468,7 +447,7 @@ namespace Aducgpc
                 bool ok = Change(L.T("GPO wiederherstellen"), new[] { L.T("GPO „") + b.GpoName + L.T("“ ") + b.GpoGuid, L.T("Stand der Sicherung vom ") + b.Time + " (" + b.Reason + ")",
                     L.T("Name, Einstellungen, Status, Sicherheitsfilterung und WMI-Verknüpfung werden zurückgesetzt."),
                     L.T("Nicht zurückgesetzt werden Verknüpfungen an OUs und ein später geänderter Kommentar (Verhalten der GPMC).") },
-                    null, x => x.Restore(b), null);
+                    null, x => x.Restore(b));
                 if (ok) lv.ItemsSource = load();
             };
             w.Content = dock;

@@ -135,7 +135,7 @@ namespace Aducgpc
                     if (old != PolicyState.Enabled || a != b) lines.Add(e.Label.TrimEnd(':') + ": " + (old == PolicyState.Enabled ? Show(e, a) + " → " : "") + Show(e, b));
                 }
             lines.Add(L.T("Die GPO-Version wird erhöht, damit die Änderung repliziert und angewendet wird."));
-            return Change(L.T("Administrative Vorlage ändern"), lines, g, w => w.SetPolicy(g, user, p, st, values), null, check: w => GpoCheck.Policy(w, g, user, p, pol), dialog: dialog);
+            return Change(L.T("Administrative Vorlage ändern"), lines, g, w => w.SetPolicy(g, user, p, st, values), check: w => GpoCheck.Policy(w, g, user, p, pol), dialog: dialog);
         }
     }
 

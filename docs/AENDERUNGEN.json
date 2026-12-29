@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.4.1",
+    "date": "2026-12-29",
+    "new": [
+      { "de": ["Mehrere Tabs und Fenster", "jeder Bereich lässt sich beliebig oft öffnen"],
+        "en": ["Multiple tabs and windows", "every area can be opened as often as you like"] },
+      { "de": ["Dritte Spalte", "Bereiche wie die Gruppenrichtlinienobjekte rechts anpinnen"],
+        "en": ["Third column", "pin areas such as the Group Policy Objects on the right"] },
+      { "de": ["Mouse-Over-Informationen", "kurze Erklärungen mit Maus und Tastatur"],
+        "en": ["Mouse-over information", "short explanations with mouse and keyboard"] },
+      { "de": ["Neue Oberfläche", "eigene Farben, Knöpfe und Dialoge, hell und dunkel im selben Stil"],
+        "en": ["New interface", "own colors, buttons and dialogs, light and dark in the same style"] }
+    ],
+    "improved": [
+      { "de": ["Immer aktuell", "nach einer Änderung zeigen alle offenen Fenster den neuen Stand"],
+        "en": ["Always up to date", "after a change, all open windows show the new state"] },
+      { "de": ["Fenster", "Größe, Lage und Spaltenbreiten bleiben gemerkt"],
+        "en": ["Window", "size, position and column widths are remembered"] },
+      { "de": ["Hoher Kontrast", "nutzt die in Windows eingestellten Farben"],
+        "en": ["High contrast", "uses the colors set in Windows"] }
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-27",
     "new": [

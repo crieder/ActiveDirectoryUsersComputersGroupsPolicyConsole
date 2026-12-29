@@ -128,7 +128,7 @@ namespace Aducgpc
             lines.AddRange(changes.Where(c => c.NewRaw != null).SelectMany(c => SecPol.Warnings(c.Setting, c.NewRaw, false)).Distinct()
                 .Select(w => w.Replace(L.T("an diesem Computer"), L.T("an den Computern im Bereich des GPO"))));
             lines.Add(GpoScopeNote);
-            if (Change(L.T("Sicherheitseinstellung im GPO ändern"), lines, g, w =>
+            Change(L.T("Sicherheitseinstellung im GPO ändern"), lines, g, w =>
             {
                 string text = w.ReadSecurity(g);
                 SecInf cur = SecInf.Parse(text);
@@ -139,7 +139,7 @@ namespace Aducgpc
                 SecInf after = SecInf.Parse(w.ReadSecurity(g));
                 List<string> bad = changes.Where(c => !SecPol.SameRaw(c.Setting, c.NewRaw, after.Get(c.Setting.Section, c.Setting.Key))).Select(c => c.Setting.Name).ToList();
                 if (bad.Count > 0) throw new PartialChangeException(L.T("Nach dem Schreiben stimmt nicht: ") + string.Join(", ", bad) + L.T(". Das GPO wurde vorher gesichert (Wiederherstellen über die GPO-Sicherungen)."), null);
-            }, null)) RefreshCurrent();
+            });
         }
 
         // Erfolg/Fehler wählen; liefert 0–3, null = nicht definiert. abort: abgebrochen.
@@ -167,13 +167,13 @@ namespace Aducgpc
             if (!Busy(L.T("Lesen fehlgeschlagen: "), () => fresh = AuditPol.Get(AuditPol.Parse(dir.Writer.ReadAudit(g)), a.Guid))) return;
             if (fresh != old) { Msg.Show(this, L.T("Inzwischen hat jemand anderes „") + a.Name + L.T("“ geändert. Bitte die Ansicht aktualisieren (F5)."), "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Information); return; }
             var lines = new List<string> { L.T("GPO: „") + g.Name + L.T("“"), L.T("Erweiterte Überwachung, ") + a.Category + " / " + a.Name + ": " + AuditPol.Text(old) + " → " + AuditPol.Text(nv), GpoScopeNote };
-            if (Change(L.T("Erweiterte Überwachung im GPO ändern"), lines, g, w =>
+            Change(L.T("Erweiterte Überwachung im GPO ändern"), lines, g, w =>
             {
                 string text = w.ReadAudit(g);
                 if (AuditPol.Get(AuditPol.Parse(text), a.Guid) != old) throw new InvalidOperationException(L.T("Inzwischen hat jemand anderes „") + a.Name + L.T("“ geändert.\nEs wurde nichts geändert. Bitte die Ansicht aktualisieren (F5)."));
                 w.WriteAudit(g, AuditPol.Edit(text, a, nv));
                 if (AuditPol.Get(AuditPol.Parse(w.ReadAudit(g)), a.Guid) != nv) throw new PartialChangeException(L.T("Nach dem Schreiben stimmt „") + a.Name + L.T("“ nicht. Das GPO wurde vorher gesichert."), null);
-            }, null)) RefreshCurrent();
+            });
         }
     }
 }

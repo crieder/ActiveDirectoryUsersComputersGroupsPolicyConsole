@@ -1,5 +1,5 @@
-// ADUCGPC - Hauptfenster: Baum wie in der Gruppenrichtlinienverwaltung, rechts Tabs mit „Inhalt“ an erster Stelle.
-// Jeder Knoten lässt sich über Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe in einem neuen Fenster öffnen.
+// ADUCGPC - Hauptfenster: links der Baum wie in der Gruppenrichtlinienverwaltung, in der Mitte Bereiche als Tabs, rechts auf Wunsch
+// die angepinnten Bereiche (Areas.cs). Jeder Knoten lässt sich mehrfach öffnen: Strg für einen neuen Tab, Umschalt für ein neues Fenster.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -47,20 +47,18 @@ namespace Aducgpc
     {
         readonly DirectoryBase dir;
         readonly TreeView tree = new TreeView { BorderThickness = new Thickness(0) };
-        readonly TabControl tabs = new TabControl { Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock header = new TextBlock { FontSize = 18, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        readonly FrameworkElement headerLogo = Glyphs.Logo(24, new Thickness(0, 0, 8, 0));
         readonly TextBlock status = new TextBlock(), count = new TextBlock();
+        readonly Separator countLine = new Separator { Visibility = Visibility.Collapsed };
         string focusDn;
-        Node current;
 
         public MainWindow(DirectoryBase dir, Node root, string focusDn)
         {
             this.dir = dir;
             this.focusDn = focusDn;
+            startWindow = root == null;
             Node rootNode = root ?? new Node { Kind = NodeKind.Root, Title = "ADUCGPC", Logo = true };
             Title = "ADUCGPC " + App.Version + (rootNode.Logo ? "" : " – " + rootNode.Title);
-            Width = 1180; Height = 740;
+            Width = 1180; Height = 740; MinWidth = NarrowWidth; MinHeight = 400;
             Icon = Glyphs.AppIcon;
             FontFamily = new FontFamily("Segoe UI"); FontSize = 12;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -72,22 +70,28 @@ namespace Aducgpc
             Content = BuildLayout();
             BuildBindings();
 
-            TreeViewItem top = MakeItem(rootNode);
+            TreeViewItem top = MakeItem(rootNode, 0);
             tree.Items.Add(top);
             top.IsExpanded = true;
             top.IsSelected = true;
+            LoadPins();
+            Closing += (s, e) => SavePins();
             if (root == null)  // Startfenster: bis zur ersten Domäne aufklappen wie die GPMC
                 Dispatcher.BeginInvoke(new Action(() => ExpandPath(new[] { 0, 0, 0, 0 })), DispatcherPriority.Loaded);
         }
 
         FrameworkElement BuildLayout()
         {
-            var menu = new Menu { Padding = new Thickness(2) };
+            var menu = new Menu { Padding = new Thickness(4, 2, 4, 2), Height = 28 };
             var file = new MenuItem { Header = L.T("_Datei") };
+            file.Items.Add(Lists.Mi(L.T("Neuer Tab"), L.T("Strg+T"), (s, e) => DuplicateArea(area)));
             file.Items.Add(Lists.Mi(L.T("Neues Fenster von hier"), L.T("Strg+N"), (s, e) => NewWindowFromFocus()));
             file.Items.Add(Lists.Mi(L.T("Suchen …"), L.T("Strg+F"), (s, e) => SearchDialog()));
-            file.Items.Add(Lists.Mi(L.T("Liste exportieren (CSV) …"), null, (s, e) => ExportCurrent()));
+            file.Items.Add(Lists.Mi(L.T("Liste exportieren (CSV) …"), null, (s, e) => Export(area)));
             file.Items.Add(new Separator());
+            var closeTab = Lists.Mi(L.T("Tab schließen"), L.T("Strg+W"), (s, e) => CloseArea(area));
+            file.Items.Add(closeTab);
+            file.SubmenuOpened += (s, e) => Tips.Enable(closeTab, areas.Items.Count > 1, L.T("Der letzte Tab bleibt offen."));
             file.Items.Add(Lists.Mi(L.T("Fenster schließen"), "Alt+F4", (s, e) => Close()));
             var view = new MenuItem { Header = L.T("_Ansicht") };
             view.Items.Add(Lists.Mi(L.T("Aktualisieren"), "F5", (s, e) => RefreshCurrent()));
@@ -98,8 +102,13 @@ namespace Aducgpc
             cont.Click += (s, e) => { ViewSettings.ContainersInTree = cont.IsChecked; RefreshAllWindows(); };
             view.Items.Add(adv); view.Items.Add(cont);
             view.Items.Add(new Separator());
+            var third = new MenuItem { Header = L.T("Dritte Spalte"), IsCheckable = true, InputGestureText = L.T("Strg+3") };
+            third.Click += (s, e) => ShowPins(third.IsChecked);
+            view.Items.Add(third);
+            view.Items.Add(Lists.Mi(L.T("Rechts anpinnen"), L.T("Strg+Umschalt+P"), (s, e) => PinArea(area)));
+            view.Items.Add(new Separator());
             var language = new MenuItem { Header = L.T("Sprache (Language)") };
-            foreach (string[] l in new[] { new[] { L.System, L.T("Wie System") }, new[] { L.De, "Deutsch" }, new[] { L.En, "English" } })
+            foreach (string[] l in new[] { new[] { L.System, L.T("System") }, new[] { L.De, "Deutsch" }, new[] { L.En, "English" } })
             {
                 string mode = l[0];
                 var mi = new MenuItem { Header = l[1], IsCheckable = true, Tag = mode };
@@ -109,17 +118,17 @@ namespace Aducgpc
             language.Items.Add(new MenuItem { Header = L.T("Gilt ab dem nächsten Start."), IsEnabled = false });
             view.Items.Add(language);
             var design = new MenuItem { Header = L.T("Darstellung") };
-            foreach (ThemeMode m in new[] { ThemeMode.System, ThemeMode.Hell, ThemeMode.Dunkel })
+            foreach (ThemeMode m in new[] { ThemeMode.Hell, ThemeMode.Dunkel, ThemeMode.System })
             {
                 ThemeMode mode = m;
-                var mi = new MenuItem { Header = m == ThemeMode.System ? L.T("Wie System") : L.T(m.ToString()), IsCheckable = true, Tag = m };
+                var mi = new MenuItem { Header = m == ThemeMode.System ? L.T("System") : L.T(m.ToString()), IsCheckable = true, Tag = m };
                 mi.Click += (s, e) => Theme.Set(mode);
                 design.Items.Add(mi);
             }
             view.Items.Add(design);
             view.SubmenuOpened += (s, e) =>
             {
-                adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree;
+                adv.IsChecked = ViewSettings.Advanced; cont.IsChecked = ViewSettings.ContainersInTree; third.IsChecked = PinsVisible;
                 foreach (MenuItem mi in design.Items) mi.IsChecked = (ThemeMode)mi.Tag == Theme.Mode;
                 foreach (MenuItem mi in language.Items) mi.IsChecked = (string)mi.Tag == L.Mode;
             };
@@ -129,29 +138,45 @@ namespace Aducgpc
             menu.Items.Add(file); menu.Items.Add(view); menu.Items.Add(help);
 
             var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320), MinWidth = 160 });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
+            grid.ColumnDefinitions.Add(treeCol = new ColumnDefinition { Width = new GridLength(treeWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(pinCol = new ColumnDefinition { Width = new GridLength(0) });
             var treeBorder = new Border { BorderThickness = new Thickness(0, 0, 1, 0), Child = tree };
-            treeBorder.SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
+            treeBorder.SetResourceReference(Border.BorderBrushProperty, "B.Border");
             grid.Children.Add(treeBorder);
-            var split = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
-            split.SetResourceReference(Control.BackgroundProperty, SystemColors.ControlBrushKey);
-            Grid.SetColumn(split, 1);
+            FrameworkElement middle = AreaColumn();
+            Grid.SetColumn(middle, 1);
+            grid.Children.Add(middle);
+            FrameworkElement pinned = PinColumn();
+            Grid.SetColumn(pinned, 2);
+            grid.Children.Add(pinned);
+            // Die Griffe liegen über den Spaltengrenzen und brauchen keine eigene Spalte.
+            var split = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -3, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(split, L.T("Breite des Baums"));
             grid.Children.Add(split);
-            var right = new DockPanel();
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 6, 8, 0) };
-            head.Children.Add(headerLogo);
-            head.Children.Add(header);
-            DockPanel.SetDock(head, Dock.Top);
-            right.Children.Add(head);
-            right.Children.Add(tabs);
-            Grid.SetColumn(right, 2);
-            grid.Children.Add(right);
+            pinSplit = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-3, 0, 0, 0), Visibility = Visibility.Collapsed };
+            System.Windows.Automation.AutomationProperties.SetName(pinSplit, L.T("Breite der dritten Spalte"));
+            Grid.SetColumn(pinSplit, 2);
+            grid.Children.Add(pinSplit);
+            foreach (GridSplitter g in new[] { split, pinSplit })
+            {
+                bool left = g == split;
+                g.DragCompleted += (s, e) => { if (e.HorizontalChange != 0) KeepColumns(left); };
+                g.KeyUp += (s, e) => { if (e.Key == Key.Left || e.Key == Key.Right) KeepColumns(left); };
+            }
+            // Auf einer Canvas, weil ein Grid mit festen Spalten sonst breiter wird als das Fenster und rechts abgeschnitten wäre.
+            columns = grid;
+            columnHost = new Canvas { ClipToBounds = true };
+            columnHost.Children.Add(grid);
+            columnHost.SizeChanged += (s, e) =>
+            {
+                grid.Width = columnHost.ActualWidth; grid.Height = columnHost.ActualHeight;
+                if (e.WidthChanged) FitColumns();
+            };
 
             var bar = new StatusBar();
             bar.Items.Add(new StatusBarItem { Content = status });
-            bar.Items.Add(new Separator());
+            bar.Items.Add(countLine);
             bar.Items.Add(new StatusBarItem { Content = count });
             status.Text = dir.SourceLabel;
 
@@ -163,20 +188,23 @@ namespace Aducgpc
             dock.Children.Add(menu);
             dock.Children.Add(address);
             dock.Children.Add(bar);
-            dock.Children.Add(grid);
+            dock.Children.Add(columnHost);
 
             tree.SelectedItemChanged += (s, e) =>
             {
                 var item = tree.SelectedItem as TreeViewItem;
-                if (item != null && item.Tag is Node) ShowNode((Node)item.Tag);
+                if (syncing || item == null || !(item.Tag is Node)) return;
+                area.Path = PathOf(item);
+                ShowNode((Node)item.Tag);
             };
-            tree.PreviewMouseLeftButtonDown += (s, e) =>
+            tree.PreviewMouseDown += (s, e) =>
             {
-                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
+                OpenMode mode = Lists.ModeOf(e);
+                if (mode == OpenMode.Here) return;
                 var item = Lists.Ancestor<TreeViewItem>(e.OriginalSource as DependencyObject);
                 if (item == null || !(item.Tag is Node)) return;
                 e.Handled = true;
-                OpenWindow((Node)item.Tag, null);
+                OpenNode((Node)item.Tag, PathOf(item), mode);
             };
             tree.PreviewMouseRightButtonDown += (s, e) =>
             {
@@ -189,21 +217,13 @@ namespace Aducgpc
                 var item = tree.SelectedItem as TreeViewItem;
                 if (item == null || !(item.Tag is Node)) return;
                 e.Handled = true;
-                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) OpenWindow((Node)item.Tag, null);
+                OpenMode mode = Lists.ModeOfKeys();
+                if (mode != OpenMode.Here) OpenNode((Node)item.Tag, PathOf(item), mode);
                 else item.IsExpanded = !item.IsExpanded;
             };
             Lists.TypeAhead(tree, () => VisibleItems(tree).Cast<object>().ToList(),
                 o => { var n = ((TreeViewItem)o).Tag as Node; return n == null ? null : n.Title; }, () => tree.SelectedItem,
                 o => { var t = (TreeViewItem)o; t.IsSelected = true; t.BringIntoView(); t.Focus(); });
-            tabs.SelectionChanged += (s, e) =>
-            {
-                if (e.OriginalSource != tabs) return;
-                var t = tabs.SelectedItem as TabItem;
-                var build = t == null ? null : t.Tag as Func<FrameworkElement>;
-                if (build != null && t.Content == null) t.Content = build();
-                var cv = t == null ? null : t.Content as CountedPanel;
-                count.Text = cv != null ? cv.CountText : "";
-            };
             return dock;
         }
 
@@ -224,6 +244,12 @@ namespace Aducgpc
                 InputBindings.Add(new KeyBinding(cmd, k, m));
             };
             bind(Key.N, ModifierKeys.Control, NewWindowFromFocus);
+            bind(Key.T, ModifierKeys.Control, () => DuplicateArea(FocusedArea()));
+            bind(Key.W, ModifierKeys.Control, () => { if (!InPins()) CloseArea(area); });
+            bind(Key.P, ModifierKeys.Control | ModifierKeys.Shift, () => { if (!InPins()) PinArea(area); });
+            bind(Key.D3, ModifierKeys.Control, () => ShowPins(!PinsVisible));
+            bind(Key.NumPad3, ModifierKeys.Control, () => ShowPins(!PinsVisible));
+            PreviewKeyDown += (s, e) => { if (StepKey(e.Key == Key.System ? e.SystemKey : e.Key)) e.Handled = true; };   // vor den Listen, die Strg+Bild auf/ab sonst selbst verwenden
             bind(Key.F, ModifierKeys.Control, SearchDialog);
             bind(Key.F5, ModifierKeys.None, RefreshCurrent);
             bind(Key.F1, ModifierKeys.None, () => HelpWindow.Show(this));
@@ -232,7 +258,7 @@ namespace Aducgpc
 
         // ---------- Baum ----------
 
-        TreeViewItem MakeItem(Node n)
+        TreeViewItem MakeItem(Node n, int level)
         {
             var head = new StackPanel { Orientation = Orientation.Horizontal };
             head.Children.Add(n.Logo ? Glyphs.Logo(16, new Thickness(0, 0, 6, 0)) : Glyphs.Icon(n.Glyph, n.Brush));
@@ -244,7 +270,7 @@ namespace Aducgpc
                 s.Margin = new Thickness(5, 0, 0, 0);
                 head.Children.Add(s);
             }
-            var item = new TreeViewItem { Header = head, Tag = n, Padding = new Thickness(1, 1, 3, 1) };
+            var item = new TreeViewItem { Header = head, Tag = n, Padding = new Thickness(level * 16, 0, 0, 0) };   // Einrückung, siehe Stil.xaml
             System.Windows.Automation.AutomationProperties.SetName(item, n.Title);
             if (HasChildren(n)) item.Items.Add("…");
             item.Expanded += (s, e) =>
@@ -252,14 +278,16 @@ namespace Aducgpc
                 if (e.OriginalSource != item) return;
                 if (item.Items.Count == 1 && item.Items[0] is string) LoadChildren(item);
             };
-            item.ContextMenu = NodeMenu(n);
+            item.ContextMenu = NodeMenu(n, item);
             return item;
         }
 
-        ContextMenu NodeMenu(Node n)
+        ContextMenu NodeMenu(Node n, TreeViewItem item)
         {
             var cm = new ContextMenu();
-            cm.Items.Add(Lists.Mi(L.T("Neues Fenster von hier"), L.T("Umschalt+Eingabe"), (s, e) => OpenWindow(n, null)));
+            cm.Items.Add(Lists.Mi(L.T("In neuem Tab öffnen"), L.T("Strg+Eingabe"), (s, e) => OpenNode(n, PathOf(item), OpenMode.Tab)));
+            cm.Items.Add(Lists.Mi(L.T("Neues Fenster von hier"), L.T("Umschalt+Eingabe"), (s, e) => OpenNode(n, PathOf(item), OpenMode.Window)));
+            cm.Items.Add(Lists.Mi(L.T("Rechts anpinnen"), L.T("Strg+Umschalt+P"), (s, e) => OpenNode(n, PathOf(item), OpenMode.Pin)));
             if (n.IsAd) cm.Items.Add(Lists.Mi(L.T("Eigenschaften"), null, (s, e) => ShowProperties(n.Dn)));
             cm.Items.Add(new Separator());
             cm.Items.Add(Lists.Mi(L.T("Aktualisieren"), "F5", (s, e) => RefreshCurrent()));
@@ -288,14 +316,21 @@ namespace Aducgpc
         void LoadChildren(TreeViewItem item)
         {
             item.Items.Clear();
+            int level = PathOf(item).Count;
             try
             {
-                foreach (Node c in ChildrenOf((Node)item.Tag)) item.Items.Add(MakeItem(c));
+                foreach (Node c in ChildrenOf((Node)item.Tag)) item.Items.Add(MakeItem(c, level));
             }
             catch (Exception ex)
             {
-                item.Items.Add(new TreeViewItem { Header = L.T("Fehler: ") + ex.Message, Foreground = Glyphs.Red });
+                ShowError(item, level, ex.Message);
             }
+        }
+
+        static void ShowError(TreeViewItem item, int level, string text)
+        {
+            item.Items.Clear();
+            item.Items.Add(new TreeViewItem { Header = L.T("Fehler: ") + text, Padding = new Thickness(level * 16, 0, 0, 0), Foreground = Glyphs.Red });
         }
 
         public List<Node> ChildrenOf(Node n)
@@ -327,7 +362,7 @@ namespace Aducgpc
                 case NodeKind.Ou:
                 case NodeKind.Container:
                     if (n.Kind != NodeKind.Container) list.AddRange(LinkNodes(dir.Get(n.Dn), n.Domain));
-                    foreach (AdObject c in dir.Children(n.Dn).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+                    foreach (AdObject c in (ViewSettings.ContainersInTree ? dir.Children(n.Dn) : dir.Ous(n.Dn)).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
                     {
                         if (!ViewSettings.Advanced && c.AdvancedOnly) continue;
                         if (Ad.IsOu(c) || (ViewSettings.ContainersInTree && c.IsContainer)) list.Add(NodeFor(c, n.Domain));
@@ -428,29 +463,18 @@ namespace Aducgpc
 
         // ---------- rechte Seite ----------
 
-        void ShowNode(Node n, string keepTab = null)
+        void ShowNode(Node n, string view = null)
         {
-            current = n;
-            header.Text = n.Title;
             ShowAddress(n.Dn);
-            headerLogo.Visibility = n.Logo ? Visibility.Visible : Visibility.Collapsed;
-            count.Text = "";
-            tabs.Items.Clear();
-            foreach (TabItem t in TabsFor(n)) tabs.Items.Add(t);
-            if (tabs.Items.Count > 0)
-            {
-                int keep = keepTab == null ? -1 : tabs.Items.OfType<TabItem>().ToList().FindIndex(t => HeaderText(t) == keepTab);
-                tabs.SelectedIndex = -1;
-                tabs.SelectedIndex = Math.Max(0, keep);
-            }
+            area.Show(n, view);
         }
 
         static TabItem Tab(string title, Func<FrameworkElement> build)
         {
-            return new TabItem { Header = title, Tag = build, Padding = new Thickness(10, 3, 10, 3) };
+            return new TabItem { Header = title, Tag = build };
         }
 
-        IEnumerable<TabItem> TabsFor(Node n)
+        internal IEnumerable<TabItem> TabsFor(Node n)
         {
             switch (n.Kind)
             {
@@ -554,12 +578,11 @@ namespace Aducgpc
 
         public void WireNodeList(ListView lv)
         {
-            ContextMenu cm = Lists.WireOpen(lv, shift =>
+            ContextMenu cm = Lists.WireOpen(lv, mode =>
             {
                 var r = lv.SelectedItem as Row;
                 if (r == null || r.Node == null) return;
-                if (shift) OpenWindow(r.Node, null);
-                else SelectChild(x => x.Same(r.Node));
+                OpenNode(r.Node, PathBelow(Lists.Ancestor<Area>(lv), r.Node), mode);
             });
             AttachWriteMenu(cm, () => { var r = lv.SelectedItem as Row; return r == null ? null : r.Node; });
         }
@@ -568,7 +591,7 @@ namespace Aducgpc
 
         TabItem FilterTab(Node n, GpoFilter f)
         {
-            var t = new TabItem { Padding = new Thickness(8, 3, 8, 3), Uid = f.Id };
+            var t = new TabItem { Uid = f.Id };
             t.Tag = new Func<FrameworkElement>(() => new GpoListView(this, dir, n, f));
             StyleFilterTab(t, f);
             var cm = new ContextMenu();
@@ -585,7 +608,7 @@ namespace Aducgpc
                 string hex = c[1];
                 var mi = Lists.Mi(c[0], null, (s, e) => { f.Color = hex; StoreFilter(f, t); });
                 mi.Tag = hex;
-                mi.Icon = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(2), Background = TabColors.Brush(hex) };
+                mi.Icon = TabColors.Swatch(hex, 12);
                 color.Items.Add(mi);
             }
             color.SubmenuOpened += (s, e) => { foreach (MenuItem mi in color.Items) mi.IsChecked = string.Equals((string)mi.Tag, f.Color, StringComparison.OrdinalIgnoreCase); };
@@ -597,10 +620,12 @@ namespace Aducgpc
             cm.Items.Add(Lists.Mi(L.T("Tab löschen …"), null, (s, e) =>
             {
                 if (Msg.Show(this, L.T("Die gespeicherte Ansicht „") + f.Name + L.T("“ löschen?\nIm Active Directory ändert sich dadurch nichts."), "ADUCGPC",
-                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, L.T("Löschen")) != MessageBoxResult.OK) return;
                 if (!TrySave(() => FilterStore.Remove(f.Id))) return;
-                if (t.IsSelected) tabs.SelectedIndex = 0;
-                tabs.Items.Remove(t);
+                var host = (TabControl)t.Parent;
+                if (t.IsSelected) host.SelectedIndex = 0;
+                host.Items.Remove(t);
+                FiltersChanged(host);
             }));
             t.ContextMenu = cm;
             return t;
@@ -609,37 +634,47 @@ namespace Aducgpc
         static void StyleFilterTab(TabItem t, GpoFilter f)
         {
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = TabColors.Brush(f.Color), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            head.SetResourceReference(StyleProperty, "TabKopf");
+            FrameworkElement swatch = TabColors.Swatch(f.Color, 10);
+            swatch.Margin = new Thickness(0, 0, 6, 0);
+            head.Children.Add(swatch);
             head.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center });
-            t.Header = new Border { Child = head, BorderBrush = TabColors.Brush(f.Color), BorderThickness = new Thickness(0, 0, 0, 3), Padding = new Thickness(0, 0, 0, 1) };
-            t.Background = TabColors.Brush(f.Color, 0x40);   // 25 %; Text darauf auch dunkel ≥ 8:1 (GUI-Vorgabe ≥ 4,5:1)
-            t.ToolTip = L.T("Gespeicherte Ansicht – ") + f.Describe();
+            t.Header = head;
+            t.BorderBrush = TabColors.Brush(f.Color);   // Linie unter der aktiven Ansicht
+            t.BorderThickness = new Thickness(0, 0, 0, 3);
+            System.Windows.Automation.AutomationProperties.SetHelpText(t, L.T("Gespeicherte Ansicht – ") + "Filter: " + f.Describe());
             System.Windows.Automation.AutomationProperties.SetName(t, f.Name);
         }
 
         void StoreFilter(GpoFilter f, TabItem t)
         {
             if (!TrySave(() => FilterStore.Put(f))) return;
-            if (t != null) StyleFilterTab(t, f);
+            StyleFilterTab(t, f);
+            FiltersChanged((TabControl)t.Parent);
         }
+
+        // Die anderen offenen Bereiche mit denselben gespeicherten Ansichten angleichen.
+        static void FiltersChanged(TabControl host) { ReloadAreas(Lists.Ancestor<Area>(host), NodeKind.GposFolder); }
 
         void MoveFilterTab(TabItem t, int step)
         {
-            List<TabItem> mine = tabs.Items.OfType<TabItem>().Where(x => !string.IsNullOrEmpty(x.Uid)).ToList();
+            var host = (TabControl)t.Parent;
+            List<TabItem> mine = host.Items.OfType<TabItem>().Where(x => !string.IsNullOrEmpty(x.Uid)).ToList();
             int i = mine.IndexOf(t), j = i + step;
             if (i < 0 || j < 0 || j >= mine.Count) return;
             List<string> ids = mine.Select(x => x.Uid).ToList();
             ids[i] = mine[j].Uid; ids[j] = t.Uid;
             if (!TrySave(() => FilterStore.Reorder(ids))) return;
             bool sel = t.IsSelected;
-            int at = tabs.Items.IndexOf(mine[j]);
-            tabs.Items.Remove(t);
-            tabs.Items.Insert(at, t);
+            int at = host.Items.IndexOf(mine[j]);
+            host.Items.Remove(t);
+            host.Items.Insert(at, t);
             if (sel) t.IsSelected = true;
+            FiltersChanged(host);
         }
 
         // Aus dem Tab „Inhalt“ oder einer Ansicht: aktuellen Filter als neuen Tab speichern.
-        public void SaveFilterAsTab(Node n, GpoFilter f)
+        public void SaveFilterAsTab(GpoListView view, Node n, GpoFilter f)
         {
             if (n.Domain == null) return;
             f.Domain = n.Domain.Dns;
@@ -647,10 +682,12 @@ namespace Aducgpc
             if (!FilterTabDialog.Ask(this, L.T("Gefilterte Ansicht als Tab speichern"), f)) return;
             if (!TrySave(() => FilterStore.Put(f))) return;
             TabItem t = FilterTab(n, f);
-            int at = tabs.Items.Count;
-            for (int i = 0; i < tabs.Items.Count; i++) if (HeaderText((TabItem)tabs.Items[i]) == L.T("Delegierung")) { at = i; break; }
-            tabs.Items.Insert(at, t);
+            var host = (TabControl)((TabItem)view.Parent).Parent;
+            int at = host.Items.Count;
+            for (int i = 0; i < host.Items.Count; i++) if (HeaderText((TabItem)host.Items[i]) == L.T("Delegierung")) { at = i; break; }
+            host.Items.Insert(at, t);
             t.IsSelected = true;
+            FiltersChanged(host);
         }
 
         // Geänderten Filter in einer gespeicherten Ansicht übernehmen.
@@ -659,7 +696,9 @@ namespace Aducgpc
             if (!TrySave(() => FilterStore.Put(f))) return;
             view.MarkSaved(f);
             var t = view.Parent as TabItem;
-            if (t != null) StyleFilterTab(t, view.Saved);
+            if (t == null) return;
+            StyleFilterTab(t, view.Saved);
+            FiltersChanged((TabControl)t.Parent);
         }
 
         // Gespeicherte Ansichten schreiben; Fehler (z. B. kein Schreibrecht im Profil) als Meldung statt Absturz.
@@ -669,7 +708,7 @@ namespace Aducgpc
             catch (Exception ex) { Msg.Show(this, L.T("Die Ansicht konnte nicht gespeichert werden: ") + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
         }
 
-        static string HeaderText(TabItem t)
+        internal static string HeaderText(TabItem t)
         {
             return t.Header as string ?? System.Windows.Automation.AutomationProperties.GetName(t);
         }
@@ -765,7 +804,7 @@ namespace Aducgpc
 
         static TextBlock Heading(string text)
         {
-            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 4) };
+            return new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 4) };
         }
 
         FrameworkElement DetailsTab(Node n)
@@ -836,17 +875,18 @@ namespace Aducgpc
 
         // ---------- Aktionen ----------
 
-        public void SetCount(string text) { count.Text = text; }
+        public void SetCount(string text) { count.Text = text; countLine.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible; }
 
-        string TakeFocus() { string f = focusDn; focusDn = null; return f; }
+        string TakeFocus() { if (Building != area) return null; string f = focusDn; focusDn = null; return f; }
 
-        public void OpenWindow(Node n, string focus)
+        public void OpenWindow(Node n, string focus, string view = null)
         {
             var w = new MainWindow(dir, new Node
             {
                 Kind = n.Kind, Title = n.Title, Dn = n.Dn, Glyph = n.Glyph, Brush = n.Brush, Suffix = n.Suffix, Logo = n.Logo, Sec = n.Sec, Query = n.Query,
                 Domain = n.Domain ?? (n.Dn != null ? dir.DomainOf(n.Dn) : null)
             }, focus);
+            w.SelectTab(view);
             w.Show();
         }
 
@@ -880,34 +920,17 @@ namespace Aducgpc
         {
             var cv = Lists.Ancestor<ContentView>(Keyboard.FocusedElement as DependencyObject);
             if (cv != null && cv.SelectedObject != null) { OpenWindowForObject(cv.SelectedObject); return; }
-            var item = tree.SelectedItem as TreeViewItem;
-            if (item != null && item.Tag is Node) OpenWindow((Node)item.Tag, null);
+            AreaToWindow(FocusedArea());
         }
 
-        public void RefreshView() { RefreshCurrent(); }
+        void RefreshAllWindows() { RefreshEverything(dir); }
 
-        void RefreshCurrent()
+        void Export(Area a)
         {
-            dir.ClearCache();
-            var item = tree.SelectedItem as TreeViewItem;
-            if (item == null) return;
-            if (item.IsExpanded) LoadChildren(item);
-            else if (HasChildren((Node)item.Tag)) { item.Items.Clear(); item.Items.Add("…"); }
-            var sel = tabs.SelectedItem as TabItem;
-            ShowNode((Node)item.Tag, sel == null ? null : HeaderText(sel));
-        }
-
-        static void RefreshAllWindows()
-        {
-            foreach (MainWindow w in Application.Current.Windows.OfType<MainWindow>()) w.RefreshCurrent();
-        }
-
-        void ExportCurrent()
-        {
-            var t = tabs.SelectedItem as TabItem;
+            var t = a.Views.SelectedItem as TabItem;
             ListView lv = t == null ? null : Lists.FindList(t.Content as DependencyObject);
             if (lv == null) { Msg.Show(this, L.T("Dieser Tab enthält keine Liste."), "ADUCGPC"); return; }
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = L.T("CSV-Datei (*.csv)|*.csv"), FileName = (current == null ? L.T("Liste") : current.Title) + " - " + HeaderText(t) + ".csv" };
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = L.T("CSV-Datei (*.csv)|*.csv"), FileName = (a.Node == null ? L.T("Liste") : a.Node.Title) + " - " + HeaderText(t) + ".csv" };
             if (dlg.ShowDialog(this) != true) return;
             try { Lists.ExportCsv(lv, dlg.FileName); }
             catch (Exception ex) { Msg.Show(this, ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -946,11 +969,11 @@ namespace Aducgpc
             {
                 L.T("Active Directory-Benutzer und -Computer und Gruppenrichtlinienverwaltung in einem Fenster."),
                 L.T("Jede Änderung im Active Directory wird vorher bestätigt, GPOs werden vorher gesichert, und alles wird protokolliert (") + GpoWriter.LogFile + ").",
-                L.T("Umschalt+Klick oder Umschalt+Eingabe öffnet ein neues Fenster ab der gewählten Stelle."),
+                L.T("Strg+Klick öffnet einen neuen Tab, Umschalt+Klick ein neues Fenster ab der gewählten Stelle."),
                 "Software.Solutions.ForYou.at",
                 dir.SourceLabel
             })
-                p.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+                p.Children.Add(Lists.Wrapped(line, 6));
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             var notices = new Button { Content = L.T("Hinweise"), MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
             notices.Click += (s, e) => NoticeWindow.Show(w);
@@ -963,8 +986,9 @@ namespace Aducgpc
 
         // ---------- Schnappschuss (für Prüfungen ohne Bildschirmbedienung) ----------
 
-        public void Snapshot(string selectPath, string tab, string png, bool newWindow)
+        public void Snapshot(string selectPath, string tab, string png, bool newWindow, string pin, string newTab)
         {
+            pinsLoaded = false;   // Prüfläufe ändern die gemerkten Bereiche nicht
             Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
             {
                 MainWindow target = this;
@@ -976,6 +1000,8 @@ namespace Aducgpc
                     target.Show();
                 }
                 target.SelectTab(tab);
+                if (pin != null) foreach (string p in pin.Split('|')) { BlankArea(); if (SelectByTitles(p)) PinArea(area); CloseArea(area); }
+                if (newTab != null) foreach (string p in newTab.Split('|')) { BlankArea(); SelectByTitles(p); }
                 int quiet = 0;
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
                 timer.Tick += (s2, e2) =>

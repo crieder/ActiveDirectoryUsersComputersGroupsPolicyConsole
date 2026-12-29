@@ -93,7 +93,7 @@ namespace Aducgpc
             lines.Add(p ? L.T("⚠ Prä-Windows 2000: ja – Kennwort = Computername in Kleinbuchstaben (wie ADUC, leicht zu erraten); nur für sehr alte Systeme.")
                         : L.T("Kennwort: zufällig (nirgends angezeigt); der Computer setzt beim Domänenbeitritt sein eigenes."));
             if (nb.Length > 0) lines.Add(L.T("Vorab-Bereitstellung (netbootGUID): ") + new Guid(AdWriter.NetbootBytes(nb)).ToString("B").ToUpperInvariant());
-            Change(L.T("Computer erstellen"), lines, null, x => dir.AdWriter.CreateComputer(parentDn, n, s2, sid, p, nb.Length > 0 ? nb : null), null);
+            Change(L.T("Computer erstellen"), lines, null, x => dir.AdWriter.CreateComputer(parentDn, n, s2, sid, p, nb.Length > 0 ? nb : null));
         }
 
         // Einträge für ein AD-Objekt; node != null, wenn es im Baum gewählt ist (OU-Knoten).
@@ -113,7 +113,7 @@ namespace Aducgpc
                 if (off && NoPassword(o))
                     lines.Add(L.T("⚠ Achtung: Für dieses Konto ist noch kein Kennwort gesetzt (oder es muss bei der nächsten Anmeldung geändert werden). Je nach Kennwortrichtlinie lässt es sich dann ohne Kennwort verwenden. Besser zuerst „Kennwort zurücksetzen …“."));
                 list.Add(Lists.Mi(off ? L.T("Konto aktivieren") : L.T("Konto deaktivieren"), null, (s, e) => Change(off ? L.T("Konto aktivieren") : L.T("Konto deaktivieren"),
-                    lines.ToArray(), null, x => dir.AdWriter.SetEnabled(o.Dn, off), node)));
+                    lines.ToArray(), null, x => dir.AdWriter.SetEnabled(o.Dn, off))));
             }
             if (Cls(o) == "user" || Cls(o) == "inetorgperson")
                 list.Add(Lists.Mi(L.T("Kennwort zurücksetzen …"), null, (s, e) => ResetPassword(o)));
@@ -122,7 +122,7 @@ namespace Aducgpc
                 list.Add(Lists.Mi(L.T("Mitglied hinzufügen …"), null, (s, e) =>
                 {
                     AdObject m = FindObject(L.T("Mitglied hinzufügen"), L.T("Mitglied für „") + o.Name + L.T("“"), x => x.Dn != o.Dn && (IsUserLike(x) || Cls(x) == "group" || Cls(x) == "contact"));
-                    if (m != null) Change(L.T("Mitglied hinzufügen"), WithAdminHint(o, L.T("Gruppe: ") + what, L.T("Neues Mitglied: ") + Ad.TypeName(m) + L.T(" „") + m.Name + L.T("“ (") + Ad.Canonical(m.Dn) + ")"), null, x => dir.AdWriter.AddMember(o.Dn, m.Dn), node);
+                    if (m != null) Change(L.T("Mitglied hinzufügen"), WithAdminHint(o, L.T("Gruppe: ") + what, L.T("Neues Mitglied: ") + Ad.TypeName(m) + L.T(" „") + m.Name + L.T("“ (") + Ad.Canonical(m.Dn) + ")"), null, x => dir.AdWriter.AddMember(o.Dn, m.Dn));
                 }));
                 var remove = new MenuItem { Header = L.T("Mitglied entfernen") };
                 AdObject full = dir.Get(o.Dn);   // die Liste der Inhaltsansicht enthält member nicht
@@ -130,30 +130,30 @@ namespace Aducgpc
                 {
                     string memberDn = mdn;
                     remove.Items.Add(Lists.Mi(Ad.RdnValue(memberDn) + "  (" + Ad.Canonical(Ad.Parent(memberDn) ?? memberDn) + ")", null, (s, e) => Change(L.T("Mitglied entfernen"),
-                        new[] { L.T("Gruppe: ") + what, L.T("Mitglied entfernen: ") + Ad.RdnValue(memberDn) + " (" + Ad.Canonical(memberDn) + ")", L.T("Das Objekt selbst bleibt erhalten.") }, null, x => dir.AdWriter.RemoveMember(o.Dn, memberDn), node)));
+                        new[] { L.T("Gruppe: ") + what, L.T("Mitglied entfernen: ") + Ad.RdnValue(memberDn) + " (" + Ad.Canonical(memberDn) + ")", L.T("Das Objekt selbst bleibt erhalten.") }, null, x => dir.AdWriter.RemoveMember(o.Dn, memberDn), danger: L.T("Entfernen"))));
                 }
-                remove.IsEnabled = remove.Items.Count > 0;
+                Tips.Enable(remove, remove.Items.Count > 0, L.T("Es gibt keinen Eintrag zum Entfernen."));
                 list.Add(remove);
             }
             if (IsUserLike(o) || Cls(o) == "group" || Cls(o) == "contact")
                 list.Add(Lists.Mi(L.T("Zu Gruppe hinzufügen …"), null, (s, e) =>
                 {
                     AdObject g = FindObject(L.T("Zu Gruppe hinzufügen"), L.T("Gruppe für „") + o.Name + L.T("“"), x => Cls(x) == "group" && x.Dn != o.Dn);
-                    if (g != null) Change(L.T("Zu Gruppe hinzufügen"), WithAdminHint(g, what, L.T("Neu Mitglied von: ") + g.Name + " (" + Ad.Canonical(g.Dn) + ")"), null, x => dir.AdWriter.AddMember(g.Dn, o.Dn), node);
+                    if (g != null) Change(L.T("Zu Gruppe hinzufügen"), WithAdminHint(g, what, L.T("Neu Mitglied von: ") + g.Name + " (" + Ad.Canonical(g.Dn) + ")"), null, x => dir.AdWriter.AddMember(g.Dn, o.Dn));
                 }));
             if (o.AttrList("description").Count > 1) list.Add(new MenuItem { Header = L.T("Beschreibung: mehrere Werte (Attribut-Editor)"), IsEnabled = false });
             else list.Add(Lists.Mi(L.T("Beschreibung …"), null, (s, e) =>
             {
                 string old = o.Description ?? "";
                 string d = InputBox.Ask(this, L.T("Beschreibung"), L.T("Beschreibung von „") + o.Name + L.T("“:"), old);
-                if (d != null && d.Trim() != old) Change(L.T("Beschreibung ändern"), new[] { what, L.T("Beschreibung: „") + old + L.T("“ → „") + d.Trim() + L.T("“") }, null, x => dir.AdWriter.SetDescription(o.Dn, d.Trim()), node);
+                if (d != null && d.Trim() != old) Change(L.T("Beschreibung ändern"), new[] { what, L.T("Beschreibung: „") + old + L.T("“ → „") + d.Trim() + L.T("“") }, null, x => dir.AdWriter.SetDescription(o.Dn, d.Trim()));
             }));
             if (crit != null && crit != Ad.CriticalObject) list.Add(new MenuItem { Header = L.T("Umbenennen gesperrt (") + crit + ")", IsEnabled = false });
             else list.Add(Lists.Mi(L.T("Umbenennen …"), null, (s, e) =>
             {
                 string name = AskName(L.T("Umbenennen"), L.T("Neuer Name für „") + o.Name + L.T("“:"), o.Name);
                 if (name != null && name != o.Name)
-                    Change(L.T("Umbenennen"), new[] { what, L.T("Name: ") + o.Name + " → " + name, L.T("Neuer DN: ") + AdWriter.NewDn(o.Dn, name) }, null, x => dir.AdWriter.Rename(o.Dn, name), node, true);
+                    Change(L.T("Umbenennen"), new[] { what, L.T("Name: ") + o.Name + " → " + name, L.T("Neuer DN: ") + AdWriter.NewDn(o.Dn, name) }, null, x => dir.AdWriter.Rename(o.Dn, name));
             }));
             if (crit != null) list.Add(new MenuItem { Header = L.T("Verschieben gesperrt (") + crit + ")", IsEnabled = false });
             else list.Add(Lists.Mi(L.T("Verschieben …"), null, (s, e) =>
@@ -162,13 +162,13 @@ namespace Aducgpc
                 List<AdObject> targets = dir.Containers(d.Nc).Where(c => !Ad.IsUnder(c.Dn, o.Dn) && !Ad.SameDn(c.Dn, Ad.Parent(o.Dn))).ToList();
                 string pick = Picker.Ask(this, L.T("Verschieben"), L.T("Ziel für „") + o.Name + L.T("“:"), targets.Select(c => Ad.Canonical(c.Dn)).ToList(), null);
                 AdObject t = pick == null ? null : targets.FirstOrDefault(c => Ad.Canonical(c.Dn) == pick);
-                if (t != null) Change(L.T("Verschieben"), new[] { what, L.T("Von: ") + Ad.Canonical(Ad.Parent(o.Dn)), L.T("Nach: ") + Ad.Canonical(t.Dn) }, null, x => dir.AdWriter.Move(o.Dn, t.Dn), node, true);
+                if (t != null) Change(L.T("Verschieben"), new[] { what, L.T("Von: ") + Ad.Canonical(Ad.Parent(o.Dn)), L.T("Nach: ") + Ad.Canonical(t.Dn) }, null, x => dir.AdWriter.Move(o.Dn, t.Dn));
             }));
             if (Ad.IsOu(o))
             {
                 bool prot = w.IsProtected(o.Dn);
                 list.Add(Check(L.T("Vor versehentlichem Löschen schützen"), prot, (s, e) => Change(prot ? L.T("Löschschutz aufheben") : L.T("Löschschutz setzen"),
-                    Ad.IsAdminProtected(o) ? new[] { what, L.T("Geschützt: ") + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot), Ad.AdminCountHint } : new[] { what, L.T("Geschützt: ") + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot) }, null, x => dir.AdWriter.SetProtected(o.Dn, !prot), node)));
+                    Ad.IsAdminProtected(o) ? new[] { what, L.T("Geschützt: ") + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot), Ad.AdminCountHint } : new[] { what, L.T("Geschützt: ") + Ad.YesNo(prot) + " → " + Ad.YesNo(!prot) }, null, x => dir.AdWriter.SetProtected(o.Dn, !prot))));
             }
             if (crit != null) list.Add(new MenuItem { Header = L.T("Löschen gesperrt (") + crit + ")", IsEnabled = false });
             else list.Add(Lists.Mi(L.T("Löschen …"), null, (s, e) =>
@@ -178,7 +178,7 @@ namespace Aducgpc
                 if (Ad.IsOu(o) && w.IsProtected(o.Dn)) lines.Add(L.T("Achtung: Die OU ist vor versehentlichem Löschen geschützt; zuerst den Schutz aufheben."));
                 if (Ad.IsAdminProtected(o)) lines.Add(L.T("⚠ Geschütztes Konto oder geschützte Gruppe (adminCount=1)."));
                 lines.Add(L.T("Ohne AD-Papierkorb lässt sich das nicht rückgängig machen."));
-                Change(L.T("Löschen"), lines, null, x => dir.AdWriter.Delete(o.Dn), node, true);
+                Change(L.T("Löschen"), lines, null, x => dir.AdWriter.Delete(o.Dn), danger: L.T("Löschen"));
             }));
             return list;
         }
@@ -213,7 +213,7 @@ namespace Aducgpc
             string n = name.Text.Trim();
             bool p = prot.IsChecked == true;
             Change(L.T("Organisationseinheit erstellen"), new[] { L.T("In: ") + Ad.Canonical(parentDn), L.T("Name: ") + n, L.T("Neuer DN: OU=") + AdWriter.EscapeRdn(n) + "," + parentDn, L.T("Löschschutz: ") + Ad.YesNo(p) },
-                null, x => dir.AdWriter.CreateOu(parentDn, n, p), null);
+                null, x => dir.AdWriter.CreateOu(parentDn, n, p));
         }
 
         void NewUser(string parentDn)
@@ -236,7 +236,7 @@ namespace Aducgpc
                 () => (uhint.Text = AdWriter.CheckName(full.Text) ?? AdWriter.CheckSam(sam.Text.Trim(), false) ?? AdWriter.CheckUpn(sam.Text.Trim() + "@" + d.Dns) ?? "").Length == 0)) return;
             string g = given.Text.Trim(), s2 = sn.Text.Trim(), cn = full.Text.Trim(), login = sam.Text.Trim(), upn = login + "@" + d.Dns;
             Change(L.T("Benutzer erstellen"), new[] { L.T("In: ") + Ad.Canonical(parentDn), L.T("Name: ") + cn, L.T("Anmeldename: ") + login + " / " + upn, L.T("Konto: deaktiviert, ohne Kennwort") },
-                null, x => dir.AdWriter.CreateUser(parentDn, g, s2, cn, login, upn), null);
+                null, x => dir.AdWriter.CreateUser(parentDn, g, s2, cn, login, upn));
         }
 
         void NewGroup(string parentDn)
@@ -255,7 +255,7 @@ namespace Aducgpc
             GroupScope gs = scope.SelectedIndex == 1 ? GroupScope.DomainLocal : scope.SelectedIndex == 2 ? GroupScope.Universal : GroupScope.Global;
             bool sec = type.SelectedIndex == 0;
             Change(L.T("Gruppe erstellen"), new[] { L.T("In: ") + Ad.Canonical(parentDn), L.T("Name: ") + n + " (" + s3 + ")", L.T("Typ: ") + Ad.GroupTypeName(AdWriter.GroupType(gs, sec).ToString()) },
-                null, x => dir.AdWriter.CreateGroup(parentDn, n, s3, gs, sec), null);
+                null, x => dir.AdWriter.CreateGroup(parentDn, n, s3, gs, sec));
         }
 
         // Wie ADUC „Neues Objekt – Kontakt“: vollständiger und Anzeigename folgen Vor- und Nachname, bis man sie selbst ändert.
@@ -281,7 +281,7 @@ namespace Aducgpc
                 () => (hint.Text = AdWriter.CheckName(full.Text) ?? AdWriter.CheckInitials(ini.Text) ?? "").Length == 0)) return;
             string g = given.Text.Trim(), i2 = ini.Text.Trim(), s2 = sn.Text.Trim(), cn = full.Text.Trim(), dn2 = disp.Text.Trim();
             Change(L.T("Kontakt erstellen"), new[] { L.T("In: ") + Ad.Canonical(parentDn), L.T("Name: ") + cn, L.T("Anzeigename: ") + (dn2.Length > 0 ? dn2 : "–") },
-                null, x => dir.AdWriter.CreateContact(parentDn, g, i2, s2, cn, dn2), null);
+                null, x => dir.AdWriter.CreateContact(parentDn, g, i2, s2, cn, dn2));
         }
 
         void ResetPassword(AdObject o)
@@ -304,7 +304,7 @@ namespace Aducgpc
             string crit = Ad.CriticalReason(o);
             if (crit != null) plines.Add(L.T("⚠ Achtung: „") + o.Name + L.T("“ ist ein ") + crit + L.T(". Ein neues Kennwort kann Anmeldungen und Dienste in der ganzen Domäne stören (krbtgt: nur nach dem dokumentierten Verfahren)."));
             if (Ad.IsAdminProtected(o)) plines.Add(L.T("⚠ Geschütztes Konto (adminCount=1)."));
-            Change(L.T("Kennwort zurücksetzen"), plines, null, x => dir.AdWriter.ResetPassword(o.Dn, pw, mc, ul), null);
+            Change(L.T("Kennwort zurücksetzen"), plines, null, x => dir.AdWriter.ResetPassword(o.Dn, pw, mc, ul));
         }
     }
 

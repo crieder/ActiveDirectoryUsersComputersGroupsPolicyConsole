@@ -341,6 +341,9 @@ namespace Aducgpc
 
         // Eine Ebene unterhalb von dn, alle Objekte (auch Systemobjekte der erweiterten Ansicht).
         public abstract List<AdObject> Children(string dn);
+
+        // Nur die Organisationseinheiten direkt darunter (für den Baum).
+        public virtual List<AdObject> Ous(string dn) { return Children(dn).Where(Ad.IsOu).ToList(); }
         // Ein Objekt mit allen gesetzten Attributen, null wenn nicht vorhanden.
         public abstract AdObject Get(string dn);
         public abstract AclInfo Acl(string dn);
@@ -432,20 +435,21 @@ namespace Aducgpc
             return o == null ? null : o.Description;
         }
 
-        readonly Dictionary<string, GpoInfo> gpoCache = new Dictionary<string, GpoInfo>(StringComparer.OrdinalIgnoreCase);
-        List<DomainInfo> domains;
-        readonly Dictionary<string, List<WmiFilterInfo>> wmiCache = new Dictionary<string, List<WmiFilterInfo>>(StringComparer.OrdinalIgnoreCase);
-
-        public void ClearCache()
+        // Gelesener Stand bis zum nächsten ClearCache. Wer beim Leeren noch liest, schreibt in den alten und bringt nichts Überholtes zurück.
+        class Cache
         {
-            lock (gpoCache) gpoCache.Clear();
-            lock (wmiCache) wmiCache.Clear();
-            domains = null;
+            public readonly Dictionary<string, GpoInfo> Gpos = new Dictionary<string, GpoInfo>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, List<WmiFilterInfo>> Wmi = new Dictionary<string, List<WmiFilterInfo>>(StringComparer.OrdinalIgnoreCase);
+            public volatile List<DomainInfo> Domains;
         }
+        volatile Cache cache = new Cache();
+
+        public void ClearCache() { cache = new Cache(); }
 
         public List<DomainInfo> Domains()
         {
-            if (domains != null) return domains;
+            Cache c = cache;
+            if (c.Domains != null) return c.Domains;
             var list = new List<DomainInfo>();
             foreach (AdObject o in Children("CN=Partitions," + ConfigNc))
             {
@@ -455,7 +459,7 @@ namespace Aducgpc
                 list.Add(new DomainInfo { Dns = o.Attr("dnsRoot"), Nc = o.Attr("nCName") });
             }
             list.Sort((a, b) => string.Compare(a.Dns, b.Dns, StringComparison.OrdinalIgnoreCase));
-            domains = list;
+            c.Domains = list;
             return list;
         }
 
@@ -510,9 +514,15 @@ namespace Aducgpc
         public GpoInfo GetGpo(string dn)
         {
             GpoInfo g;
-            lock (gpoCache) if (gpoCache.TryGetValue(dn, out g)) return g;
+            Cache c = cache;
+            lock (c.Gpos) if (c.Gpos.TryGetValue(dn, out g)) return g;
+            return ReadGpo(dn, c);
+        }
+
+        GpoInfo ReadGpo(string dn, Cache c)
+        {
             AdObject o = Get(dn);
-            g = o != null ? ToGpo(o) : new GpoInfo
+            GpoInfo g = o != null ? ToGpo(o) : new GpoInfo
             {
                 Dn = dn,
                 Guid = GuidRx.Match(dn).Value.ToUpperInvariant(),
@@ -520,16 +530,12 @@ namespace Aducgpc
                 DomainDns = Ad.DnsFromDn(dn)
             };
             if (g.Missing) g.Name = L.T("(nicht gefunden) ") + g.Guid;
-            lock (gpoCache) gpoCache[dn] = g;
+            lock (c.Gpos) c.Gpos[dn] = g;
             return g;
         }
 
         // Am Zwischenspeicher vorbei neu lesen (vom selben DC wie alles andere).
-        public GpoInfo FreshGpo(string dn)
-        {
-            lock (gpoCache) gpoCache.Remove(dn);
-            return GetGpo(dn);
-        }
+        public GpoInfo FreshGpo(string dn) { return ReadGpo(dn, cache); }
 
         GpoInfo ToGpo(AdObject o)
         {
@@ -553,12 +559,13 @@ namespace Aducgpc
 
         public List<GpoInfo> Gpos(DomainInfo d)
         {
+            Cache c = cache;
             var list = new List<GpoInfo>();
             foreach (AdObject o in Children("CN=Policies,CN=System," + d.Nc))
             {
                 if (!string.Equals(o.Class, "groupPolicyContainer", StringComparison.OrdinalIgnoreCase)) continue;
                 GpoInfo g = ToGpo(o);
-                lock (gpoCache) gpoCache[o.Dn] = g;
+                lock (c.Gpos) c.Gpos[o.Dn] = g;
                 list.Add(g);
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
@@ -568,7 +575,8 @@ namespace Aducgpc
         public List<WmiFilterInfo> WmiFilters(DomainInfo d)
         {
             List<WmiFilterInfo> list;
-            lock (wmiCache) if (wmiCache.TryGetValue(d.Nc, out list)) return list;
+            Cache c = cache;
+            lock (c.Wmi) if (c.Wmi.TryGetValue(d.Nc, out list)) return list;
             list = new List<WmiFilterInfo>();
             foreach (AdObject o in Children("CN=SOM,CN=WMIPolicy,CN=System," + d.Nc))
             {
@@ -583,7 +591,7 @@ namespace Aducgpc
                 list.Add(f);
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
-            lock (wmiCache) wmiCache[d.Nc] = list;
+            lock (c.Wmi) c.Wmi[d.Nc] = list;
             return list;
         }
 

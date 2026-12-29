@@ -105,6 +105,8 @@ namespace Aducgpc
             return FindAll(dn, "(objectClass=*)", SearchScope.OneLevel, 0);
         }
 
+        public override List<AdObject> Ous(string dn) { return FindAll(dn, "(objectClass=organizationalUnit)", SearchScope.OneLevel, 0); }
+
         List<AdObject> FindAll(string baseDn, string filter, SearchScope scope, int sizeLimit)
         {
             var list = new List<AdObject>();

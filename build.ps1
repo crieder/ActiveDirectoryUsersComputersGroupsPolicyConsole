@@ -12,11 +12,11 @@ $out  = Join-Path $root 'out'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $refs = @(
-    "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$fw\System.Xaml.dll",
+    "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$wpf\UIAutomationTypes.dll", "$wpf\UIAutomationProvider.dll", "$fw\System.Xaml.dll",
     "$fw\System.DirectoryServices.dll", "$fw\System.DirectoryServices.Protocols.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Core.dll"
 ) | ForEach-Object { "/r:$_" }
 $src  = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
-$demo = "/resource:$root\src\Demo-Domain.json,Aducgpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Aducgpc.AppIcon.ico", "/resource:$root\src\Dunkel.xaml,Aducgpc.Dunkel.xaml",
+$demo = "/resource:$root\src\Demo-Domain.json,Aducgpc.Demo.json", "/resource:$root\assets\AppIcon.ico,Aducgpc.AppIcon.ico", "/resource:$root\src\Stil.xaml,Aducgpc.Stil.xaml",
         "/resource:$root\src\Demo.admx,Aducgpc.Demo.admx", "/resource:$root\src\Demo.adml,Aducgpc.Demo.adml",
         "/resource:$root\src\en.json,Aducgpc.en.json", "/resource:$root\NOTICE,Aducgpc.NOTICE"
 $icon = "/win32icon:$root\assets\AppIcon.ico"

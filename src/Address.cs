@@ -173,13 +173,13 @@ namespace Aducgpc
 
         FrameworkElement AddressBar()
         {
-            addr = new TextBox { Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(2), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = AddrHint };
+            addr = new TextBox { Margin = new Thickness(8, 0, 8, 0), ToolTip = AddrHint };
             System.Windows.Automation.AutomationProperties.SetName(addr, L.T("Adresse"));
-            var go = new Button { Content = L.T("Wechseln"), Padding = new Thickness(10, 1, 10, 1), ToolTip = L.T("Zur eingegebenen Adresse springen (Eingabetaste)"), Focusable = false };
+            var go = new Button { Content = L.T("Wechseln"), Padding = new Thickness(12, 1, 12, 1), ToolTip = L.T("Zur eingegebenen Adresse springen (Eingabetaste)"), Focusable = false };
             go.Click += (s, e) => GoAddress();
             suggestList = new ListBox { MaxHeight = 320, MinWidth = 420 };
             suggest = new Popup { PlacementTarget = addr, Placement = PlacementMode.Bottom, StaysOpen = false, Child = new Border { BorderThickness = new Thickness(1), Child = suggestList } };
-            ((Border)suggest.Child).SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
+            ((Border)suggest.Child).SetResourceReference(Border.BorderBrushProperty, "B.Divider");
 
             addr.PreviewKeyDown += (s, e) =>
             {
@@ -202,14 +202,18 @@ namespace Aducgpc
                 else if (e.Key == Key.Escape) { e.Handled = true; suggest.IsOpen = false; addr.Focus(); }
             };
 
-            var bar = new DockPanel { Margin = new Thickness(6, 4, 6, 2) };
+            var bar = new DockPanel { Margin = new Thickness(12, 6, 10, 5) };
             var label = new TextBlock { Text = L.T("Adresse:"), VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "B.Text2");
             DockPanel.SetDock(label, Dock.Left);
             DockPanel.SetDock(go, Dock.Right);
             bar.Children.Add(label);
             bar.Children.Add(go);
             bar.Children.Add(addr);
-            return bar;
+            var strip = new Border { Child = bar, Height = 40, BorderThickness = new Thickness(0, 0, 0, 1) };
+            strip.SetResourceReference(Border.BackgroundProperty, "B.Bar");
+            strip.SetResourceReference(Border.BorderBrushProperty, "B.Border");
+            return strip;
         }
 
         // Anzeige des aktuellen DN; während der Eingabe bleibt der Text stehen.
@@ -298,11 +302,22 @@ namespace Aducgpc
         }
 
         // Objekt im Baum und in der Inhaltsliste zeigen: Container öffnen, sonst den Container öffnen und das Objekt markieren.
-        public void NavigateTo(AdObject o)
+        // here: Steht das Ziel nicht im Baum dieses Fensters, erscheint es trotzdem im aktiven Tab statt in einem neuen Fenster.
+        public void NavigateTo(AdObject o, bool here = false)
         {
-            if (Ad.IsGpo(o)) { ShowGpo(o.Dn, null); return; }
+            if (Ad.IsGpo(o)) { ShowGpo(o.Dn, null, here); return; }
             string target = o.IsContainer ? o.Dn : Ad.Parent(o.Dn);
-            if (target == null || !SelectTreeFor(target)) { OpenWindowForObject(o); return; }
+            if (target == null) return;
+            if (!SelectTreeFor(target))
+            {
+                if (!here) { OpenWindowForObject(o); return; }
+                AdObject c = o.IsContainer ? o : dir.Get(target);
+                if (c == null) return;
+                focusDn = o.IsContainer ? null : o.Dn;
+                OpenNode(NodeFor(c, null), null, OpenMode.Here);
+                Activate();
+                return;
+            }
             if (tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
             var tab = tabs.Items.Count > 0 ? tabs.Items[0] as TabItem : null;
             var cv = tab == null ? null : tab.Content as ContentView;
@@ -343,7 +358,7 @@ namespace Aducgpc
         }
 
         // GPO im Baum unter „Gruppenrichtlinienobjekte“ öffnen, optional einen Tab wählen; außerhalb dieses Fensters in einem neuen.
-        public void ShowGpo(string dn, string tab)
+        public void ShowGpo(string dn, string tab, bool here = false)
         {
             DomainInfo d = dir.DomainOf(dn);
             TreeViewItem item = d == null ? null : AdRootItem(d);
@@ -355,7 +370,7 @@ namespace Aducgpc
             else item = null;
             if (item == null)
             {
-                OpenWindow(new Node { Kind = NodeKind.Gpo, Title = dir.GetGpo(dn).Name, Dn = dn, Domain = d, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null);
+                OpenNode(new Node { Kind = NodeKind.Gpo, Title = dir.GetGpo(dn).Name, Dn = dn, Domain = d, Glyph = Glyphs.Gpo, Brush = Glyphs.Green }, null, here ? OpenMode.Here : OpenMode.Window, tab);
                 return;
             }
             item.IsSelected = true;

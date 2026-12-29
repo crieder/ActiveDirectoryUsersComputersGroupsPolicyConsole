@@ -509,6 +509,23 @@ namespace Aducgpc
                 throw new InvalidOperationException(L.T("Das Objekt wurde inzwischen an anderer Stelle geändert. Es wurde nichts geändert; die Ansicht zeigt jetzt den aktuellen Stand. Bitte die Änderung dort erneut vornehmen."));
         }
 
+        // Nach einer Änderung in einem anderen Fenster den neuen Stand zeigen. Nicht gespeicherte Eingaben bleiben unangetastet.
+        public void RefreshIfClean()
+        {
+            MainWindow.Run(() => dir.Get(dn), t =>
+            {
+                if (t.IsFaulted || !IsLoaded) return;   // Lesefehler: alles so lassen
+                try { if (pending.Any(f => f() != null)) return; }
+                catch (Exception) { return; }   // ungültige Eingabe
+                AdObject fresh = t.Result;
+                if (fresh == null) { Close(); return; }
+                string usn = fresh.Attr("uSNChanged");
+                if (usn != null && usn == o.Attr("uSNChanged")) return;
+                o = fresh;
+                Build(tabs.SelectedIndex);
+            });
+        }
+
         // Nach einer Änderung (auch aus dem Attribut-Editor) neu lesen und die Ansicht im Hauptfenster auffrischen.
         void Reload()
         {
@@ -516,7 +533,7 @@ namespace Aducgpc
             AdObject fresh;
             try { fresh = dir.Get(dn); }
             catch (Exception ex) { Msg.Show(this, L.T("Neu lesen fehlgeschlagen: ") + ex.Message, "ADUCGPC", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            main.RefreshView();
+            MainWindow.RefreshEverything(dir, this);
             if (fresh == null) { Close(); return; }
             o = fresh;
             Build(tabs.SelectedIndex);
@@ -641,7 +658,7 @@ namespace Aducgpc
             {
                 // Leeren: Die alten Werte werden vorher in eine Datei gesichert; ab 2 Werten fragt ADUCGPC ein zweites Mal.
                 if (r.Values.Count > 1 && Msg.Show(owner, L.T("Wirklich alle ") + r.Values.Count + L.T(" Werte von „") + r.Name + L.T("“ entfernen?\nDie alten Werte werden vorher in eine Datei gesichert."),
-                        L.T("ADUCGPC – Leeren bestätigen"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                        L.T("ADUCGPC – Leeren bestätigen"), MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, L.T("Entfernen")) != MessageBoxResult.OK) return;
                 string saved;
                 try
                 {
@@ -865,7 +882,7 @@ namespace Aducgpc
                 {
                     int i = d * 24 + h;
                     var c = new Border { BorderThickness = new Thickness(0.5), Margin = new Thickness(0.5), Focusable = !readOnly, Cursor = readOnly ? null : Cursors.Hand };
-                    c.SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
+                    c.SetResourceReference(Border.BorderBrushProperty, "B.Line");
                     cells[i] = c;
                     paintCell(i);
                     if (!readOnly)

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,12 +23,15 @@ namespace Aducgpc
             Gpo = "", Link = "", Wmi = "", Site = "", User = "", Group = "",
             Computer = "", Contact = "", Printer = "", Other = "", Lock = "", Info = "";
 
+        public const string Pin = "\uE840", Unpin = "\uE77A", Close = "\uE711", Add = "\uE710", NewWindow = "\uE8A7", OpenTab = "\uE737", DockRight = "\uE90D",
+            Down = "\uE70D", Right = "\uE76C", Up = "\uE74A", Filter = "\uE71C";
+
         public const string Search = "";
 
         static readonly List<Tuple<SolidColorBrush, Color, Color>> themed = new List<Tuple<SolidColorBrush, Color, Color>>();
         // Symbolfarben hell | dunkel; die Pinsel bleiben dieselben, Theme.Apply tauscht nur die Farbe.
-        public static readonly SolidColorBrush Gold = Make("#C4912B", "#E0B050"), Blue = Make("#2F6FBF", "#6FA8E8"), Green = Make("#3C8D3C", "#6CC26C"),
-            Person = Make("#4A6FA5", "#8DA9D8"), Grey = Make("#9A9A9A", "#A8A8A8"), Dark = Make("#505050", "#C8C8C8"), Violet = Make("#7A5BB5", "#A68BDB"), Red = Make("#C0504D", "#E07A77");
+        public static readonly SolidColorBrush Gold = Make("#A87416", "#E0B050"), Blue = Make("#1450C8", "#7FB4FF"), Green = Make("#2F7D32", "#6CC26C"),
+            Person = Make("#4A6FA5", "#8DA9D8"), Grey = Make("#9A9A9A", "#A8A8A8"), Dark = Make("#505050", "#C8C8C8"), Violet = Make("#7A5BB5", "#B49AE6"), Red = Make("#C0504D", "#E07A77");
         // Hintergrund für fehlerhafte Eingaben; Text darauf hell wie dunkel gut lesbar.
         public static readonly SolidColorBrush ErrorBack = Make("#FDE2E1", "#5A2A2A");
 
@@ -39,7 +43,11 @@ namespace Aducgpc
             return b;
         }
 
-        public static void SetDark(bool dark) { foreach (var t in themed) t.Item1.Color = dark ? t.Item3 : t.Item2; }
+        // all: bei hohem Kontrast tragen alle Symbole die Textfarbe von Windows.
+        public static void SetDark(bool dark, Color? all = null)
+        {
+            foreach (var t in themed) t.Item1.Color = all != null ? (t.Item1 == ErrorBack ? SystemColors.WindowColor : all.Value) : dark ? t.Item3 : t.Item2;
+        }
 
         static List<BitmapFrame> logoFrames;
 
@@ -97,13 +105,24 @@ namespace Aducgpc
             return o.IsContainer ? Folder : Other;
         }
 
+        // Symbol eines Knopfs: nimmt die Textfarbe des Knopfs an.
+        public static FrameworkElement Symbol(string glyph, double size = 16)
+        {
+            return Smooth(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontWeight = FontWeights.Normal, FontSize = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+        }
+
+        // Symbole ohne die Farbsäume von ClearType.
+        static TextBlock Smooth(TextBlock b) { TextOptions.SetTextRenderingMode(b, TextRenderingMode.Grayscale); return b; }
+
         public static FrameworkElement Icon(string glyph, Brush brush)
         {
-            return new TextBlock
+            TextBlock b = Smooth(new TextBlock
             {
-                Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = brush,
+                Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontWeight = FontWeights.Normal, FontSize = 14,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
-            };
+            });
+            if (!SystemParameters.HighContrast) b.Foreground = brush;   // sonst die Textfarbe der Umgebung, auch in markierten Zeilen
+            return b;
         }
     }
 
@@ -157,17 +176,40 @@ namespace Aducgpc
     public static class Lists
     {
         static DataTemplate iconTemplate;
+        static bool plainIcons;
+
+        // Umbrechender Text, in dem der Pfad der Protokolldatei und Tastenkürzel samt Satzzeichen nie zerteilt werden.
+        static readonly Regex Whole = new Regex(@"\S*(?:" + Regex.Escape(GpoWriter.LogFile) + @"|(?:Strg|Alt|Umschalt|Ctrl|Shift)\+\w+(?:\+\w+)*(?: (?:ab|auf|Down|Up)\b)?)\S*");
+
+        public static TextBlock Wrapped(string text, double bottom)
+        {
+            var b = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, bottom) };
+            System.Windows.Automation.AutomationProperties.SetName(b, text);
+            int at = 0;
+            foreach (Match m in Whole.Matches(text))
+            {
+                b.Inlines.Add(new System.Windows.Documents.Run(text.Substring(at, m.Index - at)));
+                b.Inlines.Add(new System.Windows.Documents.InlineUIContainer(new TextBlock { Text = m.Value, TextTrimming = TextTrimming.CharacterEllipsis }) { BaselineAlignment = BaselineAlignment.Bottom });
+                at = m.Index + m.Length;
+            }
+            b.Inlines.Add(new System.Windows.Documents.Run(text.Substring(at)));
+            return b;
+        }
 
         static DataTemplate IconTemplate
         {
             get
             {
-                if (iconTemplate == null)
+                // Bei hohem Kontrast erben die Symbole die Textfarbe der Zeile, sonst wären sie in der markierten nicht zu sehen.
+                if (iconTemplate == null || plainIcons != SystemParameters.HighContrast)
+                {
+                    plainIcons = SystemParameters.HighContrast;
                     iconTemplate = (DataTemplate)XamlReader.Parse(
                         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
-                        "<StackPanel Orientation='Horizontal'>" +
-                        "<TextBlock Text='{Binding Glyph}' Foreground='{Binding GlyphBrush}' FontFamily='Segoe MDL2 Assets' FontSize='14' Margin='0,0,6,0' VerticalAlignment='Center'/>" +
-                        "<TextBlock Text='{Binding Name}' VerticalAlignment='Center'/></StackPanel></DataTemplate>");
+                        "<DockPanel>" +
+                        "<TextBlock Text='{Binding Glyph}'" + (plainIcons ? "" : " Foreground='{Binding GlyphBrush}'") + " FontFamily='Segoe MDL2 Assets' TextOptions.TextRenderingMode='Grayscale' FontSize='14' Margin='0,0,6,0' VerticalAlignment='Center'/>" +
+                        "<TextBlock Text='{Binding Name}' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/></DockPanel></DataTemplate>");
+                }
                 return iconTemplate;
             }
         }
@@ -179,13 +221,20 @@ namespace Aducgpc
             {
                 var gc = new GridViewColumn { Header = c.Header, Width = c.Width };
                 if (c.WithIcon) gc.CellTemplate = IconTemplate;
-                else gc.DisplayMemberBinding = new Binding(c.PathName);
-                var h = new GridViewColumnHeader { Content = c.Header, Tag = c.PathName, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(6, 2, 6, 2) };
+                else
+                {
+                    // Eigene Vorlage, damit gekürzte Werte Auslassungspunkte und beim Zeigen den ganzen Text bekommen.
+                    var cell = new FrameworkElementFactory(typeof(TextBlock));
+                    cell.SetBinding(TextBlock.TextProperty, new Binding(c.PathName));
+                    cell.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+                    cell.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+                    gc.CellTemplate = new DataTemplate { VisualTree = cell };
+                }
+                var h = new GridViewColumnHeader { Content = c.Header, Tag = c.PathName, HorizontalContentAlignment = HorizontalAlignment.Left };
                 gc.Header = h;
                 gv.Columns.Add(gc);
             }
             var lv = new ListView { View = gv, ItemsSource = rows, BorderThickness = new Thickness(0) };
-            lv.SetResourceReference(Control.ForegroundProperty, SystemColors.ControlTextBrushKey);   // statt des Aero2-Standards #042271
             VirtualizingPanel.SetIsVirtualizing(lv, true);
             lv.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(OnHeaderClick));
             TypeAhead(lv);
@@ -319,24 +368,51 @@ namespace Aducgpc
             return m;
         }
 
-        // Öffnen per Doppelklick und Eingabe, neues Fenster per Umschalt+Klick, Umschalt+Eingabe und Kontextmenü.
-        // open(true) heißt „Neues Fenster von hier“. Das Kontextmenü kommt zurück, damit der Aufrufer weitere Einträge anhängen kann.
-        public static ContextMenu WireOpen(ListView lv, Action<bool> open)
+        public const string PinTag = "anpinnen";
+
+        // Einträge des Kontextmenüs einer Liste freigeben; gesperrte nennen in der Mouse-Over-Information den Grund.
+        public static void EnableItems(ContextMenu cm, bool any, bool canPin)
         {
-            lv.MouseDoubleClick += (s, e) => { if (Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) open(false); };
-            lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open((Keyboard.Modifiers & ModifierKeys.Shift) != 0); } };
-            lv.PreviewMouseLeftButtonDown += (s, e) =>
+            foreach (MenuItem m in cm.Items.OfType<MenuItem>())
             {
-                if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return;
+                bool pin = m.Tag as string == PinTag;
+                Tips.Enable(m, any && (canPin || !pin), any ? L.T("Nur Bereiche mit Inhalt lassen sich anpinnen.") : L.T("Zuerst einen Eintrag markieren."));
+            }
+        }
+
+        // Wie im Browser: Strg+Klick oder Mausrad-Klick öffnet einen neuen Tab, Umschalt+Klick ein neues Fenster.
+        public static OpenMode ModeOf(MouseButtonEventArgs e)
+        {
+            return e.ChangedButton == MouseButton.Middle ? OpenMode.Tab : e.ChangedButton == MouseButton.Left ? ModeOfKeys() : OpenMode.Here;
+        }
+
+        public static OpenMode ModeOfKeys()
+        {
+            return (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? OpenMode.Window : (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? OpenMode.Tab : OpenMode.Here;
+        }
+
+        // Öffnen per Doppelklick und Eingabe; neuer Tab, neues Fenster und Anpinnen über Tasten, Maus und Kontextmenü.
+        // Das Kontextmenü kommt zurück, damit der Aufrufer weitere Einträge anhängen kann.
+        public static ContextMenu WireOpen(ListView lv, Action<OpenMode> open)
+        {
+            lv.MouseDoubleClick += (s, e) => { if (e.ChangedButton == MouseButton.Left && Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) open(OpenMode.Here); };
+            lv.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Return) { e.Handled = true; open(ModeOfKeys()); } };
+            lv.PreviewMouseDown += (s, e) =>
+            {
+                OpenMode mode = ModeOf(e);
                 var it = Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
-                if (it == null) return;
+                if (mode == OpenMode.Here || it == null) return;
                 e.Handled = true;
                 lv.SelectedItem = it.DataContext;
-                open(true);
+                open(mode);
             };
             var cm = new ContextMenu();
-            cm.Items.Add(Mi(L.T("Öffnen"), L.T("Eingabe"), (s, e) => open(false)));
-            cm.Items.Add(Mi(L.T("Neues Fenster von hier"), L.T("Umschalt+Eingabe"), (s, e) => open(true)));
+            cm.Items.Add(Mi(L.T("Öffnen"), L.T("Eingabe"), (s, e) => open(OpenMode.Here)));
+            cm.Items.Add(Mi(L.T("In neuem Tab öffnen"), L.T("Strg+Eingabe"), (s, e) => open(OpenMode.Tab)));
+            cm.Items.Add(Mi(L.T("Neues Fenster von hier"), L.T("Umschalt+Eingabe"), (s, e) => open(OpenMode.Window)));
+            MenuItem pin = Mi(L.T("Rechts anpinnen"), null, (s, e) => open(OpenMode.Pin));
+            pin.Tag = PinTag;
+            cm.Items.Add(pin);
             lv.ContextMenu = cm;
             return cm;
         }

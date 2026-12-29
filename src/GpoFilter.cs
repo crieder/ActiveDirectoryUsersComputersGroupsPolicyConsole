@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 
@@ -73,7 +74,7 @@ namespace Aducgpc
             if (N(Status, All) != All) parts.Add(L.T("Status: ") + Status);
             if (N(Wmi, All) != All) parts.Add(L.T("WMI-Filter: ") + Wmi);
             if (N(Linked, All) != All) parts.Add(Linked);
-            return parts.Count == 0 ? L.T("ohne Filter") : string.Join(", ", parts);
+            return parts.Count == 0 ? L.T("keiner") : string.Join(", ", parts);
         }
     }
 
@@ -92,11 +93,18 @@ namespace Aducgpc
             catch (FormatException) { return (Color)ColorConverter.ConvertFromString(All[0][1]); }
         }
 
-        public static Brush Brush(string hex, byte alpha = 255)
+        public static Brush Brush(string hex)
         {
-            Color c = Of(hex);
-            var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+            var b = new SolidColorBrush(Of(hex));
             b.Freeze();
+            return b;
+        }
+
+        // Farbquadrat; der Rand ist nur bei hohem Kontrast sichtbar.
+        public static FrameworkElement Swatch(string hex, double size)
+        {
+            var b = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(3), Background = Brush(hex), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+            b.SetResourceReference(Border.BorderBrushProperty, "B.Swatch");
             return b;
         }
     }
@@ -177,7 +185,11 @@ namespace Aducgpc
     public abstract class CountedPanel : DockPanel
     {
         protected readonly MainWindow owner;
-        protected CountedPanel(MainWindow owner) { this.owner = owner; }
+        protected readonly Area area;   // der Bereich, in dem diese Ansicht steht
+        protected CountedPanel(MainWindow owner) { this.owner = owner; area = owner.Building; }
+
+        // Was beim Neuladen erhalten bleibt (Filter, Ordner, Markierung).
+        public virtual object State { get { return null; } }
 
         public string CountText { get; private set; }
 
@@ -185,7 +197,7 @@ namespace Aducgpc
         {
             CountText = text;
             var t = Parent as TabItem;
-            if (t == null || t.IsSelected) owner.SetCount(text);
+            if (t == null || (t.IsSelected && t.Parent == area.Views)) area.SetCount(text);
         }
     }
 
@@ -200,6 +212,7 @@ namespace Aducgpc
         readonly ContentControl host = new ContentControl();
         ListView list;
         List<Row> rows;
+        readonly ToggleButton more = new ToggleButton { Content = Glyphs.Symbol(Glyphs.Filter), Margin = new Thickness(4, 0, 0, 0) };   // nur angepinnt
         bool loading = true;
 
         public GpoListView(MainWindow owner, DirectoryBase dir, Node node, GpoFilter saved) : base(owner)
@@ -216,7 +229,26 @@ namespace Aducgpc
             };
             text.ToolTip = L.T("Begriffe durch Leerzeichen trennen, alle müssen passen. „-Begriff“ schließt aus, * und ? sind Platzhalter.\nGesucht wird in Name, GPO-Status und WMI-Filter.");
             System.Windows.Automation.AutomationProperties.SetName(text, L.T("Filtertext"));
-            add("Filter:", text);
+            Panel all = null;
+            if (area.Pinned)
+            {
+                // In der schmalen Karte bleibt nur das Textfeld stehen, damit die Liste Platz hat.
+                var first = new DockPanel { Margin = new Thickness(6, 6, 6, 4) };
+                var label = new TextBlock { Text = "Filter:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+                DockPanel.SetDock(label, Dock.Left);
+                DockPanel.SetDock(more, Dock.Right);
+                more.SetResourceReference(StyleProperty, "SymbolSchalter");
+                Tips.Set(more, L.T("Weitere Filter"));
+                text.Width = double.NaN;
+                foreach (UIElement el in new UIElement[] { label, more, text }) first.Children.Add(el);
+                bar.Margin = new Thickness(6, 0, 6, 4);
+                bar.Visibility = Visibility.Collapsed;
+                RoutedEventHandler show = (s, e) => bar.Visibility = more.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                more.Checked += show;
+                more.Unchecked += show;
+                all = first;
+            }
+            else add("Filter:", text);
             add(L.T("GPO-Status:"), status);
             add(L.T("WMI-Filter:"), wmi);
             add(L.T("Verknüpfung:"), linked);
@@ -225,7 +257,7 @@ namespace Aducgpc
             reset.Click += (s, e) => Apply(saved ?? new GpoFilter());
             reset.ToolTip = saved == null ? L.T("Alle Filter leeren") : L.T("Gespeicherten Filter wiederherstellen");
             var saveAs = new Button { Content = saved == null ? L.T("Als Tab speichern …") : L.T("Als neuen Tab …"), Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0) };
-            saveAs.Click += (s, e) => owner.SaveFilterAsTab(node, Current());
+            saveAs.Click += (s, e) => owner.SaveFilterAsTab(this, node, Current());
             buttons.Children.Add(reset);
             if (saved != null)
             {
@@ -235,6 +267,7 @@ namespace Aducgpc
             }
             buttons.Children.Add(saveAs);
             bar.Children.Add(buttons);
+            if (all != null) { DockPanel.SetDock(all, Dock.Top); Children.Add(all); }
             DockPanel.SetDock(bar, Dock.Top);
             Children.Add(bar);
             host.Content = Lists.Note(L.T("Wird geladen …"));
@@ -245,7 +278,10 @@ namespace Aducgpc
             linked.ItemsSource = new[] { GpoFilter.All, GpoFilter.LinkedYes, GpoFilter.LinkedNo };
             status.ItemsSource = new[] { GpoFilter.All }.Concat(new[] { 0, 1, 2, 3 }.Select(Ad.GpoStatus)).ToList();
             wmi.ItemsSource = new[] { GpoFilter.All, L.T("Keine") };
-            Apply(saved ?? new GpoFilter());
+            var before = area.TakeState() as Tuple<GpoFilter, string, int>;
+            Apply(before != null ? before.Item1 : saved ?? new GpoFilter());
+            if (before != null && before.Item3 >= 0)   // im Filterfeld wurde gerade getippt
+                Dispatcher.BeginInvoke(new Action(() => { text.Focus(); text.CaretIndex = before.Item3; }), System.Windows.Threading.DispatcherPriority.Loaded);
             SetCount(L.T("Wird geladen …"));
 
             MainWindow.Run(() =>
@@ -276,7 +312,14 @@ namespace Aducgpc
                 owner.WireNodeList(list);
                 host.Content = list;
                 Refilter();
+                Row sel = before == null || before.Item2 == null ? null : rows.FirstOrDefault(r => Ad.SameDn(r.Node.Dn, before.Item2));
+                if (sel != null) { list.SelectedItem = sel; list.ScrollIntoView(sel); }
             });
+        }
+
+        public override object State
+        {
+            get { var r = list == null ? null : list.SelectedItem as Row; return Tuple.Create(Current(), r == null ? null : r.Node.Dn, text.IsKeyboardFocusWithin ? text.CaretIndex : -1); }
         }
 
         public GpoFilter Saved { get { return saved; } }
@@ -302,6 +345,7 @@ namespace Aducgpc
             Select(status, f.Status);
             Select(wmi, f.Wmi);
             Select(linked, f.Linked);
+            if (new[] { status, wmi, linked }.Any(c => (string)c.SelectedItem != GpoFilter.All)) more.IsChecked = true;   // gesetzte Filter nie verstecken
             loading = false;
             Refilter();
         }
@@ -319,7 +363,7 @@ namespace Aducgpc
         {
             if (loading) return;
             GpoFilter f = Current();
-            save.IsEnabled = saved != null && !f.SameCriteria(saved);
+            Tips.Enable(save, saved != null && !f.SameCriteria(saved), L.T("Der Filter ist unverändert."));
             if (list == null) return;
             ICollectionView view = CollectionViewSource.GetDefaultView(list.ItemsSource);
             view.Filter = o => f.Matches((Row)o);
@@ -346,7 +390,7 @@ namespace Aducgpc
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = new FontFamily("Segoe UI"), FontSize = 12
             };
             var panel = new StackPanel { Margin = new Thickness(14) };
-            var box = new TextBox { Width = 320, Margin = new Thickness(0, 4, 0, 12), Text = f.Name ?? "" };
+            var box = new TextBox { Width = 330, Margin = new Thickness(0, 4, 0, 12), Text = f.Name ?? "" };
             panel.Children.Add(new TextBlock { Text = L.T("Name des Tabs:") });
             panel.Children.Add(box);
             panel.Children.Add(new TextBlock { Text = L.T("Farbe:") });
@@ -356,7 +400,9 @@ namespace Aducgpc
             {
                 var rb = new RadioButton { GroupName = "farbe", IsChecked = string.Equals(c[1], chosen, StringComparison.OrdinalIgnoreCase), Margin = new Thickness(0, 2, 12, 2), Tag = c[1] };
                 var lab = new StackPanel { Orientation = Orientation.Horizontal };
-                lab.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Background = TabColors.Brush(c[1]), Margin = new Thickness(0, 0, 4, 0) });
+                FrameworkElement swatch = TabColors.Swatch(c[1], 14);
+                swatch.Margin = new Thickness(0, 0, 4, 0);
+                lab.Children.Add(swatch);
                 lab.Children.Add(new TextBlock { Text = c[0] });
                 rb.Content = lab;
                 System.Windows.Automation.AutomationProperties.SetName(rb, c[0]);
@@ -367,11 +413,10 @@ namespace Aducgpc
             panel.Children.Add(new TextBlock { Text = "Filter: " + f.Describe(), Foreground = Glyphs.Dark, TextWrapping = TextWrapping.Wrap, MaxWidth = 330, Margin = new Thickness(0, 0, 0, 12) });
             var ok = new Button { Content = "OK", Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
             var cancel = new Button { Content = L.T("Abbrechen"), Width = 80, IsCancel = true };
-            ok.Click += (s, e) =>
-            {
-                if (box.Text.Trim().Length == 0) { box.Focus(); return; }
-                w.DialogResult = true;
-            };
+            ok.Click += (s, e) => w.DialogResult = true;
+            Action named = () => Tips.Enable(ok, box.Text.Trim().Length > 0, L.T("Gib dem Tab einen Namen."));
+            box.TextChanged += (s, e) => named();
+            named();
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             buttons.Children.Add(ok); buttons.Children.Add(cancel);
             panel.Children.Add(buttons);

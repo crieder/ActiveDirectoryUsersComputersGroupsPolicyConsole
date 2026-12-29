@@ -27,7 +27,7 @@ namespace Aducgpc
     {
         // Einzige Stelle für die Versionsnummer. Stage kennzeichnet Vorabversionen, z. B. "-beta.1"; bei Stable leer.
         // Testbauten (build.ps1 -Testbau) sind an der Version erkennbar und senden keine Nutzungsstatistik.
-        public const string Number = "1.4.0";
+        public const string Number = "1.4.1";
 #if TESTBAU
         public const string Stage = "-testbau";
         public static readonly bool TestBuild = true;
@@ -40,7 +40,7 @@ namespace Aducgpc
         [STAThread]
         public static int Main(string[] args)
         {
-            string server = null, mock = null, snapshot = null, select = null, tab = null, design = null;
+            string server = null, mock = null, snapshot = null, select = null, tab = null, design = null, pin = null, newTab = null;
             bool demo = false, newWindow = false;
             string sprache = null;
             for (int i = 0; i < args.Length; i++)
@@ -55,6 +55,8 @@ namespace Aducgpc
                     case "snapshot": snapshot = next(); break;
                     case "select": select = next(); break;
                     case "tab": tab = next(); break;
+                    case "pin": pin = next(); break;
+                    case "newtab": newTab = next(); break;
                     case "newwindow": newWindow = true; break;
                     case "design": design = next(); break;
                     case "sprache": case "language": sprache = next(); break;
@@ -65,6 +67,8 @@ namespace Aducgpc
             AppDomain.CurrentDomain.UnhandledException += (s, e) => LogError(e.ExceptionObject as Exception);
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Theme.Init();
+            Tips.Init();
+            TabStrip.Init();
             ThemeMode tm;
             if (design != null && Enum.TryParse(design, true, out tm)) Theme.Set(tm, false);
             app.DispatcherUnhandledException += (s, e) =>
@@ -90,7 +94,7 @@ namespace Aducgpc
             var w = new MainWindow(dir, null, null);
             app.MainWindow = w;
             app.ShutdownMode = ShutdownMode.OnLastWindowClose;
-            if (snapshot != null) w.Snapshot(select, tab, snapshot, newWindow);
+            if (snapshot != null) w.Snapshot(select, tab, snapshot, newWindow, pin, newTab);
             w.Show();
             Telemetry.Start(snapshot != null || mock != null);
             return app.Run();
