@@ -26,6 +26,8 @@ Hersteller: **Software.Solutions.ForYou.at**
 - GPOs: erstellen, verknüpfen, Reihenfolge, erzwingen, Vererbung, Status, Kommentar, WMI- und Sicherheitsfilter, kopieren, löschen,
   Sicherung und Wiederherstellung, Administrative Vorlagen bearbeiten. Sicherheitseinstellungen im GPO (`GptTmpl.inf`: Kontorichtlinien mit Kerberos,
   Überwachung, Benutzerrechte, Sicherheitsoptionen) und erweiterte Überwachung (`audit.csv`) bearbeiten: zeilengenau, mit Versionserhöhung, Sicherung, Konfliktprüfung und Sperren gegen Aussperren.
+- **Mehrere Tabs und Fenster**: Jeder Bereich lässt sich beliebig oft öffnen, als Tab (Strg+Klick, Strg+Eingabe, Mausrad-Klick, Strg+T) oder als Fenster (Umschalt+Klick, Strg+N).
+- **Dritte Spalte**: Bereiche wie die Gruppenrichtlinienobjekte rechts anpinnen (Rechtsklick → „Rechts anpinnen“ oder Strg+Umschalt+P). Sie bleiben stehen, während Du links weiterarbeitest, und sind beim nächsten Start wieder da. Strg+3 blendet die Spalte ein und aus.
 - **Neues Fenster von hier**: Kontextmenü, Umschalt+Klick oder Umschalt+Eingabe, im Baum, in Listen und in Suchergebnissen.
   Bei einem Objekt wird sein Container die Wurzel und das Objekt markiert.
 - Oberfläche auf Deutsch und Englisch, Vorgabe wie System (andere Sprachen: Englisch); umstellbar unter Ansicht → Sprache (Language), gilt ab dem nächsten Start.
